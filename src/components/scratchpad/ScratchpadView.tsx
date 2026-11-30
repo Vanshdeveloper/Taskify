@@ -38,6 +38,8 @@ import type { ScratchCard } from '../../types';
 import { feedback } from '../../utils/feedback';
 import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
+import { sanitizeNoteHtml } from '../../utils/sanitizeHtml';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
 
 const NOTE_COLORS = [
   { label: 'Terracotta', value: '#f26a36' },
@@ -228,6 +230,8 @@ export const ScratchpadView: React.FC = () => {
   // Refs for tracking unsaved dirty state, latest content buffers, and contentEditable DOM element
   const isDirtyRef = useRef(false);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const undoRedoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTitleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
 
@@ -281,7 +285,7 @@ export const ScratchpadView: React.FC = () => {
   // Hydrate contentEditable DOM element reliably
   const hydrateEditorDom = useCallback((content: string) => {
     if (!editorRef.current) return;
-    let html = content || '';
+    let html = sanitizeNoteHtml(content || '');
     if (html && !html.includes('<') && html.includes('\n')) {
       html = html
         .split('\n')
@@ -366,12 +370,14 @@ export const ScratchpadView: React.FC = () => {
     }
   }, [activeNoteId, activeNote, hydrateEditorDom, updateScratchCard]);
 
-  // Clean up any pending autosave debounce on unmount
+  // Clean up all pending timers on unmount
   useEffect(() => {
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (historyDebounceTimerRef.current) clearTimeout(historyDebounceTimerRef.current);
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      if (undoRedoTimerRef.current) clearTimeout(undoRedoTimerRef.current);
+      if (focusTitleTimerRef.current) clearTimeout(focusTitleTimerRef.current);
     };
   }, []);
 
@@ -513,7 +519,8 @@ export const ScratchpadView: React.FC = () => {
       editorRef.current.focus();
     }
 
-    setTimeout(() => {
+    if (undoRedoTimerRef.current) clearTimeout(undoRedoTimerRef.current);
+    undoRedoTimerRef.current = setTimeout(() => {
       isUndoRedoActionRef.current = false;
     }, 60);
   }, [hydrateEditorDom, triggerAutosave]);
@@ -538,7 +545,8 @@ export const ScratchpadView: React.FC = () => {
       editorRef.current.focus();
     }
 
-    setTimeout(() => {
+    if (undoRedoTimerRef.current) clearTimeout(undoRedoTimerRef.current);
+    undoRedoTimerRef.current = setTimeout(() => {
       isUndoRedoActionRef.current = false;
     }, 60);
   }, [hydrateEditorDom, triggerAutosave]);
@@ -713,18 +721,31 @@ export const ScratchpadView: React.FC = () => {
     return ['all', ...Array.from(set)];
   }, [scratchCards]);
 
+  // Pre-compute stripped plain-text snippets & search index once per scratchCards change
+  const noteMetaById = useMemo(() => {
+    const map = new Map<string, { snippet: string; searchableText: string }>();
+    for (let i = 0; i < scratchCards.length; i++) {
+      const c = scratchCards[i];
+      const plainContent = (c.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const plainBack = (c.backContent || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      map.set(c.id, {
+        snippet: plainContent || 'No additional text',
+        searchableText: `${c.title || ''}\n${plainContent}\n${plainBack}`.toLowerCase(),
+      });
+    }
+    return map;
+  }, [scratchCards]);
+
   // Filtered & Sorted notes (Pinned at top, then by most recently updated)
   const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const list = scratchCards.filter((c) => {
       if (selectedCategory !== 'all' && c.category !== selectedCategory) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = c.title.toLowerCase().includes(q);
-        const matchContent = c.content.toLowerCase().includes(q);
-        const matchBack = c.backContent?.toLowerCase().includes(q) ?? false;
-        if (!matchTitle && !matchContent && !matchBack) return false;
+      if (q) {
+        const meta = noteMetaById.get(c.id);
+        if (!meta?.searchableText.includes(q)) return false;
       }
       return true;
     });
@@ -737,7 +758,7 @@ export const ScratchpadView: React.FC = () => {
       const timeB = new Date(b.updatedAt || b.createdAt).getTime();
       return timeB - timeA;
     });
-  }, [scratchCards, selectedCategory, searchQuery]);
+  }, [scratchCards, selectedCategory, searchQuery, noteMetaById]);
 
   // Separate pinned vs standard notes for section headers
   const pinnedNotes = useMemo(() => filteredNotes.filter((n) => n.isPinned), [filteredNotes]);
@@ -761,12 +782,15 @@ export const ScratchpadView: React.FC = () => {
     setActiveNoteId(newId);
     setIsMobileEditorOpen(true);
 
-    setTimeout(() => {
-      const titleInput = document.getElementById('note-title-input');
-      if (titleInput) {
-        titleInput.focus();
-      }
-    }, 100);
+    if (isDesktopPointerEnvironment()) {
+      if (focusTitleTimerRef.current) clearTimeout(focusTitleTimerRef.current);
+      focusTitleTimerRef.current = setTimeout(() => {
+        const titleInput = document.getElementById('note-title-input');
+        if (titleInput) {
+          titleInput.focus();
+        }
+      }, 100);
+    }
   };
 
   // Handle selecting a note from the master list
@@ -880,24 +904,24 @@ export const ScratchpadView: React.FC = () => {
       ? filteredNotes[presentingIndex]
       : null;
 
-  const handleNextCard = () => {
+  const handleNextCard = useCallback(() => {
     if (presentingIndex === null) return;
     feedback.playClick();
     setIsFlipped(false);
-    setPresentingIndex((prev) => (prev! + 1 < filteredNotes.length ? prev! + 1 : 0));
-  };
+    setPresentingIndex((prev) => (prev !== null && prev + 1 < filteredNotes.length ? prev + 1 : 0));
+  }, [presentingIndex, filteredNotes.length]);
 
-  const handlePrevCard = () => {
+  const handlePrevCard = useCallback(() => {
     if (presentingIndex === null) return;
     feedback.playClick();
     setIsFlipped(false);
-    setPresentingIndex((prev) => (prev! - 1 >= 0 ? prev! - 1 : filteredNotes.length - 1));
-  };
+    setPresentingIndex((prev) => (prev !== null && prev - 1 >= 0 ? prev - 1 : filteredNotes.length - 1));
+  }, [presentingIndex, filteredNotes.length]);
 
-  const handleFlip = () => {
+  const handleFlip = useCallback(() => {
     feedback.playClick();
     setIsFlipped((prev) => !prev);
-  };
+  }, []);
 
   // Keyboard navigation for presentation mode
   useEffect(() => {
@@ -913,7 +937,7 @@ export const ScratchpadView: React.FC = () => {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [presentingIndex, filteredNotes.length]);
+  }, [presentingIndex, handleNextCard, handlePrevCard, handleFlip]);
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -1620,7 +1644,7 @@ export const ScratchpadView: React.FC = () => {
                     {pinnedNotes.map((note) => {
                       const isSelected = activeNoteId === note.id;
                       const isChecked = selectedIds.has(note.id);
-                      const snippet = (note.content || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || 'No additional text';
+                      const snippet = noteMetaById.get(note.id)?.snippet || 'No additional text';
 
                       return (
                         <div
@@ -1698,7 +1722,7 @@ export const ScratchpadView: React.FC = () => {
                     {unpinnedNotes.map((note) => {
                       const isSelected = activeNoteId === note.id;
                       const isChecked = selectedIds.has(note.id);
-                      const snippet = (note.content || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || 'No additional text';
+                      const snippet = noteMetaById.get(note.id)?.snippet || 'No additional text';
 
                       return (
                         <div

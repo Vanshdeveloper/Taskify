@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, DollarSign } from 'lucide-react';
@@ -9,7 +9,8 @@ import { CustomSelect } from '../ui/CustomSelect';
 import { CustomDatePicker } from '../ui/CustomDatePicker';
 import { feedback } from '../../utils/feedback';
 import { getEmptyFieldError } from '../../utils/genz';
-import { FLUID_SPRINGS } from '../../utils/motion';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { GlassSheet } from '../glassyui/GlassSheet';
 
 interface FinanceModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ interface FinanceModalProps {
 
 export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) => {
   const { addTransaction, updateTransaction, editingTransaction, settings } = useApp();
+  const amountInputRef = useRef<HTMLInputElement>(null);
   const today = getTodayString();
 
   const [txType, setTxType] = useState<TransactionType>('expense');
@@ -43,11 +45,19 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
       setAmount('');
       setDescription('');
       setCategory('Food & Dining');
-      setDate(today);
+      setDate(getTodayString());
       setPaymentMethod('card');
       setValidationError(null);
     }
-  }, [isOpen, editingTransaction, today]);
+  }, [isOpen, editingTransaction]);
+
+  useEffect(() => {
+    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    const timer = setTimeout(() => {
+      amountInputRef.current?.focus();
+    }, 70);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
 
   const expenseCategories = [
     'Food & Dining',
@@ -112,29 +122,11 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-          />
-
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={FLUID_SPRINGS.snappy}
-            className="relative w-full max-w-lg solid-card p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col gap-4 border z-10 max-h-[88vh] overflow-y-auto no-scrollbar"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+        <GlassSheet
+          onClose={onClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -201,6 +193,7 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
                       {settings.currency}
                     </span>
                     <input
+                      ref={amountInputRef}
                       type="number"
                       step="0.01"
                       placeholder="0.00"
@@ -301,8 +294,7 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
                 </button>
               </div>
             </form>
-          </motion.div>
-        </div>
+        </GlassSheet>
       )}
     </AnimatePresence>,
     document.body

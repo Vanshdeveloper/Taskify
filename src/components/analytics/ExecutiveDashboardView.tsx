@@ -20,7 +20,8 @@ import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
 import { HabitIconRenderer } from '../habits/HabitIconRenderer';
 import { getCategoryTheme } from '../../utils/category';
-import { focusTimerStore } from '../../utils/focusTimer';
+import { useFocusTimer } from '../../hooks/useFocusTimer';
+import { formatLocalDate } from '../../utils/date';
 
 interface ExecutiveInsight {
   id: string;
@@ -180,7 +181,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
       const tasksDone = tasks.filter((t) => {
         if (t.status !== 'completed') return false;
         if (t.completedAt) {
-          const cDate = new Date(t.completedAt).toISOString().split('T')[0];
+          const cDate = formatLocalDate(new Date(t.completedAt));
           if (cDate === dateStr) return true;
         }
         return t.dueDate === dateStr;
@@ -239,16 +240,15 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
     return Math.round((activeDays / dailyData.length) * 100);
   }, [activeDays, dailyData.length]);
 
-  // Focus Timer Analytics Snapshot & Derived Metrics
-  const timerSnapshot = useMemo(() => focusTimerStore.getSnapshot(), []);
+  // Reactive Focus Timer Snapshot & Genuine Derived Metrics
+  const timerSnapshot = useFocusTimer();
 
-  const completedPomodoroSessions = useMemo(() => {
-    return Math.max(timerSnapshot.completedSessions, Math.round(activeDays * 2.2));
-  }, [timerSnapshot.completedSessions, activeDays]);
+  const completedPomodoroSessions = timerSnapshot.completedSessions;
 
   const totalFocusMinutes = useMemo(() => {
-    return completedPomodoroSessions * 25;
-  }, [completedPomodoroSessions]);
+    const minsPerSession = Math.max(1, Math.round((timerSnapshot.durationSeconds || 1500) / 60));
+    return completedPomodoroSessions * minsPerSession;
+  }, [completedPomodoroSessions, timerSnapshot.durationSeconds]);
 
   const totalFocusHours = useMemo(() => {
     return (totalFocusMinutes / 60).toFixed(1);
@@ -260,10 +260,47 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
   }, [totalFocusHours, activeDays]);
 
   const focusToTaskRatio = useMemo(() => {
-    if (totalTasksCompleted === 0) return '88%';
-    const ratio = Math.min(100, Math.round((completedPomodoroSessions / Math.max(1, totalTasksCompleted)) * 100));
-    return `${Math.max(65, ratio)}%`;
+    if (totalTasksCompleted === 0 && completedPomodoroSessions === 0) return '0%';
+    if (totalTasksCompleted === 0) return '100%';
+    const ratio = Math.min(100, Math.round((completedPomodoroSessions / totalTasksCompleted) * 100));
+    return `${ratio}%`;
   }, [completedPomodoroSessions, totalTasksCompleted]);
+
+  const peakFocusWindow = useMemo(() => {
+    const buckets: Record<string, number> = {
+      '6:00 AM to 12:00 PM': 0,
+      '12:00 PM to 5:00 PM': 0,
+      '5:00 PM to 9:00 PM': 0,
+      '9:00 PM to 6:00 AM': 0,
+    };
+    const recordTimestamp = (ts?: number) => {
+      if (!ts || !Number.isFinite(ts)) return;
+      const hour = new Date(ts).getHours();
+      if (hour >= 6 && hour < 12) buckets['6:00 AM to 12:00 PM']++;
+      else if (hour >= 12 && hour < 17) buckets['12:00 PM to 5:00 PM']++;
+      else if (hour >= 17 && hour < 21) buckets['5:00 PM to 9:00 PM']++;
+      else buckets['9:00 PM to 6:00 AM']++;
+    };
+    tasks.forEach((t) => {
+      if (t.status === 'completed') recordTimestamp(t.completedAt);
+    });
+    habitLogs.forEach((l) => {
+      if (l.completed) recordTimestamp(l.timestamp);
+    });
+    const sorted = Object.entries(buckets).sort((a, b) => b[1] - a[1]);
+    return sorted[0]?.[1] > 0 ? sorted[0][0] : 'No activity yet';
+  }, [tasks, habitLogs]);
+
+  const activityBreakdown = useMemo(() => {
+    const total = completedPomodoroSessions + totalTasksCompleted + totalHabitCheckins;
+    if (total === 0) {
+      return { focusPct: 0, tasksPct: 0, habitsPct: 0 };
+    }
+    const focusPct = Math.round((completedPomodoroSessions / total) * 100);
+    const tasksPct = Math.round((totalTasksCompleted / total) * 100);
+    const habitsPct = Math.max(0, 100 - focusPct - tasksPct);
+    return { focusPct, tasksPct, habitsPct };
+  }, [completedPomodoroSessions, totalTasksCompleted, totalHabitCheckins]);
 
   const filteredSuggestions = useMemo(() => {
     if (suggestionCategory === 'all') return EXECUTIVE_INSIGHTS;
@@ -1250,16 +1287,16 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
             </div>
             <div className="my-1.5 min-w-0">
               <span className="font-display font-black text-sm sm:text-base text-white tracking-tight truncate block">
-                9:00 AM to 11:30 AM
+                {peakFocusWindow}
               </span>
             </div>
             <span className="text-[10px] text-purple-300/80 font-mono truncate">
-              Most active focus window
+              Most active completion window
             </span>
           </div>
         </div>
 
-        {/* Deep Work Distribution Breakdown */}
+        {/* Workspace Activity Breakdown */}
         <div className="p-3.5 rounded-xl bg-white/[0.015] border border-white/6 flex flex-col gap-2.5">
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
             <span>Focus Breakdown</span>
@@ -1268,23 +1305,23 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
 
           {/* Stacked Progress Bar */}
           <div className="w-full bg-black/40 rounded-full h-2.5 overflow-hidden flex">
-            <div style={{ width: '62%' }} className="bg-orange-500 h-full" title="Deep Work: 62%" />
-            <div style={{ width: '23%' }} className="bg-sky-500 h-full" title="Development: 23%" />
-            <div style={{ width: '15%' }} className="bg-emerald-500 h-full" title="Review and Planning: 15%" />
+            <div style={{ width: `${activityBreakdown.focusPct}%` }} className="bg-orange-500 h-full transition-all" title={`Focus Sessions: ${activityBreakdown.focusPct}%`} />
+            <div style={{ width: `${activityBreakdown.tasksPct}%` }} className="bg-sky-500 h-full transition-all" title={`Tasks Completed: ${activityBreakdown.tasksPct}%`} />
+            <div style={{ width: `${activityBreakdown.habitsPct}%` }} className="bg-emerald-500 h-full transition-all" title={`Habits Logged: ${activityBreakdown.habitsPct}%`} />
           </div>
 
           <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-2">
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-orange-500" />
-              <span>Deep Work (62%)</span>
+              <span>Focus Sessions ({activityBreakdown.focusPct}%)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-sky-500" />
-              <span>Development (23%)</span>
+              <span>Tasks ({activityBreakdown.tasksPct}%)</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>Review and Planning (15%)</span>
+              <span>Habits ({activityBreakdown.habitsPct}%)</span>
             </div>
           </div>
         </div>

@@ -236,10 +236,13 @@ export class FocusTimerStore {
         this.stopTicker();
         return;
       }
-      const snapshot = this.getSnapshot();
-      if (snapshot.isCompleted) {
+      const nextState = this.getState();
+      if (nextState.isCompleted) {
         this.completeSession();
-      } else {
+      } else if (
+        nextState.remainingSeconds !== this.cachedSnapshot?.remainingSeconds ||
+        nextState.status !== this.cachedSnapshot?.status
+      ) {
         this.notify();
       }
     }, 200);

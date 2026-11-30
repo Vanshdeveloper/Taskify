@@ -1,4 +1,5 @@
 import type { Task, TaskTemplate, Subtask } from '../types';
+import { getLocalTodayString } from './date';
 
 export type { TaskTemplate };
 
@@ -165,7 +166,7 @@ export function createTaskFromTemplateData(
 ): Task {
   if (!template) throw new Error('Template is required');
 
-  const todayStr = options.today || new Date().toISOString().split('T')[0];
+  const todayStr = options.today || getLocalTodayString();
   const subtasks = template.subtasks?.map((st) => ({
     id: idGenerator(),
     title: st.title,

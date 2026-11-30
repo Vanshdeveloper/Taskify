@@ -1,8 +1,13 @@
 package com.taskify.app;
 
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -16,10 +21,13 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -29,6 +37,22 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "TaskifyNativeWidget")
 public class TaskifyNativeWidgetPlugin extends Plugin {
+
+    private static final String ACTION_INSTALL_COMMIT = "com.taskify.app.ACTION_INSTALL_COMMIT";
+    private File pendingInstallApkFile = null;
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        if (pendingInstallApkFile != null && pendingInstallApkFile.exists()) {
+            Context context = getContext();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.getPackageManager().canRequestPackageInstalls()) {
+                File queued = pendingInstallApkFile;
+                pendingInstallApkFile = null;
+                triggerApkInstall(queued);
+            }
+        }
+    }
 
     @PluginMethod
     public void syncWidgetState(PluginCall call) {
@@ -312,7 +336,10 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
     public void downloadAndInstallUpdate(final PluginCall call) {
         final String url = call.getString("url");
         final String version = call.getString("version", "latest");
-        final String fileName = call.getString("fileName", "Taskify-v" + version + ".apk");
+        final String rawFileName = call.getString("fileName", "Taskify-v" + version + ".apk");
+        final String expectedSha256 = call.getString("expectedSha256", "");
+        final Double expectedSizeDouble = call.getDouble("expectedSize", -1.0);
+        final long expectedSize = expectedSizeDouble != null ? expectedSizeDouble.longValue() : -1L;
 
         if (url == null || url.trim().isEmpty()) {
             call.reject("Download URL is required");
@@ -325,28 +352,38 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 HttpURLConnection conn = null;
                 InputStream in = null;
                 FileOutputStream out = null;
+                File apkFile = null;
                 try {
                     URL downloadUrl = new URL(url);
-                    conn = (HttpURLConnection) downloadUrl.openConnection();
-                    conn.setInstanceFollowRedirects(true);
-                    conn.setRequestProperty("User-Agent", "Taskify-Android-App");
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.connect();
+                    int redirectsLeft = 5;
+                    while (true) {
+                        conn = (HttpURLConnection) downloadUrl.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("User-Agent", "Taskify-Android-App");
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.connect();
 
-                    // Handle redirects (GitHub release asset redirects to AWS S3)
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_PERM || code == HttpURLConnection.HTTP_MOVED_TEMP || code == 307 || code == 308) {
-                        String redirectUrl = conn.getHeaderField("Location");
-                        if (redirectUrl != null) {
+                        int code = conn.getResponseCode();
+                        if (code == HttpURLConnection.HTTP_MOVED_PERM
+                                || code == HttpURLConnection.HTTP_MOVED_TEMP
+                                || code == 303
+                                || code == 307
+                                || code == 308) {
+                            String redirectUrl = conn.getHeaderField("Location");
                             conn.disconnect();
-                            downloadUrl = new URL(redirectUrl);
-                            conn = (HttpURLConnection) downloadUrl.openConnection();
-                            conn.setRequestProperty("User-Agent", "Taskify-Android-App");
-                            conn.setConnectTimeout(15000);
-                            conn.setReadTimeout(30000);
-                            conn.connect();
+                            if (redirectUrl == null || redirectsLeft <= 0) {
+                                throw new Exception("Invalid or excessive redirects during APK download");
+                            }
+                            downloadUrl = new URL(downloadUrl, redirectUrl);
+                            redirectsLeft--;
+                            continue;
                         }
+
+                        if (code != HttpURLConnection.HTTP_OK) {
+                            throw new Exception("Server returned HTTP " + code);
+                        }
+                        break;
                     }
 
                     int totalBytes = conn.getContentLength();
@@ -357,12 +394,17 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     if (cacheDir == null) {
                         cacheDir = ctx.getCacheDir();
                     }
-                    File apkFile = new File(cacheDir, fileName);
+                    String safeName = new File(rawFileName).getName();
+                    if (safeName == null || safeName.trim().isEmpty()) {
+                        safeName = "Taskify-v" + version + ".apk";
+                    }
+                    apkFile = new File(cacheDir, safeName);
                     if (apkFile.exists()) {
                         apkFile.delete();
                     }
 
                     out = new FileOutputStream(apkFile);
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     byte[] buffer = new byte[32768];
                     long bytesReadSoFar = 0;
                     int count;
@@ -371,9 +413,10 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     while ((count = in.read(buffer)) != -1) {
                         bytesReadSoFar += count;
                         out.write(buffer, 0, count);
+                        digest.update(buffer, 0, count);
 
                         long now = System.currentTimeMillis();
-                        if (now - lastEmitTime > 200) {
+                        if (now - lastEmitTime > 180) {
                             lastEmitTime = now;
                             int progress = totalBytes > 0 ? (int) ((bytesReadSoFar * 100) / totalBytes) : -1;
                             JSObject progressEvt = new JSObject();
@@ -386,7 +429,29 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     }
                     out.flush();
 
-                    // Notify download completed
+                    JSObject verifyEvt = new JSObject();
+                    verifyEvt.put("status", "verifying");
+                    verifyEvt.put("progress", 100);
+                    notifyListeners("updateProgress", verifyEvt);
+
+                    if (bytesReadSoFar <= 0 || (expectedSize > 0 && bytesReadSoFar != expectedSize)) {
+                        apkFile.delete();
+                        throw new Exception("APK download incomplete (" + bytesReadSoFar + " bytes)");
+                    }
+
+                    if (expectedSha256 != null && !expectedSha256.trim().isEmpty()) {
+                        byte[] hashBytes = digest.digest();
+                        StringBuilder hex = new StringBuilder();
+                        for (byte b : hashBytes) {
+                            hex.append(String.format("%02x", b));
+                        }
+                        if (!hex.toString().equalsIgnoreCase(expectedSha256.trim())) {
+                            apkFile.delete();
+                            throw new Exception("APK checksum verification failed");
+                        }
+                    }
+
+                    // Notify download completed & verified
                     JSObject compEvt = new JSObject();
                     compEvt.put("status", "completed");
                     compEvt.put("progress", 100);
@@ -405,6 +470,9 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     call.resolve(result);
 
                 } catch (Exception err) {
+                    if (apkFile != null && apkFile.exists()) {
+                        apkFile.delete();
+                    }
                     JSObject errEvt = new JSObject();
                     errEvt.put("status", "error");
                     errEvt.put("error", err.getMessage());
@@ -441,19 +509,100 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
 
     private boolean triggerApkInstall(File apkFile) {
         try {
-            Context context = getContext();
+            final Context context = getContext();
             if (apkFile == null || !apkFile.exists()) {
                 return false;
             }
 
-            // On Android 8.0+ (Oreo, API 26+), verify package installer permission
+            final Activity hostActivity = getActivity();
+
+            // On Android 8.0+ (API 26+), request unknown-sources permission FIRST and auto-resume on return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (!context.getPackageManager().canRequestPackageInstalls()) {
+                    pendingInstallApkFile = apkFile;
+                    JSObject permEvt = new JSObject();
+                    permEvt.put("status", "permission_required");
+                    permEvt.put("message", "Enable \"Allow from this source\" to install update");
+                    notifyListeners("updateProgress", permEvt);
+
                     Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
                     permIntent.setData(Uri.parse("package:" + context.getPackageName()));
-                    permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(permIntent);
+                    if (hostActivity != null) {
+                        hostActivity.startActivity(permIntent);
+                    } else {
+                        permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        context.startActivity(permIntent);
+                    }
+                    return false;
                 }
+            }
+
+            // Primary path: Android PackageInstaller.Session streams APK cleanly into system 1-tap updater sheet
+            try {
+                PackageInstaller packageInstaller = context.getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL
+                );
+                int sessionId = packageInstaller.createSession(params);
+                PackageInstaller.Session session = packageInstaller.openSession(sessionId);
+                try (InputStream inStream = new FileInputStream(apkFile);
+                     OutputStream outStream = session.openWrite("taskify_update", 0, apkFile.length())) {
+                    byte[] buffer = new byte[32768];
+                    int bytesRead;
+                    while ((bytesRead = inStream.read(buffer)) != -1) {
+                        outStream.write(buffer, 0, bytesRead);
+                    }
+                    session.fsync(outStream);
+                }
+
+                final String action = ACTION_INSTALL_COMMIT + "." + sessionId;
+                final Context appCtx = context.getApplicationContext();
+                BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, Intent intent) {
+                        try {
+                            appCtx.unregisterReceiver(this);
+                        } catch (Exception ignored) {}
+                        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                            Intent confirmIntent = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                            if (confirmIntent != null) {
+                                Activity act = getActivity();
+                                if (act != null) {
+                                    act.startActivity(confirmIntent);
+                                } else {
+                                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                    appCtx.startActivity(confirmIntent);
+                                }
+                            }
+                        } else if (status != PackageInstaller.STATUS_SUCCESS) {
+                            String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                            JSObject errEvt = new JSObject();
+                            errEvt.put("status", "error");
+                            errEvt.put("error", msg != null ? msg : "Package installer failed");
+                            notifyListeners("updateProgress", errEvt);
+                        }
+                    }
+                };
+
+                IntentFilter filter = new IntentFilter(action);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appCtx.registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    appCtx.registerReceiver(statusReceiver, filter);
+                }
+
+                Intent callbackIntent = new Intent(action);
+                callbackIntent.setPackage(appCtx.getPackageName());
+                int pendingFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+                PendingIntent pendingIntent = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, pendingFlags);
+                session.commit(pendingIntent.getIntentSender());
+                session.close();
+                return true;
+            } catch (Exception sessionErr) {
+                // Fall back cleanly to FileProvider ACTION_VIEW on restricted OEM ROMs
             }
 
             Uri apkUri = FileProvider.getUriForFile(
@@ -465,8 +614,12 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             Intent installIntent = new Intent(Intent.ACTION_VIEW);
             installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
             installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(installIntent);
+            if (hostActivity != null) {
+                hostActivity.startActivity(installIntent);
+            } else {
+                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(installIntent);
+            }
             return true;
         } catch (Exception e) {
             return false;

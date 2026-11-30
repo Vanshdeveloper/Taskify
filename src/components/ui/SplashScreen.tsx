@@ -99,16 +99,19 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
   useEffect(() => {
     if (!showStartingLoader || !isReady || isExiting) return;
 
+    let finishTimer: ReturnType<typeof setTimeout> | null = null;
     // Graceful settle duration so the loader doesn't flash if DB is already cached
     const settleTimer = setTimeout(() => {
       setIsExiting(true);
-      const finishTimer = setTimeout(() => {
+      finishTimer = setTimeout(() => {
         onFinished?.();
       }, 320);
-      return () => clearTimeout(finishTimer);
     }, 380);
 
-    return () => clearTimeout(settleTimer);
+    return () => {
+      clearTimeout(settleTimer);
+      if (finishTimer) clearTimeout(finishTimer);
+    };
   }, [showStartingLoader, isReady, isExiting, onFinished]);
 
   return (

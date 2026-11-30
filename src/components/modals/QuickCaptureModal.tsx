@@ -30,13 +30,16 @@ import {
 } from '../../utils/reminder';
 import { HABIT_ICON_OPTIONS } from '../habits/HabitIconRenderer';
 import { getEmptyFieldError } from '../../utils/genz';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { GlassSheet } from '../glassyui/GlassSheet';
 
 export const QuickCaptureModal: React.FC = () => {
   const { isQuickCaptureOpen, setIsQuickCaptureOpen, addTask, addHabit, addTransaction, tasks, settings } = useApp();
   const [activeType, setActiveType] = useState<'task' | 'habit' | 'finance'>('task');
   const [validationError, setValidationError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const taskTitleInputRef = useRef<HTMLInputElement>(null);
+  const habitNameInputRef = useRef<HTMLInputElement>(null);
+  const txAmountInputRef = useRef<HTMLInputElement>(null);
   const today = getTodayString();
 
   // Task form state
@@ -108,9 +111,14 @@ export const QuickCaptureModal: React.FC = () => {
     { value: 'other', label: 'Other' },
   ];
 
-  // Reset state on modal close
+  // Reset state on modal open/close & refresh current date
   useEffect(() => {
-    if (!isQuickCaptureOpen) {
+    if (isQuickCaptureOpen) {
+      const currentToday = getTodayString();
+      setTaskDueDate(currentToday);
+      setTxDate(currentToday);
+      setValidationError(null);
+    } else {
       setTaskTitle('');
       setTaskDescription('');
       setTaskDueTime('');
@@ -125,6 +133,28 @@ export const QuickCaptureModal: React.FC = () => {
       setTxDescription('');
     }
   }, [isQuickCaptureOpen]);
+
+  // Desktop-only autofocus when modal opens or switches entry type (never pop phone keyboard)
+  useEffect(() => {
+    if (!isQuickCaptureOpen || !isDesktopPointerEnvironment()) return;
+    const timer = setTimeout(() => {
+      if (activeType === 'task') {
+        taskTitleInputRef.current?.focus();
+      } else if (activeType === 'habit') {
+        habitNameInputRef.current?.focus();
+      } else {
+        txAmountInputRef.current?.focus();
+      }
+    }, 70);
+    return () => clearTimeout(timer);
+  }, [isQuickCaptureOpen, activeType]);
+
+  const handleTaskDueTimeChange = (nextTime: string) => {
+    setTaskDueTime(nextTime);
+    if (taskReminderEnabled && taskReminderPreset !== 'custom') {
+      setTaskReminderTime(calculateTaskReminderTime(nextTime, taskReminderPreset, taskReminderTime));
+    }
+  };
 
   // Task reminder handlers
   const handleToggleTaskReminder = async () => {
@@ -275,33 +305,9 @@ export const QuickCaptureModal: React.FC = () => {
   return createPortal(
     <AnimatePresence>
       {isQuickCaptureOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none">
-          {/* Hardware-accelerated Dimmed Backdrop (zero blur thrashing for 60fps on mobile) */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-            onClick={() => setIsQuickCaptureOpen(false)}
-          />
-
-          {/* Unified Quick Capture Modal Window */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={APPLE_SPRINGS.snappy}
-            className="relative w-full max-w-lg solid-card rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden z-10 border max-h-[88vh] flex flex-col"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+        <GlassSheet onClose={() => setIsQuickCaptureOpen(false)} maxWidthClass="max-w-lg">
             {/* Header: Segmented Type Switcher & Close */}
-            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 hairline-b bg-white/[0.02] shrink-0">
+            <div className="flex items-center justify-between px-4 sm:px-5 pb-3.5 pt-1 sm:py-3.5 hairline-b bg-white/[0.02] shrink-0">
               <div className="segmented-track flex items-center gap-1 p-1">
                 <button
                   type="button"
@@ -384,7 +390,7 @@ export const QuickCaptureModal: React.FC = () => {
                     Objective Title
                   </label>
                   <input
-                    ref={inputRef}
+                    ref={taskTitleInputRef}
                     type="text"
                     placeholder="e.g., Deliver Quarterly Roadmap Brief"
                     value={taskTitle}
@@ -438,7 +444,7 @@ export const QuickCaptureModal: React.FC = () => {
                     </label>
                     <CustomTimePicker
                       value={taskDueTime}
-                      onChange={setTaskDueTime}
+                      onChange={handleTaskDueTimeChange}
                       placeholder="Add deadline time"
                       align="right"
                     />
@@ -560,7 +566,7 @@ export const QuickCaptureModal: React.FC = () => {
                       Routine Name
                     </label>
                     <input
-                      ref={inputRef}
+                      ref={habitNameInputRef}
                       type="text"
                       placeholder="e.g., Deep Focus Meditation"
                       value={habitName}
@@ -890,7 +896,7 @@ export const QuickCaptureModal: React.FC = () => {
                         {settings.currency}
                       </span>
                       <input
-                        ref={inputRef}
+                        ref={txAmountInputRef}
                         type="number"
                         step="0.01"
                         placeholder="0.00"
@@ -992,8 +998,7 @@ export const QuickCaptureModal: React.FC = () => {
                 </motion.button>
               </div>
             </form>
-          </motion.div>
-        </div>
+        </GlassSheet>
       )}
     </AnimatePresence>,
     document.body

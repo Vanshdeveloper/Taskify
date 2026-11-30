@@ -1,7 +1,8 @@
 import React from 'react';
 import { Menu, Flame, Timer } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { useFocusTimer } from '../../hooks/useFocusTimer';
+import { GlassButton } from '../glassyui/GlassButton';
 
 interface NavbarProps {
   onOpenInspector: () => void;
@@ -16,7 +17,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   streakCount,
   hideBrand = false,
 }) => {
-  const { settings, openPomodoro } = useApp();
+  const { settings } = useAppSettings();
+  const { openPomodoro } = useAppNavigation();
   const { status: timerStatus, formattedTime } = useFocusTimer();
   const isTimerActive = timerStatus === 'running' || timerStatus === 'paused';
 
@@ -42,15 +44,15 @@ export const Navbar: React.FC<NavbarProps> = ({
     settings.navbarGlass === 'vibrant'
       ? {
           backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 76%, transparent)',
-          backdropFilter: 'blur(24px) saturate(200%)',
-          WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+          backdropFilter: 'blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 190%))',
+          WebkitBackdropFilter: 'blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 190%))',
           boxShadow: 'inset 0 -1px 0 0 rgba(255, 255, 255, 0.08), 0 4px 24px -4px rgba(0,0,0,0.5)',
         }
       : {
-          // Default frosted glass material with high vibrancy
+          // Default frosted glass material with adaptive GPU tier vibrancy
           backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)',
-          backdropFilter: 'blur(20px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+          backdropFilter: 'blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%))',
+          WebkitBackdropFilter: 'blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%))',
           boxShadow: 'inset 0 -1px 0 0 rgba(255, 255, 255, 0.05)',
         };
 
@@ -93,11 +95,12 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Right Controls: Pomodoro Timer, Live Flame Streak Trigger & Minimal Inspector Trigger */}
         <div className="flex items-center gap-2 ml-auto">
           {/* Pomodoro Fullscreen Timer Trigger / Live Timer Pill */}
-          <button
-            type="button"
+          <GlassButton
+            variant="standard"
+            size={isTimerActive ? 'sm' : 'icon'}
             onClick={openPomodoro}
             onPointerDown={(e) => e.stopPropagation()}
-            className={`relative before:absolute before:-inset-2 before:content-[''] h-9 rounded-full flex items-center justify-center pressable cursor-pointer touch-manipulation glass-expo-interactive ${
+            className={`relative before:absolute before:-inset-2 before:content-[''] h-9 rounded-full ${
               isTimerActive
                 ? 'px-3 gap-2 border-orange-500/50 bg-orange-500/15 text-orange-400 shadow-[0_4px_16px_rgba(242,106,54,0.25)]'
                 : 'w-9 text-zinc-300 hover:text-white'
@@ -115,33 +118,35 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {formattedTime}
               </span>
             )}
-          </button>
+          </GlassButton>
 
           {/* Live Flame Streak Pill */}
-          <button
-            type="button"
+          <GlassButton
+            variant="standard"
+            size="sm"
             onClick={onOpenStreaks}
             onPointerDown={(e) => e.stopPropagation()}
-            className="relative before:absolute before:-inset-2 before:content-[''] h-9 px-3 rounded-full flex items-center gap-1.5 pressable cursor-pointer touch-manipulation glass-expo-interactive border-amber-500/30 text-amber-500"
+            className="relative before:absolute before:-inset-2 before:content-[''] h-9 px-3 rounded-full gap-1.5 border-amber-500/30 text-amber-500"
             title="Open Consistency Hall of Fame"
           >
             <Flame className="w-3.5 h-3.5 fill-current text-amber-500 relative z-10" />
             <span className="font-mono text-xs font-bold tabular-nums text-white relative z-10">
               {streakCount}
             </span>
-          </button>
+          </GlassButton>
 
           {/* Minimal Inspector Trigger */}
-          <button
-            type="button"
+          <GlassButton
+            variant="standard"
+            size="icon"
             onClick={onOpenInspector}
             onPointerDown={(e) => e.stopPropagation()}
-            className="relative before:absolute before:-inset-3 before:content-[''] w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white pressable cursor-pointer touch-manipulation glass-expo-interactive"
+            className="relative before:absolute before:-inset-3 before:content-[''] w-9 h-9 rounded-full text-zinc-300 hover:text-white"
             aria-label="Open System Inspector"
             title="Inspector & Preferences"
           >
             <Menu className="w-4 h-4 stroke-[2] relative z-10" />
-          </button>
+          </GlassButton>
         </div>
       </div>
     </header>

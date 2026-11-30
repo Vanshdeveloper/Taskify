@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, ArrowRight, User } from 'lucide-react';
 import { APPLE_SPRINGS } from '../../utils/motion';
 import { feedback } from '../../utils/feedback';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
 
 export interface WelcomeNameModalProps {
   isOpen: boolean;
@@ -21,9 +22,9 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
   const [name, setName] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-focus input on open
+  // Auto-focus input on open (desktop only; avoid popping phone keyboard)
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && isDesktopPointerEnvironment()) {
       const timer = setTimeout(() => {
         inputRef.current?.focus();
       }, 150);

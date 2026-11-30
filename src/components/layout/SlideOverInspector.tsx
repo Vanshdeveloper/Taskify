@@ -28,6 +28,7 @@ import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from '../settings/ThemeStudio';
+import { KeyboardShortcutsSection } from '../settings/KeyboardShortcutsSection';
 import {
   getPlatformLabel,
   detectPlatform,
@@ -60,16 +61,35 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
   const [userNameInput, setUserNameInput] = useState(settings.userName);
   const [currencyInput, setCurrencyInput] = useState(settings.currency);
   const [budgetInput, setBudgetInput] = useState(settings.monthlyBudget.toString());
+  const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setCurrencyInput(settings.currency);
     setUserNameInput(settings.userName);
     setBudgetInput(settings.monthlyBudget.toString());
-  }, [settings.currency, settings.userName, settings.monthlyBudget]);
+    setLocalHapticIntensity(settings.hapticIntensity ?? 70);
+  }, [settings.currency, settings.userName, settings.monthlyBudget, settings.hapticIntensity]);
+
+  useEffect(() => {
+    return () => {
+      if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
+    };
+  }, []);
+
+  const commitHapticIntensity = (val: number) => {
+    if (hapticCommitTimerRef.current) {
+      clearTimeout(hapticCommitTimerRef.current);
+      hapticCommitTimerRef.current = null;
+    }
+    feedback.setHapticIntensity(val);
+    feedback.playClick();
+    updateSettings({ hapticIntensity: val });
+  };
 
   const handleCurrencyChange = async (val: string) => {
     setCurrencyInput(val);
@@ -521,7 +541,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                           <span className="text-xs font-semibold text-white">Vibration Strength</span>
                         </div>
                         <span className="font-mono text-xs font-bold text-white bg-white/10 px-2 py-0.5 rounded-md border border-white/10">
-                          {(settings.hapticIntensity ?? 70) === 0 ? 'Off' : `${settings.hapticIntensity ?? 70}%`}
+                          {localHapticIntensity === 0 ? 'Off' : `${localHapticIntensity}%`}
                         </span>
                       </div>
 
@@ -532,13 +552,18 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                           min="0"
                           max="100"
                           step="5"
-                          value={settings.hapticIntensity ?? 70}
+                          value={localHapticIntensity}
                           onChange={(e) => {
                             const val = Number(e.target.value);
+                            setLocalHapticIntensity(val);
                             feedback.setHapticIntensity(val);
-                            feedback.playClick();
-                            updateSettings({ hapticIntensity: val });
+                            if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
+                            hapticCommitTimerRef.current = setTimeout(() => {
+                              updateSettings({ hapticIntensity: val });
+                            }, 150);
                           }}
+                          onPointerUp={() => commitHapticIntensity(localHapticIntensity)}
+                          onKeyUp={() => commitHapticIntensity(localHapticIntensity)}
                           className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
                         />
                         <span className="text-[10px] font-mono text-zinc-500">Max</span>
@@ -700,22 +725,32 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-black/30 border border-white/5 flex flex-col gap-2">
-                    {updaterStatus === 'downloading' ? (
+                    {updaterStatus === 'downloading' || updaterStatus === 'verifying' || updaterStatus === 'restarting' ? (
                       <div className="flex flex-col gap-2 w-full">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-white flex items-center gap-1.5 text-[11px]">
                             <RefreshCw className="w-3 h-3 animate-spin text-[var(--accent-primary)]" />
-                            <span>Downloading update...</span>
+                            <span>
+                              {updaterStatus === 'verifying'
+                                ? 'Verifying package...'
+                                : updaterStatus === 'restarting'
+                                ? 'Restarting to apply...'
+                                : 'Downloading update...'}
+                            </span>
                           </span>
                           <span className="font-mono text-[11px] font-bold text-[var(--accent-primary)]">
-                            {updateProgress > 0 ? `${updateProgress}%` : 'Starting...'}
+                            {updaterStatus === 'verifying' || updaterStatus === 'restarting'
+                              ? '100%'
+                              : updateProgress > 0
+                              ? `${updateProgress}%`
+                              : 'Starting...'}
                           </span>
                         </div>
                         <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden relative">
                           <div
                             className="h-full rounded-full transition-all duration-200"
                             style={{
-                              width: `${Math.max(5, updateProgress)}%`,
+                              width: `${updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100}%`,
                               backgroundColor: 'var(--accent-primary)',
                             }}
                           />
@@ -725,7 +760,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                             {updateBytesDownloaded > 0 ? formatDownloadSize(updateBytesDownloaded) : '0 MB'} /{' '}
                             {updateTotalBytes > 0 ? formatDownloadSize(updateTotalBytes) : 'Calculating...'}
                           </span>
-                          <span>Auto-installs</span>
+                          <span>{updaterStatus === 'restarting' ? 'Auto-relaunches' : 'Auto-installs'}</span>
                         </div>
                       </div>
                     ) : updaterStatus === 'installing' || updaterStatus === 'completed' ? (
@@ -787,7 +822,12 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
               </div>
 
               {/* ========================================================
-                  SECTION 6: ABOUT & SPECS
+                  SECTION 6: KEYBOARD SHORTCUTS
+                  ======================================================== */}
+              <KeyboardShortcutsSection compact />
+
+              {/* ========================================================
+                  SECTION 7: ABOUT & SPECS
                   ======================================================== */}
               <div className="rounded-2xl bg-zinc-900/40 border border-white/6 p-4 flex flex-col gap-2.5 text-center text-xs text-zinc-500 font-mono">
                 <div className="flex items-center justify-center gap-4 text-zinc-400">

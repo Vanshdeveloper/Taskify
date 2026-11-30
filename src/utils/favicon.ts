@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import type { AppAesthetic } from '../types';
 
 export const AESTHETIC_DEFINITIONS: {
@@ -26,7 +27,7 @@ export const AESTHETIC_DEFINITIONS: {
  * to mirror the user's chosen aesthetic and active theme color.
  */
 export function syncAppFavicon(aesthetic: AppAesthetic, activeThemePrimaryColor = '#f26a36') {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined' || Capacitor.isNativePlatform()) return;
 
   let outerColor = activeThemePrimaryColor;
 

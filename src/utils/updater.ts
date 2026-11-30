@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { TaskifyNativeWidget } from './widgetSync';
 
-export const APP_VERSION = '1.0.25';
+export const APP_VERSION = '1.0.26';
 export const GITHUB_REPO = 'Vanshdeveloper/Taskify';
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
@@ -24,7 +24,17 @@ export interface ReleaseInfo {
   assets: ReleaseAsset[];
   downloadUrl: string | null;
   assetName: string | null;
+  expectedSha256?: string | null;
+  expectedSize?: number | null;
   platform: AppPlatform;
+}
+
+export function isElectronRuntime(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as any).electronAPI) &&
+    typeof (window as any).electronAPI.downloadAndInstallUpdate === 'function'
+  );
 }
 
 export interface UpdateCheckResult {
@@ -239,6 +249,30 @@ export async function checkForAppUpdates(options?: {
     }));
 
     const matchedAsset = findPlatformAsset(rawAssets, platform);
+    let expectedSha256: string | null = null;
+    let expectedSize: number | null = null;
+
+    if (matchedAsset) {
+      const matchedRaw = rawAssets.find((a) => a.name === matchedAsset.assetName);
+      if (matchedRaw && matchedRaw.size > 0) {
+        expectedSize = matchedRaw.size;
+      }
+
+      const manifestAsset = rawAssets.find((a) => a.name === 'update-manifest.json');
+      if (manifestAsset?.browser_download_url) {
+        try {
+          const manifestRes = await fetch(manifestAsset.browser_download_url);
+          if (manifestRes.ok) {
+            const manifestJson = await manifestRes.json();
+            const meta = manifestJson?.assets?.[matchedAsset.assetName];
+            if (meta?.sha256) expectedSha256 = String(meta.sha256);
+            if (typeof meta?.size === 'number' && meta.size > 0) expectedSize = meta.size;
+          }
+        } catch {
+          // Proceed cleanly without manifest hash on offline/rate-limited fetch
+        }
+      }
+    }
 
     const release: ReleaseInfo = {
       version: latestVersion,
@@ -249,6 +283,8 @@ export async function checkForAppUpdates(options?: {
       assets: rawAssets,
       downloadUrl: matchedAsset ? matchedAsset.downloadUrl : null,
       assetName: matchedAsset ? matchedAsset.assetName : null,
+      expectedSha256,
+      expectedSize,
       platform,
     };
 
@@ -339,7 +375,9 @@ export type UpdateStateStatus =
   | 'checking'
   | 'available'
   | 'downloading'
+  | 'verifying'
   | 'installing'
+  | 'restarting'
   | 'completed'
   | 'error';
 
@@ -459,14 +497,14 @@ class AppUpdaterStore {
     this.snapshot.error = null;
     this.notify();
 
-    // 1. Android Native Background Download & Intent Execution
-    try {
-      if (
-        Capacitor.isNativePlatform() &&
-        Capacitor.getPlatform() === 'android' &&
-        typeof TaskifyNativeWidget.downloadAndInstallUpdate === 'function'
-      ) {
-        let listenerHandle: any = null;
+    // 1. Android Native Background Download & PackageInstaller Session
+    if (
+      Capacitor.isNativePlatform() &&
+      Capacitor.getPlatform() === 'android' &&
+      typeof TaskifyNativeWidget.downloadAndInstallUpdate === 'function'
+    ) {
+      let listenerHandle: any = null;
+      try {
         if (typeof TaskifyNativeWidget.addListener === 'function') {
           listenerHandle = await TaskifyNativeWidget.addListener('updateProgress', (data: any) => {
             if (data.status === 'downloading') {
@@ -474,10 +512,18 @@ class AppUpdaterStore {
               this.snapshot.bytesDownloaded = data.bytesDownloaded ?? this.snapshot.bytesDownloaded;
               this.snapshot.totalBytes = data.totalBytes ?? this.snapshot.totalBytes;
               this.notify();
-            } else if (data.status === 'completed') {
+            } else if (data.status === 'verifying') {
+              this.snapshot.status = 'verifying';
+              this.snapshot.progress = 100;
+              this.notify();
+            } else if (data.status === 'completed' || data.status === 'installing') {
               this.snapshot.status = 'installing';
               this.snapshot.progress = 100;
               this.snapshot.filePath = data.filePath || null;
+              this.notify();
+            } else if (data.status === 'permission_required') {
+              this.snapshot.status = 'installing';
+              this.snapshot.error = data.message || 'Enable "Allow from this source" to finish update';
               this.notify();
             } else if (data.status === 'error') {
               this.snapshot.status = 'error';
@@ -491,33 +537,47 @@ class AppUpdaterStore {
           url: downloadUrl,
           version,
           fileName,
+          expectedSha256: release.expectedSha256 || undefined,
+          expectedSize: release.expectedSize || undefined,
         });
-
-        if (listenerHandle?.remove) {
-          listenerHandle.remove().catch(() => {});
-        }
 
         this.snapshot.status = 'completed';
         this.snapshot.progress = 100;
         this.snapshot.filePath = res.filePath || null;
         this.notify();
         return true;
+      } catch (err: any) {
+        this.snapshot.status = 'error';
+        this.snapshot.error = err?.message || 'Android update download failed';
+        this.notify();
+        return false;
+      } finally {
+        if (listenerHandle?.remove) {
+          listenerHandle.remove().catch(() => {});
+        }
       }
-    } catch (err: any) {
-      console.warn('[Updater] Android native download error, falling back:', err);
     }
 
-    // 2. Desktop Electron Background Download & Shell Execution
-    try {
+    // 2. Desktop Electron True One-Click Self-Updater (NEVER fall back to browser Save dialog)
+    if (isElectronRuntime()) {
       const electronAPI = (window as any).electronAPI;
-      if (electronAPI && typeof electronAPI.downloadAndInstallUpdate === 'function') {
-        let removeProgress: (() => void) | null = null;
+      let removeProgress: (() => void) | null = null;
+      try {
         if (typeof electronAPI.onUpdateProgress === 'function') {
           removeProgress = electronAPI.onUpdateProgress((data: any) => {
             if (data.status === 'downloading') {
               this.snapshot.progress = data.progress ?? this.snapshot.progress;
               this.snapshot.bytesDownloaded = data.bytesDownloaded ?? this.snapshot.bytesDownloaded;
               this.snapshot.totalBytes = data.totalBytes ?? this.snapshot.totalBytes;
+              this.notify();
+            } else if (data.status === 'verifying') {
+              this.snapshot.status = 'verifying';
+              this.snapshot.progress = 100;
+              this.notify();
+            } else if (data.status === 'restarting') {
+              this.snapshot.status = 'restarting';
+              this.snapshot.progress = 100;
+              this.snapshot.filePath = data.filePath || null;
               this.notify();
             } else if (data.status === 'completed') {
               this.snapshot.status = 'installing';
@@ -532,17 +592,26 @@ class AppUpdaterStore {
           });
         }
 
-        const res = await electronAPI.downloadAndInstallUpdate(downloadUrl, fileName);
-        if (removeProgress) removeProgress();
+        const res = await electronAPI.downloadAndInstallUpdate({
+          url: downloadUrl,
+          fileName,
+          expectedSha256: release.expectedSha256 || undefined,
+          expectedSize: release.expectedSize || undefined,
+        });
 
-        this.snapshot.status = 'completed';
+        this.snapshot.status = res?.restarting ? 'restarting' : 'completed';
         this.snapshot.progress = 100;
-        this.snapshot.filePath = res.filePath || null;
+        this.snapshot.filePath = res?.filePath || null;
         this.notify();
         return true;
+      } catch (err: any) {
+        this.snapshot.status = 'error';
+        this.snapshot.error = err?.message || 'Desktop update failed; please retry';
+        this.notify();
+        return false;
+      } finally {
+        if (removeProgress) removeProgress();
       }
-    } catch (err: any) {
-      console.warn('[Updater] Electron download error, falling back:', err);
     }
 
     // 3. Web Stream Download with Live In-App Progress Bar

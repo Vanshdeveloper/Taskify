@@ -1709,3 +1709,300 @@ test('TASK-125: Permanent In-Place Android APK Signing & Dynamic VersionCode Con
   assert.ok(syncVersion.includes('android/app/build.gradle'), 'sync-version.cjs must synchronize versionName to android/app/build.gradle');
   assert.ok(releaseYml.includes('assembleRelease') || releaseYml.includes('assembleDebug'), 'release.yml must invoke signed APK assembly');
 });
+
+test('TASK-126: SmoothUI ScrollableCardStack Today Hero Integration Contract', () => {
+  const stackPath = path.resolve('src/components/ui/smooth/ScrollableCardStack.tsx');
+  const todayPath = path.resolve('src/components/today/TodayView.tsx');
+  const swipePath = path.resolve('src/components/ui/SwipeToComplete.tsx');
+
+  assert.ok(fs.existsSync(stackPath), 'ScrollableCardStack.tsx must exist under src/components/ui/smooth/');
+  const stackCode = fs.readFileSync(stackPath, 'utf-8');
+  const todayCode = fs.readFileSync(todayPath, 'utf-8');
+  const swipeCode = fs.readFileSync(swipePath, 'utf-8');
+
+  // 1. ScrollableCardStack uses SmoothUI deck layout + compositor-only fluid springs
+  assert.ok(stackCode.includes("from 'framer-motion'"), 'ScrollableCardStack must import from framer-motion');
+  assert.ok(stackCode.includes('useMotionValue') && stackCode.includes('useReducedMotion'), 'ScrollableCardStack must use useMotionValue and useReducedMotion');
+  assert.ok(!stackCode.includes('filter:') && !stackCode.includes('blur('), 'ScrollableCardStack must avoid costly filter blur repaints for smoothness');
+  assert.ok(stackCode.includes('[data-no-swipe="true"]'), 'ScrollableCardStack must yield pointer capture to child SwipeToComplete sliders');
+  assert.ok(stackCode.includes("role=\"tablist\"") && stackCode.includes("role=\"tab\""), 'ScrollableCardStack must render accessible tablist pagination pills');
+
+  // 2. TodayView wraps dateTasks hero box in ScrollableCardStack with SwipeToComplete preserved inside
+  assert.ok(todayCode.includes("import { ScrollableCardStack } from '../ui/smooth/ScrollableCardStack';"), 'TodayView must import ScrollableCardStack');
+  assert.ok(todayCode.includes('<ScrollableCardStack'), 'TodayView hero section must render ScrollableCardStack');
+  assert.ok(todayCode.includes('items={dateTasks}'), 'TodayView ScrollableCardStack must receive dateTasks');
+  assert.ok(todayCode.includes('<SwipeToComplete'), 'TodayView must continue rendering SwipeToComplete inside hero cards');
+  assert.ok(swipeCode.includes('drag="x"') && swipeCode.includes('data-no-swipe="true"'), 'SwipeToComplete component must remain intact');
+});
+
+test('TASK-127 Slice 1: Unified Global Shortcuts & Settings Keyboard Shortcuts Section Contract', () => {
+  const appCtxCode = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const shortcutsCode = fs.readFileSync(path.resolve('src/utils/shortcuts.ts'), 'utf-8');
+  const shortcutsSectionCode = fs.readFileSync(path.resolve('src/components/settings/KeyboardShortcutsSection.tsx'), 'utf-8');
+
+  // 1. AppContext must not keep the duplicate Cmd+K listener that collided with Universal Search
+  assert.equal(appCtxCode.includes("e.key.toLowerCase() === 'k'"), false, 'AppContext must not register duplicate Cmd+K listener');
+
+  // 2. App.tsx unifies Cmd+K (search), Cmd+Shift+K/N/+ (quick capture), and Escape with Pomodoro deps
+  assert.ok(appCode.includes('isPomodoroOpen,'), 'App.tsx shortcut handler must depend on isPomodoroOpen');
+  assert.ok(appCode.includes('closePomodoro,'), 'App.tsx shortcut handler must depend on closePomodoro');
+  assert.ok(appCode.includes('e.shiftKey') && appCode.includes('setIsQuickCaptureOpen'), 'App.tsx must route Cmd+Shift+K to Quick Capture without colliding with Search');
+
+  // 3. Keyboard Shortcuts UI shown in both SettingsView and SlideOverInspector
+  assert.ok(shortcutsCode.includes('KEYBOARD_SHORTCUT_GROUPS'), 'shortcuts.ts must export KEYBOARD_SHORTCUT_GROUPS');
+  assert.ok(shortcutsSectionCode.includes('Keyboard Shortcuts'), 'KeyboardShortcutsSection must render Keyboard Shortcuts heading');
+  assert.ok(settingsCode.includes('<KeyboardShortcutsSection'), 'SettingsView must display KeyboardShortcutsSection');
+  assert.ok(inspectorCode.includes('<KeyboardShortcutsSection'), 'SlideOverInspector must display KeyboardShortcutsSection');
+});
+
+test('TASK-127 Slice 2: Desktop-Only Modal Autofocus, Unique QuickCapture Refs & TaskModal Reminder Sync Contract', () => {
+  const platformCode = fs.readFileSync(path.resolve('src/utils/platform.ts'), 'utf-8');
+  const quickCaptureCode = fs.readFileSync(path.resolve('src/components/modals/QuickCaptureModal.tsx'), 'utf-8');
+  const taskModalCode = fs.readFileSync(path.resolve('src/components/modals/TaskModal.tsx'), 'utf-8');
+  const habitModalCode = fs.readFileSync(path.resolve('src/components/modals/HabitModal.tsx'), 'utf-8');
+  const financeModalCode = fs.readFileSync(path.resolve('src/components/modals/FinanceModal.tsx'), 'utf-8');
+  const searchModalCode = fs.readFileSync(path.resolve('src/components/modals/UniversalSearchModal.tsx'), 'utf-8');
+  const welcomeModalCode = fs.readFileSync(path.resolve('src/components/onboarding/WelcomeNameModal.tsx'), 'utf-8');
+
+  assert.ok(platformCode.includes('export function isDesktopPointerEnvironment()'), 'platform.ts must export isDesktopPointerEnvironment');
+  assert.ok(platformCode.includes('Capacitor.isNativePlatform()'), 'platform.ts must exclude native phone environments');
+
+  // Unique input refs in QuickCaptureModal (no overwriting a single shared inputRef across tabs)
+  assert.ok(
+    quickCaptureCode.includes('taskTitleInputRef') &&
+      quickCaptureCode.includes('habitNameInputRef') &&
+      quickCaptureCode.includes('txAmountInputRef'),
+    'QuickCaptureModal must use distinct refs per entry tab'
+  );
+  assert.ok(quickCaptureCode.includes('isDesktopPointerEnvironment()'), 'QuickCaptureModal autofocus must be gated on desktop');
+  assert.ok(quickCaptureCode.includes('handleTaskDueTimeChange'), 'QuickCaptureModal must recalculate reminder time when deadline time changes');
+
+  // Other entry/search/welcome modals also gate autofocus on desktop
+  assert.ok(taskModalCode.includes('isDesktopPointerEnvironment()'), 'TaskModal autofocus must be gated on desktop');
+  assert.ok(taskModalCode.includes('handleDueTimeChange'), 'TaskModal must recalculate reminder time when dueTime changes');
+  assert.ok(habitModalCode.includes('isDesktopPointerEnvironment()'), 'HabitModal autofocus must be gated on desktop');
+  assert.ok(financeModalCode.includes('isDesktopPointerEnvironment()'), 'FinanceModal autofocus must be gated on desktop');
+  assert.ok(searchModalCode.includes('isDesktopPointerEnvironment()'), 'UniversalSearchModal autofocus must be gated on desktop');
+  assert.ok(welcomeModalCode.includes('isDesktopPointerEnvironment()'), 'WelcomeNameModal autofocus must be gated on desktop');
+});
+
+test('TASK-127 Slice 3: Local Date Formatting & Dynamic CalendarStrip Window Contract', () => {
+  const dateUtilsCode = fs.readFileSync(path.resolve('src/utils/date.ts'), 'utf-8');
+  const todayHookCode = fs.readFileSync(path.resolve('src/hooks/useTodayString.ts'), 'utf-8');
+  const calendarCode = fs.readFileSync(path.resolve('src/components/ui/CalendarStrip.tsx'), 'utf-8');
+  const widgetSyncCode = fs.readFileSync(path.resolve('src/utils/widgetSync.ts'), 'utf-8');
+  const seedCode = fs.readFileSync(path.resolve('src/db/seed.ts'), 'utf-8');
+  const heatmapCode = fs.readFileSync(path.resolve('src/components/habits/StreakHeatmap.tsx'), 'utf-8');
+  const dashCode = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  const exportCode = fs.readFileSync(path.resolve('src/utils/taskExport.ts'), 'utf-8');
+  const templateCode = fs.readFileSync(path.resolve('src/utils/taskTemplates.ts'), 'utf-8');
+
+  assert.ok(dateUtilsCode.includes('export function formatLocalDate('), 'date.ts must export formatLocalDate');
+  assert.ok(dateUtilsCode.includes('export function addDaysToLocalDate('), 'date.ts must export addDaysToLocalDate');
+  assert.ok(todayHookCode.includes('export function useTodayString('), 'useTodayString hook must handle midnight rollover');
+
+  // Verify no UTC YYYY-MM-DD slicing remains in fixed modules
+  assert.equal(widgetSyncCode.includes('.toISOString().slice(0, 10)'), false, 'widgetSync must use local date keys');
+  assert.equal(seedCode.includes(".toISOString().split('T')[0]"), false, 'seed.ts must use local date keys');
+  assert.equal(heatmapCode.includes(".toISOString().split('T')[0]"), false, 'StreakHeatmap must use local date keys');
+  assert.equal(dashCode.includes(".toISOString().split('T')[0]"), false, 'ExecutiveDashboardView must use local date keys');
+  assert.equal(exportCode.includes(".toISOString().split('T')[0]"), false, 'taskExport must use local date keys');
+  assert.equal(templateCode.includes(".toISOString().split('T')[0]"), false, 'taskTemplates must use local date keys');
+
+  // CalendarStrip centers dynamically if user moves beyond default 14-day window and uses Set
+  assert.ok(calendarCode.includes('new Set(taskDates)'), 'CalendarStrip must lookup task dates in Set');
+  assert.ok(calendarCode.includes('isInsideDefaultWindow'), 'CalendarStrip must adapt strip window around selectedDate');
+});
+
+test('TASK-127 Slice 4: Data Sanitization, Timer Cleanup, Electron Safety & Reactive Focus Metrics Contract', () => {
+  const sanitizeCode = fs.readFileSync(path.resolve('src/utils/sanitizeHtml.ts'), 'utf-8');
+  const appCtxCode = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const splashCode = fs.readFileSync(path.resolve('src/components/ui/SplashScreen.tsx'), 'utf-8');
+  const scratchCode = fs.readFileSync(path.resolve('src/components/scratchpad/ScratchpadView.tsx'), 'utf-8');
+  const pomodoroCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const streaksCode = fs.readFileSync(path.resolve('src/components/streaks/StreaksView.tsx'), 'utf-8');
+  const dashCode = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const electronMainCode = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+
+  // 1. HTML sanitization + safe import validation
+  assert.ok(sanitizeCode.includes('export function sanitizeNoteHtml('), 'sanitizeHtml.ts must export sanitizeNoteHtml');
+  assert.ok(appCtxCode.includes('Array.isArray(data.habitLogs)'), 'importDataFromJson must guard optional habitLogs array');
+  assert.ok(appCtxCode.includes('sanitizeNoteHtml('), 'importDataFromJson must sanitize imported scratchcard HTML');
+  assert.ok(scratchCode.includes('sanitizeNoteHtml('), 'ScratchpadView must sanitize HTML prior to DOM hydration');
+
+  // 2. Unmount timer cleanups & effect dependencies
+  assert.ok(splashCode.includes('if (finishTimer) clearTimeout(finishTimer)'), 'SplashScreen must clear finishTimer on unmount');
+  assert.ok(
+    scratchCode.includes('if (historyDebounceTimerRef.current) clearTimeout') &&
+      scratchCode.includes('if (longPressTimerRef.current) clearTimeout'),
+    'ScratchpadView must clean history and long-press timers on unmount'
+  );
+  assert.ok(pomodoroCode.includes('handleSelectPresetSeconds]'), 'PomodoroFullscreenModal keyboard effect must depend on handleSelectPresetSeconds');
+  assert.ok(pomodoroCode.includes('[settings.focusEdgeProgress]'), 'PomodoroFullscreenModal must resync local edge progress setting');
+
+  // 3. Durable freezeShields & reactive analytics
+  assert.ok(streaksCode.includes("db.settings.put({ key: 'freezeShields'"), 'StreaksView must persist freezeShields in Dexie');
+  assert.ok(dashCode.includes('useFocusTimer()'), 'ExecutiveDashboardView must subscribe reactively to focus timer state');
+  assert.equal(dashCode.includes('9:00 AM to 11:30 AM'), false, 'ExecutiveDashboardView must not hardcode fake peak focus window');
+
+  // 4. Non-blocking reset modal + throttled slider writes + Electron path safety
+  assert.equal(settingsCode.includes('window.confirm('), false, 'SettingsView must use custom ConfirmDeleteModal instead of window.confirm');
+  assert.ok(settingsCode.includes('localHapticIntensity') && inspectorCode.includes('localHapticIntensity'), 'Haptic sliders must buffer drag updates');
+  assert.ok(electronMainCode.includes('path.basename(') && electronMainCode.includes('redirectsLeft'), 'Electron updater must sanitize filenames and bound redirects');
+});
+
+test('TASK-127 Slice 5: Indexed habitLogs Lookups, Batch Settings, 1Hz Timer Notifications & Native Gating Contract', () => {
+  const appCtxCode = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const widgetSyncCode = fs.readFileSync(path.resolve('src/utils/widgetSync.ts'), 'utf-8');
+  const habitsCode = fs.readFileSync(path.resolve('src/components/habits/HabitsView.tsx'), 'utf-8');
+  const timerCode = fs.readFileSync(path.resolve('src/utils/focusTimer.ts'), 'utf-8');
+  const faviconCode = fs.readFileSync(path.resolve('src/utils/favicon.ts'), 'utf-8');
+
+  assert.ok(appCtxCode.includes('habitCompletedDatesMap'), 'AppContext must pre-index completed habit dates');
+  assert.ok(appCtxCode.includes('db.settings.bulkPut'), 'updateSettings must batch settings writes with bulkPut');
+  assert.ok(appCtxCode.includes('!isDbReady || !Capacitor.isNativePlatform()'), '2s widget polling must only run on Capacitor native builds');
+  assert.ok(widgetSyncCode.includes('habitLogByKey'), 'widgetSync must index habitLogs in O(L) once');
+  assert.ok(habitsCode.includes('todayLogByHabitMap'), 'HabitsView must lookup today logs via pre-indexed Map');
+  assert.ok(
+    timerCode.includes('nextState.remainingSeconds !== this.cachedSnapshot?.remainingSeconds'),
+    'focusTimer ticker must only emit React notifications when displayed seconds or status change'
+  );
+  assert.ok(faviconCode.includes('Capacitor.isNativePlatform()'), 'syncAppFavicon must short-circuit on native mobile builds');
+});
+
+test('TASK-127 Slice 6: Split AppContexts, Lazy Tab & Modal Splitting & Memoized Scratchpad Snippets Contract', () => {
+  const appCtxCode = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const viewportCode = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+  const navbarCode = fs.readFileSync(path.resolve('src/components/layout/Navbar.tsx'), 'utf-8');
+  const mobileBarCode = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const scratchCode = fs.readFileSync(path.resolve('src/components/scratchpad/ScratchpadView.tsx'), 'utf-8');
+
+  // 1. Granular contexts isolate UI navigation and settings subscribers from data mutations
+  assert.ok(
+    appCtxCode.includes('export const useAppNavigation') &&
+      appCtxCode.includes('export const useAppSettings') &&
+      appCtxCode.includes('export const useAppData'),
+    'AppContext must export granular navigation, settings, and data hooks'
+  );
+  assert.ok(viewportCode.includes('useAppNavigation()'), 'LiquidTabViewport must subscribe only to AppNavigationContext');
+  assert.ok(mobileBarCode.includes('useAppNavigation()'), 'MobileTabBar must subscribe only to AppNavigationContext');
+  assert.ok(navbarCode.includes('useAppSettings()') && navbarCode.includes('useAppNavigation()'), 'Navbar must avoid subscribing to heavy task/notes data');
+
+  // 2. Lazy tab mounting and code splitting
+  assert.ok(viewportCode.includes('React.lazy(') && viewportCode.includes('mountedTabs'), 'LiquidTabViewport must lazy-load and visit-mount secondary tabs');
+  assert.ok(appCode.includes("import('./components/settings/SettingsView')") && appCode.includes("import('./components/streaks/StreaksView')"), 'App.tsx must code-split secondary views');
+
+  // 3. Memoized plain-text metadata in ScratchpadView
+  assert.ok(scratchCode.includes('noteMetaById'), 'ScratchpadView must pre-index plain-text note snippets');
+});
+
+test('TASK-128 Part 1: Desktop One-Click Silent Updater, Verification Manifest & No-Browser-Fallback Contract', async () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8'));
+  const electronMain = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  const electronPreload = fs.readFileSync(path.resolve('electron/preload.cjs'), 'utf-8');
+  const updaterCode = fs.readFileSync(path.resolve('src/utils/updater.ts'), 'utf-8');
+  const releaseYml = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf-8');
+  const manifestScript = path.resolve('scripts/generate-update-manifest.cjs');
+
+  // 1. One-click NSIS silent installer config
+  assert.equal(pkgJson.build.nsis.oneClick, true, 'Windows NSIS config must enable oneClick silent updates');
+  assert.equal(pkgJson.build.nsis.perMachine, false, 'Windows NSIS config must install per-user without UAC friction');
+
+  // 2. Desktop self-updater verifies SHA-256 + applies silent install + exits/relaunches
+  assert.ok(electronMain.includes('verifyDownloadedPackage('), 'Electron main must verify downloaded update checksum and size');
+  assert.ok(electronMain.includes('applyDesktopUpdateAndRestart('), 'Electron main must apply downloaded update and relaunch automatically');
+  assert.ok(electronMain.includes('TASKIFY_INSTALLER') && electronMain.includes('"/S"'), 'Windows updater must run NSIS setup silently and relaunch');
+  assert.ok(electronPreload.includes('downloadAndInstallUpdate:'), 'Electron preload must pass structured update payload');
+
+  // 3. Renderer updater never drops Electron into browser/file-manager downloads
+  assert.ok(updaterCode.includes('isElectronRuntime()'), 'updater.ts must detect Electron runtime explicitly');
+  assert.ok(updaterCode.includes("status = 'restarting'") || updaterCode.includes("'restarting'"), 'updater.ts must surface verifying and restarting states');
+
+  // 4. Release pipeline manifest generation + checksum computation
+  assert.ok(fs.existsSync(manifestScript), 'generate-update-manifest.cjs script must exist');
+  assert.ok(releaseYml.includes('generate-update-manifest.cjs'), 'release.yml must generate update-manifest.json');
+  const os = await import('os');
+  const { createRequire } = await import('module');
+  const req = createRequire(import.meta.url);
+  const { buildUpdateManifest } = req(manifestScript);
+  const tmpDir = fs.mkdtempSync(path.join(os.default.tmpdir(), 'taskify-manifest-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'Taskify-Setup-1.0.26.exe'), 'dummy-exe-binary');
+    fs.writeFileSync(path.join(tmpDir, 'notes.txt'), 'ignored-non-binary');
+    const manifest = buildUpdateManifest(tmpDir, '1.0.26');
+    assert.equal(manifest.version, '1.0.26');
+    assert.ok(manifest.assets['Taskify-Setup-1.0.26.exe']?.sha256?.length === 64, 'Manifest must emit 64-char SHA-256 hex digest');
+    assert.equal(manifest.assets['notes.txt'], undefined, 'Manifest must ignore non-installer files');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('TASK-128 Part 2: Android PackageInstaller Session, Permission Auto-Resume & Unified Updater UI States Contract', () => {
+  const widgetPluginJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'),
+    'utf-8'
+  );
+  const bannerCode = fs.readFileSync(path.resolve('src/components/ui/UpdateNotificationBanner.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+
+  // 1. Android PackageInstaller Session + permission resume gate + SHA-256 verification
+  assert.ok(widgetPluginJava.includes('handleOnResume()'), 'Android plugin must resume pending APK install after permission grant');
+  assert.ok(widgetPluginJava.includes('PackageInstaller.Session'), 'Android plugin must use PackageInstaller.Session API');
+  assert.ok(widgetPluginJava.includes('MessageDigest.getInstance("SHA-256")'), 'Android plugin must verify APK SHA-256 digest');
+  assert.ok(widgetPluginJava.includes('pendingInstallApkFile = apkFile;\n'), 'Android plugin must stop and defer install until unknown-sources permission is enabled');
+
+  // 2. Banner, Settings & Inspector expose verifying & restarting feedback
+  assert.ok(bannerCode.includes("updaterStatus === 'restarting'"), 'UpdateNotificationBanner must surface restarting state');
+  assert.ok(settingsCode.includes("updaterStatus === 'restarting'"), 'SettingsView must surface restarting state');
+  assert.ok(inspectorCode.includes("updaterStatus === 'restarting'"), 'SlideOverInspector must surface restarting state');
+});
+
+test('TASK-129: Waves Removal & Low-End Safe GlassyUI iOS Tactile Contract', () => {
+  const wavesPath = path.resolve('src/components/ui/smooth/DistortionWaves.tsx');
+  assert.ok(!fs.existsSync(wavesPath), 'DistortionWaves.tsx must be completely removed');
+
+  const cssCode = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const typesCode = fs.readFileSync(path.resolve('src/types/index.ts'), 'utf-8');
+  const contextCode = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+
+  assert.ok(!cssCode.includes('taskifyWaveDriftA'), 'Wave keyframes must be removed from index.css');
+  assert.ok(!appCode.includes('DistortionWaves'), 'DistortionWaves must be removed from App.tsx');
+  assert.ok(!typesCode.includes('ambientWaves'), 'ambientWaves setting must be removed from types');
+  assert.ok(!contextCode.includes('ambientWaves'), 'ambientWaves setting must be removed from AppContext');
+  assert.ok(!settingsCode.includes('Ambient Distortion Waves'), 'Ambient Waves toggle must be removed from SettingsView');
+  assert.ok(!inspectorCode.includes('Ambient Distortion Waves'), 'Ambient Waves toggle must be removed from SlideOverInspector');
+
+  const glassSurface = fs.readFileSync(path.resolve('src/components/glassyui/GlassSurface.tsx'), 'utf-8');
+  const glassButton = fs.readFileSync(path.resolve('src/components/glassyui/GlassButton.tsx'), 'utf-8');
+  const glassSheet = fs.readFileSync(path.resolve('src/components/glassyui/GlassSheet.tsx'), 'utf-8');
+  const navbarCode = fs.readFileSync(path.resolve('src/components/layout/Navbar.tsx'), 'utf-8');
+  const tabBarCode = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  const quickCaptureCode = fs.readFileSync(path.resolve('src/components/modals/QuickCaptureModal.tsx'), 'utf-8');
+  const taskModalCode = fs.readFileSync(path.resolve('src/components/modals/TaskModal.tsx'), 'utf-8');
+  const habitModalCode = fs.readFileSync(path.resolve('src/components/modals/HabitModal.tsx'), 'utf-8');
+  const financeModalCode = fs.readFileSync(path.resolve('src/components/modals/FinanceModal.tsx'), 'utf-8');
+
+  assert.ok(glassSurface.includes('detectGlassyHardwareTier') && glassSurface.includes("setAttribute('data-lg-tier', tier)"), 'GlassSurface must configure hardware-adaptive data-lg-tier');
+  assert.ok(glassButton.includes('glassy-pressable'), 'GlassButton must expose tactile iOS press feedback');
+  assert.ok(glassSheet.includes('useDragControls') && glassSheet.includes('dragListener={false}'), 'GlassSheet must use drag handle controls so inner scroll never conflicts with swipe-down');
+  assert.ok(cssCode.includes('html[data-lg-tier="performance"]') && cssCode.includes('--lg-blur: 10px'), 'index.css must cap blur at 10px on performance tier');
+  assert.ok(cssCode.includes('.glassy-ios-surface') && cssCode.includes('.glassy-ios-sheet') && cssCode.includes('.glassy-pressable'), 'index.css must define iOS GlassyUI surfaces and pressables');
+  assert.ok(appCode.includes('initGlassyThemeAttributes()'), 'App.tsx must initialize GlassyUI hardware tier on boot');
+  assert.ok(navbarCode.includes('<GlassButton'), 'Navbar must use GlassButton action pills');
+  assert.ok(tabBarCode.includes('<GlassSurface'), 'MobileTabBar must render dock via GlassSurface');
+  assert.ok(quickCaptureCode.includes('<GlassSheet'), 'QuickCaptureModal must use GlassSheet');
+  assert.ok(taskModalCode.includes('<GlassSheet'), 'TaskModal must use GlassSheet');
+  assert.ok(habitModalCode.includes('<GlassSheet'), 'HabitModal must use GlassSheet');
+  assert.ok(financeModalCode.includes('<GlassSheet'), 'FinanceModal must use GlassSheet');
+});
