@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, Bell } from 'lucide-react';
@@ -12,7 +12,8 @@ import { SubtaskList } from '../tasks/SubtaskList';
 import { feedback } from '../../utils/feedback';
 import { calculateTaskReminderTime, requestNotificationPermission } from '../../utils/reminder';
 import { getEmptyFieldError } from '../../utils/genz';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { GlassSheet } from '../glassyui/GlassSheet';
 
 interface TaskModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ interface TaskModalProps {
 
 export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
   const { addTask, updateTask, editingTask, tasks } = useApp();
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const today = getTodayString();
 
   const [title, setTitle] = useState('');
@@ -54,7 +56,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
     } else if (isOpen && !editingTask) {
       setTitle('');
       setDescription('');
-      setDueDate(today);
+      setDueDate(getTodayString());
       setDueTime('');
       setPriority('medium');
       setCategory('Work');
@@ -64,7 +66,22 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
       setSubtasks([]);
       setValidationError(null);
     }
-  }, [isOpen, editingTask, today]);
+  }, [isOpen, editingTask]);
+
+  useEffect(() => {
+    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    const timer = setTimeout(() => {
+      titleInputRef.current?.focus();
+    }, 70);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  const handleDueTimeChange = (nextTime: string) => {
+    setDueTime(nextTime);
+    if (reminderEnabled && reminderPreset !== 'custom') {
+      setReminderTime(calculateTaskReminderTime(nextTime, reminderPreset, reminderTime));
+    }
+  };
 
   const categories = useMemo(
     () =>
@@ -150,31 +167,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none">
-          {/* Hardware-accelerated backdrop with zero GPU blur-thrashing */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-          />
-
-          {/* Modal Container */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={APPLE_SPRINGS.snappy}
-            className="relative w-full max-w-lg solid-card p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col gap-4 border z-10 max-h-[88vh] overflow-y-auto no-scrollbar"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+        <GlassSheet
+          onClose={onClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -199,6 +196,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
               <div>
                 <input
+                  ref={titleInputRef}
                   type="text"
                   placeholder="Objective title (e.g. Prepare deck for investors)..."
                   value={title}
@@ -246,7 +244,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
                   <label className="block text-[10px] text-zinc-400 font-mono mb-1">
                     Deadline Time
                   </label>
-                  <CustomTimePicker value={dueTime} onChange={setDueTime} align="right" />
+                  <CustomTimePicker value={dueTime} onChange={handleDueTimeChange} align="right" />
                 </div>
               </div>
 
@@ -400,8 +398,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </div>
             </form>
-          </motion.div>
-        </div>
+        </GlassSheet>
       )}
     </AnimatePresence>,
     document.body

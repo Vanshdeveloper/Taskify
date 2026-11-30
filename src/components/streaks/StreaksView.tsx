@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Flame,
@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { db } from '../../db';
 import { StreakHeatmap } from '../habits/StreakHeatmap';
 import { feedback } from '../../utils/feedback';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
@@ -26,6 +27,23 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
   const [activeSection, setActiveSection] = useState<'pure' | 'lab'>('pure');
   const [freezeShields, setFreezeShields] = useState(2);
   const [shieldNotice, setShieldNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    db.settings
+      .get('freezeShields')
+      .then((entry) => {
+        if (mounted && typeof entry?.value === 'number') {
+          setFreezeShields(entry.value);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   const habitStreaks = habits.map((h) => ({
     ...h,
@@ -49,12 +67,15 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
   const currentRank = getRank(maxStreak);
   const rankProgress = Math.min(100, Math.round((maxStreak / currentRank.nextThreshold) * 100));
 
-  const handleUseShield = () => {
+  const handleUseShield = async () => {
     if (freezeShields <= 0) return;
     feedback.playSuccessChime();
-    setFreezeShields((prev) => prev - 1);
+    const next = Math.max(0, freezeShields - 1);
+    setFreezeShields(next);
+    await db.settings.put({ key: 'freezeShields', value: next }).catch(() => {});
     setShieldNotice('Streak Freeze Shield activated! Today is protected.');
-    setTimeout(() => setShieldNotice(null), 3000);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setShieldNotice(null), 3000);
   };
 
   const milestones = [

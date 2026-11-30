@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle2,
@@ -14,7 +14,8 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTodayString, formatDateRelative } from '../../db';
+import { formatDateRelative } from '../../db';
+import { useTodayString } from '../../hooks/useTodayString';
 import { calculateSubtaskProgress } from '../../utils/subtaskUtils';
 import { CalendarStrip } from '../ui/CalendarStrip';
 import { DotProgressMatrix } from '../ui/DotProgressMatrix';
@@ -24,6 +25,7 @@ import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
 import { SPRING_LIQUID } from '../../utils/motion';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
+import { ScrollableCardStack } from '../ui/smooth/ScrollableCardStack';
 
 interface TodayViewProps {
   onOpenSearch?: () => void;
@@ -45,8 +47,18 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
     setIsQuickCaptureOpen,
   } = useApp();
 
-  const todayStr = getTodayString();
+  const todayStr = useTodayString();
+  const prevTodayRef = useRef(todayStr);
   const [selectedDate, setSelectedDate] = useState(todayStr);
+
+  useEffect(() => {
+    if (prevTodayRef.current !== todayStr) {
+      if (selectedDate === prevTodayRef.current) {
+        setSelectedDate(todayStr);
+      }
+      prevTodayRef.current = todayStr;
+    }
+  }, [todayStr, selectedDate]);
 
   // Filter tasks for selected date with pending items prioritized
   const dateTasks = useMemo(() => {
@@ -63,17 +75,16 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
     return dateTasks.filter((t) => t.status === 'completed').length;
   }, [dateTasks]);
 
-  // Active top focus task for the interactive hero card
-  const topFocusTask = useMemo(() => {
-    return dateTasks.find((t) => t.status !== 'completed') || dateTasks[0];
-  }, [dateTasks]);
-
   // Limit to ONLY 3 tasks for Home/Today section as requested
   const displayedTasks = useMemo(() => dateTasks.slice(0, 3), [dateTasks]);
 
   const habitsDoneToday = useMemo(() => {
     return habitLogs.filter((l) => l.date === selectedDate && l.completed).length;
   }, [habitLogs, selectedDate]);
+
+  const pendingTaskDates = useMemo(() => {
+    return tasks.filter((t) => t.status !== 'completed').map((t) => t.dueDate);
+  }, [tasks]);
 
   const handleDeleteTask = (taskId: string, title: string) => {
     const prompt = getRandomDeletePrompt('task', title);
@@ -131,98 +142,109 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
         <CalendarStrip
           selectedDate={selectedDate}
           onSelectDate={setSelectedDate}
-          taskDates={tasks.filter((t) => t.status !== 'completed').map((t) => t.dueDate)}
+          taskDates={pendingTaskDates}
         />
       </div>
 
       {/* 3. Bento Grid */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-        {/* Top Focus Task Hero Card (7 cols on desktop & tablet) */}
+        {/* Top Focus Task Hero Stack (7 cols on desktop & tablet) */}
         <div className="md:col-span-7 flex flex-col">
-          {topFocusTask ? (
-            <div
-              className="solid-card p-5 sm:p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between flex-1 min-h-[270px] border"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-card)',
-              }}
-            >
-              {/* Top Row: User Avatar, Category & Time Pill */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div
-                    className="w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold shadow-sm"
-                    style={{
-                      backgroundColor: 'var(--accent-primary)',
-                      borderColor: 'var(--border-subtle)',
-                      color: '#ffffff',
-                    }}
-                  >
-                    {settings.userName.charAt(0) || 'U'}
-                  </div>
-                  <span className="text-xs font-mono font-bold text-zinc-400">
-                    {topFocusTask.category}
-                  </span>
-                </div>
-
+          {dateTasks.length > 0 ? (
+            <ScrollableCardStack
+              items={dateTasks}
+              getKey={(task) => task.id}
+              resetKey={selectedDate}
+              minHeight={dateTasks.length > 1 ? 236 : 270}
+              frameOffset={-12}
+              scaleFactor={0.045}
+              visibleDepth={3}
+              renderCard={(task) => (
                 <div
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border"
+                  className="solid-card p-5 sm:p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between flex-1 h-full border"
                   style={{
-                    backgroundColor: 'var(--bg-subtle)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-                  <span>{topFocusTask.dueTime ? topFocusTask.dueTime : '02:00 PM'}</span>
-                </div>
-              </div>
-
-              {/* Title & Priority Badge */}
-              <div className="my-4">
-                <span
-                  className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 shadow-sm"
-                  style={{
-                    backgroundColor: 'var(--accent-primary)',
-                    color: '#ffffff',
-                  }}
-                >
-                  {topFocusTask.priority}
-                </span>
-                <h3 className="font-display text-xl sm:text-2xl font-black tracking-tight leading-snug text-white">
-                  {topFocusTask.title}
-                </h3>
-                {topFocusTask.description && (
-                  <p className="text-xs text-zinc-400 mt-1 line-clamp-1">
-                    {topFocusTask.description}
-                  </p>
-                )}
-              </div>
-
-              {/* Bottom Row: Interactive Swipe-to-Complete Slider */}
-              <div className="flex items-center gap-3">
-                <div className="flex-1">
-                  <SwipeToComplete
-                    key={topFocusTask.id}
-                    isCompleted={topFocusTask.status === 'completed'}
-                    onComplete={() => toggleTask(topFocusTask.id)}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openEditTaskModal(topFocusTask)}
-                  className="w-11 h-11 rounded-full flex items-center justify-center shadow-lg pressable shrink-0 border cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--accent-highlight)',
-                    color: '#160f0d',
+                    backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-card)',
                   }}
-                  title="Edit Objective"
                 >
-                  <Edit3 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+                  {/* Top Row: User Avatar, Category & Time Pill */}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold shadow-sm"
+                        style={{
+                          backgroundColor: 'var(--accent-primary)',
+                          borderColor: 'var(--border-subtle)',
+                          color: '#ffffff',
+                        }}
+                      >
+                        {settings.userName.charAt(0) || 'U'}
+                      </div>
+                      <span className="text-xs font-mono font-bold text-zinc-400">
+                        {task.category}
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                      <span>{task.dueTime ? task.dueTime : '02:00 PM'}</span>
+                    </div>
+                  </div>
+
+                  {/* Title & Priority Badge */}
+                  <div className="my-4">
+                    <span
+                      className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 shadow-sm"
+                      style={{
+                        backgroundColor: 'var(--accent-primary)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {task.priority}
+                    </span>
+                    <h3 className="font-display text-xl sm:text-2xl font-black tracking-tight leading-snug text-white">
+                      {task.title}
+                    </h3>
+                    {task.description && (
+                      <p className="text-xs text-zinc-400 mt-1 line-clamp-1">
+                        {task.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Bottom Row: Interactive Swipe-to-Complete Slider */}
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1">
+                      <SwipeToComplete
+                        key={task.id}
+                        isCompleted={task.status === 'completed'}
+                        onComplete={() => toggleTask(task.id)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEditTaskModal(task)}
+                      className="w-11 h-11 rounded-full flex items-center justify-center shadow-lg pressable shrink-0 border cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--accent-highlight)',
+                        color: '#160f0d',
+                        borderColor: 'var(--border-card)',
+                      }}
+                      title="Edit Objective"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            />
           ) : (
             <div
               className="solid-card p-6 flex flex-col items-center justify-center flex-1 min-h-[270px] text-center"

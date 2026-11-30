@@ -154,6 +154,9 @@ jobs:
           path: release-all
           merge-multiple: true
 
+      - name: Generate Update Verification Manifest
+        run: node scripts/generate-update-manifest.cjs release-all "${{ steps.meta.outputs.version }}"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

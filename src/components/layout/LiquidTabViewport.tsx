@@ -1,13 +1,20 @@
-import React, { useRef, useEffect } from 'react';
-import { useApp } from '../../context/AppContext';
+import React, { Suspense, useRef, useEffect, useState } from 'react';
+import { useAppNavigation } from '../../context/AppContext';
 import { TodayView } from '../today/TodayView';
 import { TasksView } from '../tasks/TasksView';
-import { HabitsView } from '../habits/HabitsView';
-import { FinanceView } from '../finance/FinanceView';
-import { ScratchpadView } from '../scratchpad/ScratchpadView';
 import { feedback } from '../../utils/feedback';
 import { projectMomentum } from '../../utils/motion';
 import type { ActiveTab } from '../../types';
+
+const HabitsView = React.lazy(() =>
+  import('../habits/HabitsView').then((m) => ({ default: m.HabitsView }))
+);
+const FinanceView = React.lazy(() =>
+  import('../finance/FinanceView').then((m) => ({ default: m.FinanceView }))
+);
+const ScratchpadView = React.lazy(() =>
+  import('../scratchpad/ScratchpadView').then((m) => ({ default: m.ScratchpadView }))
+);
 
 export const MAIN_SLIDE_TABS: ActiveTab[] = ['today', 'tasks', 'habits', 'finance', 'scratchpad'];
 
@@ -15,13 +22,35 @@ interface LiquidTabViewportProps {
   openSearchModal: () => void;
 }
 
+const MemoTodayView = React.memo(TodayView);
+const MemoTasksView = React.memo(TasksView);
+
 export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearchModal }) => {
-  const { activeTab, setActiveTab } = useApp();
+  const { activeTab, setActiveTab } = useAppNavigation();
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
 
   const currentSlideTab = MAIN_SLIDE_TABS.includes(activeTab) ? activeTab : 'today';
   const activeSlideIndex = MAIN_SLIDE_TABS.indexOf(currentSlideTab);
+
+  // Lazy-mount secondary tabs only when visited or immediately adjacent so cold start skips parsing 3 heavy modules
+  const [mountedTabs, setMountedTabs] = useState<Set<ActiveTab>>(
+    () => new Set<ActiveTab>([currentSlideTab])
+  );
+
+  useEffect(() => {
+    setMountedTabs((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      MAIN_SLIDE_TABS.forEach((t, i) => {
+        if (Math.abs(i - activeSlideIndex) <= 1 && !next.has(t)) {
+          next.add(t);
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [activeSlideIndex]);
 
   // Gesture state stored in refs to prevent ANY React re-rendering during drag
   const isPointerDown = useRef(false);
@@ -241,6 +270,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
         {MAIN_SLIDE_TABS.map((tab, idx) => {
           const isCurrent = idx === activeSlideIndex;
           const isAdjacent = Math.abs(idx - activeSlideIndex) <= 1;
+          const shouldRender = mountedTabs.has(tab) && (isAdjacent || isCurrent);
 
           return (
             <div
@@ -251,17 +281,21 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
                 overscrollBehaviorY: 'contain',
                 WebkitOverflowScrolling: 'touch',
                 contain: 'layout paint',
-                transform: 'translateZ(0)',
+                transform: isAdjacent ? 'translateZ(0)' : undefined,
                 pointerEvents: isCurrent ? 'auto' : 'none',
                 visibility: isAdjacent ? 'visible' : 'hidden',
               }}
             >
               <div data-tab-content={tab} className="w-full h-full">
-                {tab === 'today' && <TodayView onOpenSearch={openSearchModal} />}
-                {tab === 'tasks' && <TasksView />}
-                {tab === 'habits' && <HabitsView />}
-                {tab === 'finance' && <FinanceView />}
-                {tab === 'scratchpad' && <ScratchpadView />}
+                {shouldRender && (
+                  <Suspense fallback={null}>
+                    {tab === 'today' && <MemoTodayView onOpenSearch={openSearchModal} />}
+                    {tab === 'tasks' && <MemoTasksView />}
+                    {tab === 'habits' && <HabitsView />}
+                    {tab === 'finance' && <FinanceView />}
+                    {tab === 'scratchpad' && <ScratchpadView />}
+                  </Suspense>
+                )}
               </div>
             </div>
           );

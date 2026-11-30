@@ -75,6 +75,10 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
   const [localEdgeProgress, setLocalEdgeProgress] = useState<boolean | null>(null);
   const isEdgeProgressOn = localEdgeProgress !== null ? localEdgeProgress : (settings.focusEdgeProgress !== false);
 
+  useEffect(() => {
+    setLocalEdgeProgress(null);
+  }, [settings.focusEdgeProgress]);
+
   const [isDimmed, setIsDimmed] = useState(false);
   const [selectedPresetSeconds, setSelectedPresetSeconds] = useState<number>(25 * 60);
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
@@ -123,6 +127,13 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       }, 5000);
     }
   }, [status]);
+
+  const handleSelectPresetSeconds = useCallback((secs: number) => {
+    feedback.playClick();
+    setSelectedPresetSeconds(secs);
+    setCustomDuration(secs);
+    resetInactivityTimer();
+  }, [setCustomDuration, resetInactivityTimer]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -206,7 +217,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       window.removeEventListener('touchstart', handleInteraction);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen]);
+  }, [isOpen, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
 
   // Mobile Native Immersive Mode & Status Bar Removal
   useEffect(() => {
@@ -358,13 +369,6 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     e.stopPropagation();
     feedback.playClick();
     reset();
-    resetInactivityTimer();
-  };
-
-  const handleSelectPresetSeconds = (secs: number) => {
-    feedback.playClick();
-    setSelectedPresetSeconds(secs);
-    setCustomDuration(secs);
     resetInactivityTimer();
   };
 

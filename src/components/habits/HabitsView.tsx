@@ -13,8 +13,8 @@ import {
   Bell,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTodayString } from '../../db';
-import type { HabitTimeOfDay } from '../../types';
+import { useTodayString } from '../../hooks/useTodayString';
+import type { HabitLog, HabitTimeOfDay } from '../../types';
 import { SPRING_PILL } from '../../utils/motion';
 import { HabitIconRenderer } from './HabitIconRenderer';
 import { getRandomDeletePrompt } from '../../utils/genz';
@@ -35,7 +35,7 @@ export const HabitsView: React.FC = () => {
     openEditHabitModal,
   } = useApp();
 
-  const today = getTodayString();
+  const today = useTodayString();
 
   // View state: Bento Cards vs Swiss Compact
   const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
@@ -48,15 +48,19 @@ export const HabitsView: React.FC = () => {
     return habits.filter((h) => h.timeOfDay === timeFilter);
   }, [habits, timeFilter]);
 
-  const completedHabitIdSet = useMemo(() => {
-    const set = new Set<string>();
+  const { completedHabitIdSet, todayLogByHabitMap } = useMemo(() => {
+    const completedSet = new Set<string>();
+    const logMap = new Map<string, HabitLog>();
     for (let i = 0; i < habitLogs.length; i++) {
       const l = habitLogs[i];
-      if (l.date === today && l.completed) {
-        set.add(l.habitId);
+      if (l.date === today) {
+        logMap.set(l.habitId, l);
+        if (l.completed) {
+          completedSet.add(l.habitId);
+        }
       }
     }
-    return set;
+    return { completedHabitIdSet: completedSet, todayLogByHabitMap: logMap };
   }, [habitLogs, today]);
 
   const habitsDoneToday = useMemo(() => {
@@ -255,9 +259,7 @@ export const HabitsView: React.FC = () => {
               className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
             >
               {filteredHabits.map((habit) => {
-                const todayLog = habitLogs.find(
-                  (l) => l.habitId === habit.id && l.date === today
-                );
+                const todayLog = todayLogByHabitMap.get(habit.id);
                 const count = todayLog?.currentCount ?? 0;
                 const isCompleted = todayLog?.completed ?? false;
                 const streak = getHabitStreak(habit.id);
@@ -456,9 +458,7 @@ export const HabitsView: React.FC = () => {
               className="flex flex-col gap-3"
             >
               {filteredHabits.map((habit) => {
-                const todayLog = habitLogs.find(
-                  (l) => l.habitId === habit.id && l.date === today
-                );
+                const todayLog = todayLogByHabitMap.get(habit.id);
                 const count = todayLog?.currentCount ?? 0;
                 const isCompleted = todayLog?.completed ?? false;
                 const streak = getHabitStreak(habit.id);

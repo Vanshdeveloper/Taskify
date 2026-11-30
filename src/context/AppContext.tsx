@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useMotionValue, type MotionValue } from 'framer-motion';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getTodayString } from '../db';
+import { addDaysToLocalDate, db, getTodayString } from '../db';
 import { seedInitialDataIfNeeded } from '../db/seed';
 import type { Task, Habit, HabitLog, Transaction, UserSettings, ActiveTab, ReminderAlert, TaskTemplate, Subtask, ScratchCard } from '../types';
 import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteModal';
@@ -13,6 +14,7 @@ import { DAYPART_SCHEDULE, generateDaypartGreeting } from '../utils/daypartGreet
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
 import { syncWidgetData, pollWidgetEvents } from '../utils/widgetSync';
 import { focusTimerStore } from '../utils/focusTimer';
+import { sanitizeNoteHtml } from '../utils/sanitizeHtml';
 
 interface FinanceStats {
   monthlyIncome: number;
@@ -124,6 +126,99 @@ interface AppContextType {
 }
 
 const AppContext = createContext<AppContextType | null>(null);
+
+export type AppNavigationContextType = Pick<
+  AppContextType,
+  | 'isDbReady'
+  | 'activeTab'
+  | 'setActiveTab'
+  | 'slideProgress'
+  | 'isQuickCaptureOpen'
+  | 'setIsQuickCaptureOpen'
+  | 'isDeleteConfirmOpen'
+  | 'deleteConfirmOptions'
+  | 'requestDelete'
+  | 'closeDeleteConfirm'
+  | 'isTaskModalOpen'
+  | 'editingTask'
+  | 'openTaskModal'
+  | 'openEditTaskModal'
+  | 'closeTaskModal'
+  | 'isHabitModalOpen'
+  | 'editingHabit'
+  | 'openHabitModal'
+  | 'openEditHabitModal'
+  | 'closeHabitModal'
+  | 'isFinanceModalOpen'
+  | 'editingTransaction'
+  | 'openFinanceModal'
+  | 'openEditFinanceModal'
+  | 'closeFinanceModal'
+  | 'isSearchModalOpen'
+  | 'openSearchModal'
+  | 'closeSearchModal'
+  | 'isStreaksOpen'
+  | 'openStreaks'
+  | 'closeStreaks'
+  | 'isPomodoroOpen'
+  | 'openPomodoro'
+  | 'closePomodoro'
+  | 'isInspectorOpen'
+  | 'openInspector'
+  | 'closeInspector'
+  | 'isExecutiveDashboardOpen'
+  | 'openExecutiveDashboard'
+  | 'closeExecutiveDashboard'
+  | 'isTourOpen'
+  | 'openTour'
+  | 'closeTour'
+>;
+
+export type AppSettingsContextType = Pick<
+  AppContextType,
+  'settings' | 'updateSettings' | 'exportDataAsJson' | 'importDataFromJson' | 'resetToDefaults'
+>;
+
+export type AppDataContextType = Pick<
+  AppContextType,
+  | 'isDbReady'
+  | 'tasks'
+  | 'addTask'
+  | 'toggleTask'
+  | 'updateTask'
+  | 'deleteTask'
+  | 'duplicateTask'
+  | 'createTaskFromTemplate'
+  | 'updateTaskSubtasks'
+  | 'habits'
+  | 'habitLogs'
+  | 'addHabit'
+  | 'updateHabit'
+  | 'incrementHabit'
+  | 'decrementHabit'
+  | 'toggleHabit'
+  | 'deleteHabit'
+  | 'getHabitTodayLog'
+  | 'getHabitStreak'
+  | 'transactions'
+  | 'addTransaction'
+  | 'updateTransaction'
+  | 'deleteTransaction'
+  | 'financeStats'
+  | 'scratchCards'
+  | 'addScratchCard'
+  | 'updateScratchCard'
+  | 'deleteScratchCard'
+  | 'bulkDeleteScratchCards'
+  | 'activeReminderAlert'
+  | 'dismissReminderAlert'
+  | 'completeReminderAlert'
+  | 'requestNotificationPermission'
+>;
+
+const AppNavigationContext = createContext<AppNavigationContextType | null>(null);
+const AppSettingsContext = createContext<AppSettingsContextType | null>(null);
+const AppDataContext = createContext<AppDataContextType | null>(null);
 
 const DEFAULT_SETTINGS: UserSettings = {
   monthlyBudget: 2400,
@@ -275,18 +370,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     checkCurrencyAdaptation();
   }, [isDbReady]);
-
-  // Keyboard shortcut listener for universal Quick Capture (Cmd+K / Ctrl+K)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsQuickCaptureOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   // Reactive Live Queries via Dexie
   const tasks = useLiveQuery(() => db.tasks.orderBy('createdAt').reverse().toArray(), [], []) || [];
@@ -554,43 +637,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     feedback.playClick();
   }, []);
 
-  const getHabitStreak = useCallback((habitId: string): number => {
-    // Collect consecutive completed dates into an O(1) Set in a single O(N) pass
-    const completedDates = new Set<string>();
+  // Pre-index completed habit dates once in O(L) for O(1) streak computation
+  const habitCompletedDatesMap = useMemo(() => {
+    const map = new Map<string, Set<string>>();
     for (let i = 0; i < habitLogs.length; i++) {
       const l = habitLogs[i];
-      if (l.habitId === habitId && l.completed) {
-        completedDates.add(l.date);
+      if (!l.completed) continue;
+      let datesSet = map.get(l.habitId);
+      if (!datesSet) {
+        datesSet = new Set<string>();
+        map.set(l.habitId, datesSet);
       }
+      datesSet.add(l.date);
     }
+    return map;
+  }, [habitLogs]);
 
-    if (completedDates.size === 0) return 0;
+  const getHabitStreak = useCallback((habitId: string): number => {
+    const completedDates = habitCompletedDatesMap.get(habitId);
+    if (!completedDates || completedDates.size === 0) return 0;
 
     let streak = 0;
-    const checkDate = new Date();
-    // Allow today to count if completed, or start from yesterday
     const todayStr = getTodayString();
-    let currentStr = todayStr;
-
-    if (!completedDates.has(todayStr)) {
-      checkDate.setDate(checkDate.getDate() - 1);
-      const y = checkDate.getFullYear();
-      const m = String(checkDate.getMonth() + 1).padStart(2, '0');
-      const d = String(checkDate.getDate()).padStart(2, '0');
-      currentStr = `${y}-${m}-${d}`;
-    }
+    let currentStr = completedDates.has(todayStr)
+      ? todayStr
+      : addDaysToLocalDate(todayStr, -1);
 
     while (completedDates.has(currentStr)) {
       streak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-      const y = checkDate.getFullYear();
-      const m = String(checkDate.getMonth() + 1).padStart(2, '0');
-      const d = String(checkDate.getDate()).padStart(2, '0');
-      currentStr = `${y}-${m}-${d}`;
+      currentStr = addDaysToLocalDate(currentStr, -1);
     }
 
     return streak;
-  }, [habitLogs]);
+  }, [habitCompletedDatesMap]);
 
   // Finance actions
   const addTransaction = useCallback(async (data: Omit<Transaction, 'id' | 'createdAt'>): Promise<string> => {
@@ -712,8 +791,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (updates.focusEdgeInset !== undefined && typeof window !== 'undefined') {
       localStorage.setItem('taskify_edge_inset', String(updates.focusEdgeInset));
     }
-    for (const [k, v] of Object.entries(updates)) {
-      await db.settings.put({ key: k, value: v });
+    const entries = Object.entries(updates).map(([key, value]) => ({ key, value }));
+    if (entries.length > 0) {
+      await db.settings.bulkPut(entries);
     }
     feedback.playClick();
   }, []);
@@ -743,9 +823,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const importDataFromJson = useCallback(async (jsonString: string): Promise<boolean> => {
     try {
       const data = JSON.parse(jsonString);
-      if (!data.tasks || !data.habits || !data.transactions) {
+      if (
+        !data ||
+        !Array.isArray(data.tasks) ||
+        !Array.isArray(data.habits) ||
+        !Array.isArray(data.transactions)
+      ) {
         throw new Error('Invalid backup schema');
       }
+
+      const sanitizedScratchcards = Array.isArray(data.scratchcards)
+        ? data.scratchcards.map((card: any) => ({
+            ...card,
+            content: typeof card?.content === 'string' ? sanitizeNoteHtml(card.content) : '',
+            backContent: typeof card?.backContent === 'string' ? sanitizeNoteHtml(card.backContent) : '',
+          }))
+        : [];
 
       await db.transaction('rw', [db.tasks, db.habits, db.habitLogs, db.transactions, db.settings, db.scratchcards], async () => {
         await db.tasks.clear();
@@ -757,10 +850,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (data.tasks.length) await db.tasks.bulkAdd(data.tasks);
         if (data.habits.length) await db.habits.bulkAdd(data.habits);
-        if (data.habitLogs.length) await db.habitLogs.bulkAdd(data.habitLogs);
+        if (Array.isArray(data.habitLogs) && data.habitLogs.length) await db.habitLogs.bulkAdd(data.habitLogs);
         if (data.transactions.length) await db.transactions.bulkAdd(data.transactions);
-        if (data.settings?.length) await db.settings.bulkAdd(data.settings);
-        if (data.scratchcards?.length) await db.scratchcards.bulkAdd(data.scratchcards);
+        if (Array.isArray(data.settings) && data.settings.length) await db.settings.bulkAdd(data.settings);
+        if (sanitizedScratchcards.length) await db.scratchcards.bulkAdd(sanitizedScratchcards);
       });
 
       feedback.playSuccessChime();
@@ -793,11 +886,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveReminderAlert(null);
   }, [toggleTask, incrementHabit]);
 
+  // Keep latest state in a ref so long-running intervals don't tear down/re-register on every keystroke or toggle
+  const latestBackgroundStateRef = useRef({
+    tasks,
+    habits,
+    habitLogs,
+    transactions,
+    settings,
+  });
+  latestBackgroundStateRef.current = {
+    tasks,
+    habits,
+    habitLogs,
+    transactions,
+    settings,
+  };
+
   // Background / Foreground scheduled reminder checker
   useEffect(() => {
     if (!isDbReady) return;
 
     const checkReminders = () => {
+      const {
+        tasks: curTasks,
+        habits: curHabits,
+        habitLogs: curLogs,
+        settings: curSettings,
+      } = latestBackgroundStateRef.current;
+
       const now = new Date();
       const currentHH = String(now.getHours()).padStart(2, '0');
       const currentMM = String(now.getMinutes()).padStart(2, '0');
@@ -805,7 +921,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const todayStr = getTodayString();
 
       // Check tasks due today with reminder enabled
-      tasks.forEach((t) => {
+      curTasks.forEach((t) => {
         if (t.status === 'completed' || !t.reminderEnabled) return;
         if (t.dueDate !== todayStr) return;
 
@@ -839,10 +955,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       // Check daily habits with reminderTimes
-      habits.forEach((h) => {
+      curHabits.forEach((h) => {
         if (!h.reminderEnabled || !h.reminderTimes || !h.reminderTimes.length) return;
 
-        const todayLog = habitLogs.find((l) => l.habitId === h.id && l.date === todayStr);
+        const todayLog = curLogs.find((l) => l.habitId === h.id && l.date === todayStr);
         if (todayLog?.completed || (todayLog && todayLog.currentCount >= h.targetCount)) {
           setActiveReminderAlert((prev) => (prev?.type === 'habit' && prev.entityId === h.id ? null : prev));
           return;
@@ -878,8 +994,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const pokeKey = `daily-poke-${todayStr}-${currentHHMM}`;
         if (!firedReminderKeysRef.current.has(pokeKey)) {
           firedReminderKeysRef.current.add(pokeKey);
-          const pendingTasks = tasks.filter((t) => t.status !== 'completed');
-          const poke = getPokeNotification(settings.userName || 'Alex', pendingTasks.length, pendingTasks[0]?.title);
+          const pendingTasks = curTasks.filter((t) => t.status !== 'completed');
+          const poke = getPokeNotification(curSettings.userName || 'Alex', pendingTasks.length, pendingTasks[0]?.title);
 
           if (typeof document !== 'undefined' && !document.hidden) {
             setActiveReminderAlert({
@@ -907,18 +1023,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!firedReminderKeysRef.current.has(daypartKey)) {
           firedReminderKeysRef.current.add(daypartKey);
 
-          const pendingTasksCount = tasks.filter(
+          const pendingTasksCount = curTasks.filter(
             (t) => t.status !== 'completed' && t.dueDate === todayStr
           ).length;
 
-          const pendingHabitsCount = habits.filter((h) => {
-            const todayLog = habitLogs.find((l) => l.habitId === h.id && l.date === todayStr);
+          const pendingHabitsCount = curHabits.filter((h) => {
+            const todayLog = curLogs.find((l) => l.habitId === h.id && l.date === todayStr);
             return !todayLog?.completed;
           }).length;
 
           const greeting = generateDaypartGreeting(
             daypartMatch.slotId,
-            settings.userName || 'Alex',
+            curSettings.userName || 'Alex',
             pendingTasksCount,
             pendingHabitsCount
           );
@@ -957,7 +1073,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isDbReady, tasks, habits, habitLogs, settings.userName]);
+  }, [isDbReady]);
 
   // Synchronize system-level native background alarms and Home-Screen WidgetKit
   // Ensures notifications fire on schedule and home-screen widgets remain fresh
@@ -996,15 +1112,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (currentDate !== lastDate) {
         lastDate = currentDate;
         firedReminderKeysRef.current.clear();
+        const {
+          tasks: curTasks,
+          habits: curHabits,
+          habitLogs: curLogs,
+          transactions: curTxs,
+          settings: curSettings,
+        } = latestBackgroundStateRef.current;
         const timerSnap = focusTimerStore.getSnapshot();
         syncWidgetData({
-          tasks,
-          habits,
-          habitLogs,
-          transactions,
-          currency: settings.currency,
-          monthlyBudget: settings.monthlyBudget,
-          userName: settings.userName,
+          tasks: curTasks,
+          habits: curHabits,
+          habitLogs: curLogs,
+          transactions: curTxs,
+          currency: curSettings.currency,
+          monthlyBudget: curSettings.monthlyBudget,
+          userName: curSettings.userName,
           timerRunning: timerSnap.status === 'running',
           timerDurationMs: timerSnap.durationSeconds * 1000,
           timerRemainingMs: timerSnap.remainingMs,
@@ -1024,11 +1147,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isDbReady, tasks, habits, habitLogs, transactions, settings.currency, settings.monthlyBudget, settings.userName]);
+  }, [isDbReady]);
 
-  // Synchronize incoming widget actions (e.g. check-off task or habit from home screen)
+  // Synchronize incoming widget actions (native mobile builds only; avoid 2s polling on desktop/web)
   useEffect(() => {
-    if (!isDbReady) return;
+    if (!isDbReady || !Capacitor.isNativePlatform()) return;
 
     const checkWidgetActions = () => {
       pollWidgetEvents({
@@ -1072,7 +1195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             priority: 'medium',
             status: 'todo',
             category: 'General',
-            dueDate: new Date().toISOString().slice(0, 10),
+            dueDate: getTodayString(),
           });
         },
         onAddHabit: async (name) => {
@@ -1094,7 +1217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             category: 'General',
             description: note || 'Quick expense',
             paymentMethod: 'card',
-            date: new Date().toISOString().slice(0, 10),
+            date: getTodayString(),
           });
         },
         onTimerAction: async (action, minutes) => {
@@ -1151,7 +1274,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isDbReady, toggleTask, incrementHabit, toggleHabit, addTask, addHabit, addTransaction, setIsQuickCaptureOpen, setActiveTab, openPomodoro]);
 
-  const contextValue = useMemo<AppContextType>(
+  const navValue = useMemo<AppNavigationContextType>(
     () => ({
       isDbReady,
       activeTab,
@@ -1159,39 +1282,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       slideProgress,
       isQuickCaptureOpen,
       setIsQuickCaptureOpen,
-      tasks,
-      addTask,
-      toggleTask,
-      updateTask,
-      deleteTask,
-      duplicateTask,
-      createTaskFromTemplate,
-      updateTaskSubtasks,
-      habits,
-      habitLogs,
-      addHabit,
-      incrementHabit,
-      decrementHabit,
-      toggleHabit,
-      deleteHabit,
-      updateHabit,
-      getHabitTodayLog,
-      getHabitStreak,
-      transactions,
-      addTransaction,
-      updateTransaction,
-      deleteTransaction,
-      financeStats,
-      scratchCards,
-      addScratchCard,
-      updateScratchCard,
-      deleteScratchCard,
-      bulkDeleteScratchCards,
-      settings,
-      updateSettings,
-      exportDataAsJson,
-      importDataFromJson,
-      resetToDefaults,
       isDeleteConfirmOpen,
       deleteConfirmOptions,
       requestDelete,
@@ -1229,6 +1319,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isTourOpen,
       openTour,
       closeTour,
+    }),
+    [
+      isDbReady,
+      activeTab,
+      slideProgress,
+      isQuickCaptureOpen,
+      isDeleteConfirmOpen,
+      deleteConfirmOptions,
+      requestDelete,
+      closeDeleteConfirm,
+      isTaskModalOpen,
+      editingTask,
+      openTaskModal,
+      openEditTaskModal,
+      closeTaskModal,
+      isHabitModalOpen,
+      editingHabit,
+      openHabitModal,
+      openEditHabitModal,
+      closeHabitModal,
+      isFinanceModalOpen,
+      editingTransaction,
+      openFinanceModal,
+      openEditFinanceModal,
+      closeFinanceModal,
+      isSearchModalOpen,
+      openSearchModal,
+      closeSearchModal,
+      isStreaksOpen,
+      openStreaks,
+      closeStreaks,
+      isPomodoroOpen,
+      openPomodoro,
+      closePomodoro,
+      isInspectorOpen,
+      openInspector,
+      closeInspector,
+      isExecutiveDashboardOpen,
+      openExecutiveDashboard,
+      closeExecutiveDashboard,
+      isTourOpen,
+      openTour,
+      closeTour,
+    ]
+  );
+
+  const settingsValue = useMemo<AppSettingsContextType>(
+    () => ({
+      settings,
+      updateSettings,
+      exportDataAsJson,
+      importDataFromJson,
+      resetToDefaults,
+    }),
+    [settings, updateSettings, exportDataAsJson, importDataFromJson, resetToDefaults]
+  );
+
+  const dataValue = useMemo<AppDataContextType>(
+    () => ({
+      isDbReady,
+      tasks,
+      addTask,
+      toggleTask,
+      updateTask,
+      deleteTask,
+      duplicateTask,
+      createTaskFromTemplate,
+      updateTaskSubtasks,
+      habits,
+      habitLogs,
+      addHabit,
+      updateHabit,
+      incrementHabit,
+      decrementHabit,
+      toggleHabit,
+      deleteHabit,
+      getHabitTodayLog,
+      getHabitStreak,
+      transactions,
+      addTransaction,
+      updateTransaction,
+      deleteTransaction,
+      financeStats,
+      scratchCards,
+      addScratchCard,
+      updateScratchCard,
+      deleteScratchCard,
+      bulkDeleteScratchCards,
       activeReminderAlert,
       dismissReminderAlert,
       completeReminderAlert,
@@ -1236,9 +1414,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [
       isDbReady,
-      activeTab,
-      slideProgress,
-      isQuickCaptureOpen,
       tasks,
       addTask,
       toggleTask,
@@ -1250,11 +1425,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       habits,
       habitLogs,
       addHabit,
+      updateHabit,
       incrementHabit,
       decrementHabit,
       toggleHabit,
       deleteHabit,
-      updateHabit,
       getHabitTodayLog,
       getHabitStreak,
       transactions,
@@ -1267,59 +1442,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateScratchCard,
       deleteScratchCard,
       bulkDeleteScratchCards,
-      settings,
-      updateSettings,
-      exportDataAsJson,
-      importDataFromJson,
-      resetToDefaults,
-      isDeleteConfirmOpen,
-      deleteConfirmOptions,
-      requestDelete,
-      closeDeleteConfirm,
-      isTaskModalOpen,
-      editingTask,
-      openTaskModal,
-      openEditTaskModal,
-      closeTaskModal,
-      isHabitModalOpen,
-      editingHabit,
-      openHabitModal,
-      openEditHabitModal,
-      closeHabitModal,
-      isFinanceModalOpen,
-      editingTransaction,
-      openFinanceModal,
-      openEditFinanceModal,
-      closeFinanceModal,
-      isSearchModalOpen,
-      openSearchModal,
-      closeSearchModal,
-      isStreaksOpen,
-      openStreaks,
-      closeStreaks,
-      isPomodoroOpen,
-      openPomodoro,
-      closePomodoro,
-      isInspectorOpen,
-      openInspector,
-      closeInspector,
-      isExecutiveDashboardOpen,
-      openExecutiveDashboard,
-      closeExecutiveDashboard,
-      isTourOpen,
-      openTour,
-      closeTour,
       activeReminderAlert,
       dismissReminderAlert,
       completeReminderAlert,
     ]
   );
 
-  return (
-    <AppContext.Provider value={contextValue}>
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      ...navValue,
+      ...settingsValue,
+      ...dataValue,
+    }),
+    [navValue, settingsValue, dataValue]
   );
+
+  return (
+    <AppNavigationContext.Provider value={navValue}>
+      <AppSettingsContext.Provider value={settingsValue}>
+        <AppDataContext.Provider value={dataValue}>
+          <AppContext.Provider value={contextValue}>
+            {children}
+          </AppContext.Provider>
+        </AppDataContext.Provider>
+      </AppSettingsContext.Provider>
+    </AppNavigationContext.Provider>
+  );
+};
+
+export const useAppNavigation = () => {
+  const ctx = useContext(AppNavigationContext);
+  if (!ctx) throw new Error('useAppNavigation must be used within AppProvider');
+  return ctx;
+};
+
+export const useAppSettings = () => {
+  const ctx = useContext(AppSettingsContext);
+  if (!ctx) throw new Error('useAppSettings must be used within AppProvider');
+  return ctx;
+};
+
+export const useAppData = () => {
+  const ctx = useContext(AppDataContext);
+  if (!ctx) throw new Error('useAppData must be used within AppProvider');
+  return ctx;
 };
 
 export const useApp = () => {

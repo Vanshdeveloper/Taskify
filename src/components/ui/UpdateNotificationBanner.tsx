@@ -19,6 +19,7 @@ export const UpdateNotificationBanner: React.FC = () => {
     progress: updateProgress,
     bytesDownloaded: updateBytesDownloaded,
     totalBytes: updateTotalBytes,
+    error: updaterError,
     updateResult,
     startDownloadAndInstall,
     relaunchInstaller,
@@ -146,22 +147,32 @@ export const UpdateNotificationBanner: React.FC = () => {
             </div>
 
             {/* Middle Row: State dependent content */}
-            {updaterStatus === 'downloading' ? (
+            {updaterStatus === 'downloading' || updaterStatus === 'verifying' || updaterStatus === 'restarting' ? (
               <div className="flex flex-col gap-2 pt-0.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-white flex items-center gap-1.5">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-                    <span>Downloading update in background...</span>
+                    <span>
+                      {updaterStatus === 'verifying'
+                        ? 'Verifying package integrity...'
+                        : updaterStatus === 'restarting'
+                        ? 'Installing & restarting app...'
+                        : 'Downloading update in background...'}
+                    </span>
                   </span>
                   <span className="font-mono text-xs font-bold text-[var(--accent-primary)]">
-                    {updateProgress > 0 ? `${updateProgress}%` : 'Connecting...'}
+                    {updaterStatus === 'verifying' || updaterStatus === 'restarting'
+                      ? '100%'
+                      : updateProgress > 0
+                      ? `${updateProgress}%`
+                      : 'Connecting...'}
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden relative">
                   <div
                     className="h-full rounded-full transition-all duration-200"
                     style={{
-                      width: `${Math.max(5, updateProgress)}%`,
+                      width: `${updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100}%`,
                       backgroundColor: 'var(--accent-primary)',
                     }}
                   />
@@ -171,26 +182,28 @@ export const UpdateNotificationBanner: React.FC = () => {
                     {updateBytesDownloaded > 0 ? formatDownloadSize(updateBytesDownloaded) : '0 MB'} /{' '}
                     {updateTotalBytes > 0 ? formatDownloadSize(updateTotalBytes) : 'Calculating...'}
                   </span>
-                  <span>Installs automatically</span>
+                  <span>
+                    {updaterStatus === 'restarting' ? 'Reopening automatically' : 'One-click install'}
+                  </span>
                 </div>
               </div>
             ) : updaterStatus === 'installing' || updaterStatus === 'completed' ? (
               <div className="flex items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                  <div className="flex flex-col">
+                  <div className="flex flex-col min-w-0">
                     <span className="text-xs font-semibold text-white">
-                      {updaterStatus === 'installing' ? 'Launching Installer...' : 'Ready to Install'}
+                      {updaterStatus === 'installing' ? 'Applying Update...' : 'Ready to Install'}
                     </span>
-                    <span className="text-[10px] text-zinc-400 font-mono">
-                      v{updateResult.latestVersion} package ready
+                    <span className="text-[10px] text-zinc-400 font-mono truncate">
+                      {updaterError || `v${updateResult.latestVersion} verified package`}
                     </span>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={relaunchInstaller}
-                  className="flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl text-white font-bold text-xs pressable shadow-md"
+                  className="flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl text-white font-bold text-xs pressable shadow-md shrink-0 cursor-pointer"
                   style={{ backgroundColor: 'var(--accent-primary)' }}
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -201,14 +214,16 @@ export const UpdateNotificationBanner: React.FC = () => {
               <>
                 <div>
                   <h4 className="text-sm font-display font-bold text-white tracking-tight">
-                    New Update Ready to Download
+                    {updaterStatus === 'error' ? 'Update Paused' : 'One-Click Update Ready'}
                   </h4>
                   <p className="text-xs text-zinc-300 mt-0.5 line-clamp-1">
-                    Direct installer optimized for {platformLabel}.
+                    {updaterStatus === 'error' && updaterError
+                      ? updaterError
+                      : `Seamless background update for ${platformLabel}.`}
                   </p>
                 </div>
 
-                {/* Bottom Row: Direct Download Action Button */}
+                {/* Bottom Row: Direct One-Click Update Action Button */}
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
@@ -217,7 +232,7 @@ export const UpdateNotificationBanner: React.FC = () => {
                     style={{ backgroundColor: 'var(--accent-primary)' }}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download Update Now</span>
+                    <span>{updaterStatus === 'error' ? 'Retry Update' : 'Update Now'}</span>
                   </button>
 
                   <button

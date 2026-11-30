@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, Repeat, Bell, Sunrise, Sun, Moon, Clock } from 'lucide-react';
@@ -10,7 +10,8 @@ import { feedback } from '../../utils/feedback';
 import { generateDefaultReminderTimes, requestNotificationPermission } from '../../utils/reminder';
 import { HABIT_ICON_OPTIONS } from '../habits/HabitIconRenderer';
 import { getEmptyFieldError } from '../../utils/genz';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { GlassSheet } from '../glassyui/GlassSheet';
 
 interface HabitModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ interface HabitModalProps {
 
 export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
   const { addHabit, updateHabit, editingHabit } = useApp();
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Health');
@@ -62,6 +64,14 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
       setValidationError(null);
     }
   }, [isOpen, editingHabit]);
+
+  useEffect(() => {
+    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    const timer = setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 70);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
 
   const categories = ['Health', 'Intellect', 'Fitness', 'Productivity', 'Mindset', 'Creative'];
 
@@ -175,29 +185,11 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-          />
-
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={APPLE_SPRINGS.snappy}
-            className="relative w-full max-w-lg solid-card p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col gap-4 border z-10 max-h-[88vh] overflow-y-auto no-scrollbar"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+        <GlassSheet
+          onClose={onClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -219,6 +211,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
               <div>
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
+                    ref={nameInputRef}
                     type="text"
                     placeholder="Routine name (e.g. Morning Mindfulness)..."
                     value={name}
@@ -538,8 +531,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </div>
             </form>
-          </motion.div>
-        </div>
+        </GlassSheet>
       )}
     </AnimatePresence>,
     document.body

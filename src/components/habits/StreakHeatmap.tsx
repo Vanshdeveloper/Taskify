@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Calendar, CheckCircle2, Flame, X } from 'lucide-react';
 import type { HabitLog } from '../../types';
-import { getTodayString } from '../../db';
+import { formatLocalDate, getTodayString } from '../../db';
 import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
 import { FLUID_SPRINGS } from '../../utils/motion';
@@ -116,7 +116,7 @@ export const StreakHeatmap: React.FC<StreakHeatmapProps> = ({
     const completedTasksCount = (tasks || []).filter((t) => {
       if (t.status !== 'completed') return false;
       if (t.completedAt) {
-        const completedDate = new Date(t.completedAt).toISOString().split('T')[0];
+        const completedDate = formatLocalDate(new Date(t.completedAt));
         return completedDate === dateStr;
       }
       return t.dueDate === dateStr;

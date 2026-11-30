@@ -1,7 +1,8 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
-import { getTodayString } from '../../db';
+import { addDaysToLocalDate, formatLocalDate } from '../../db';
+import { useTodayString } from '../../hooks/useTodayString';
 
 interface CalendarStripProps {
   selectedDate: string; // YYYY-MM-DD
@@ -14,29 +15,35 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
   onSelectDate,
   taskDates = [],
 }) => {
-  const todayStr = getTodayString();
+  const todayStr = useTodayString();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const activeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Generate 14 days centered starting from 2 days before today up to 11 days ahead
-  // This guarantees Today is near the front/center immediately visible without scrolling
-  const todayDate = new Date(todayStr + 'T00:00:00');
+  const taskDatesSet = useMemo(() => new Set(taskDates), [taskDates]);
 
-  const days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(todayDate);
-    d.setDate(todayDate.getDate() - 2 + i);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    const dateStr = `${y}-${m}-${day}`;
-    return {
-      dateStr,
-      dayNum: d.getDate(),
-      dayLabel: d.toLocaleDateString(undefined, { weekday: 'short' }),
-      isToday: dateStr === todayStr,
-      hasTasks: taskDates.includes(dateStr),
-    };
-  });
+  // Keep default [today-2 .. today+11] strip when selectedDate is within it; otherwise center around selectedDate
+  const days = useMemo(() => {
+    const defaultStart = addDaysToLocalDate(todayStr, -2);
+    const defaultEnd = addDaysToLocalDate(todayStr, 11);
+    const isInsideDefaultWindow = selectedDate >= defaultStart && selectedDate <= defaultEnd;
+    const anchorStart = isInsideDefaultWindow
+      ? defaultStart
+      : addDaysToLocalDate(selectedDate, -5);
+    const anchorDate = new Date(anchorStart + 'T00:00:00');
+
+    return Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(anchorDate);
+      d.setDate(anchorDate.getDate() + i);
+      const dateStr = formatLocalDate(d);
+      return {
+        dateStr,
+        dayNum: d.getDate(),
+        dayLabel: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        isToday: dateStr === todayStr,
+        hasTasks: taskDatesSet.has(dateStr),
+      };
+    });
+  }, [todayStr, selectedDate, taskDatesSet]);
 
   const selectedObj = new Date(selectedDate + 'T00:00:00');
   const monthYearLabel = selectedObj.toLocaleDateString(undefined, {
@@ -56,21 +63,11 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
   }, [selectedDate]);
 
   const handlePrevDay = () => {
-    const d = new Date(selectedDate + 'T00:00:00');
-    d.setDate(d.getDate() - 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    onSelectDate(`${y}-${m}-${day}`);
+    onSelectDate(addDaysToLocalDate(selectedDate, -1));
   };
 
   const handleNextDay = () => {
-    const d = new Date(selectedDate + 'T00:00:00');
-    d.setDate(d.getDate() + 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    onSelectDate(`${y}-${m}-${day}`);
+    onSelectDate(addDaysToLocalDate(selectedDate, 1));
   };
 
   return (

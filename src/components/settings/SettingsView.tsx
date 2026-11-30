@@ -24,6 +24,7 @@ import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from './ThemeStudio';
+import { KeyboardShortcutsSection } from './KeyboardShortcutsSection';
 import { AppLogoMark } from '../ui/BrandLogo';
 import {
   getPlatformLabel,
@@ -42,13 +43,16 @@ export const SettingsView: React.FC = () => {
     importDataFromJson,
     resetToDefaults,
     openExecutiveDashboard,
+    requestDelete,
   } = useApp();
 
   const [userNameInput, setUserNameInput] = useState(settings.userName);
   const [currencyInput, setCurrencyInput] = useState(settings.currency);
   const [budgetInput, setBudgetInput] = useState(settings.monthlyBudget.toString());
+  const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [savedNotice, setSavedNotice] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Software updates state via unified in-app updater store
   const {
@@ -71,7 +75,24 @@ export const SettingsView: React.FC = () => {
     setUserNameInput(settings.userName);
     setCurrencyInput(settings.currency);
     setBudgetInput(settings.monthlyBudget.toString());
-  }, [settings.userName, settings.currency, settings.monthlyBudget]);
+    setLocalHapticIntensity(settings.hapticIntensity ?? 70);
+  }, [settings.userName, settings.currency, settings.monthlyBudget, settings.hapticIntensity]);
+
+  useEffect(() => {
+    return () => {
+      if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
+    };
+  }, []);
+
+  const commitHapticIntensity = (val: number) => {
+    if (hapticCommitTimerRef.current) {
+      clearTimeout(hapticCommitTimerRef.current);
+      hapticCommitTimerRef.current = null;
+    }
+    feedback.setHapticIntensity(val);
+    feedback.playClick();
+    updateSettings({ hapticIntensity: val });
+  };
 
   const handleCurrencyChange = async (val: string) => {
     setCurrencyInput(val);
@@ -134,11 +155,17 @@ export const SettingsView: React.FC = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleReset = async () => {
+  const handleReset = () => {
     feedback.playClick();
-    if (window.confirm('Reset database to clean starter data? This will overwrite your current entries.')) {
-      await resetToDefaults();
-    }
+    requestDelete({
+      title: 'Reset Starter Data?',
+      message: 'Reset your database to starter demo data? This overwrites all current tasks, habits, finance entries, and notes.',
+      confirmText: 'Reset Database',
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        await resetToDefaults();
+      },
+    });
   };
 
   useEffect(() => {
@@ -514,7 +541,7 @@ export const SettingsView: React.FC = () => {
                   <span className="text-xs font-semibold text-white">Vibration Strength</span>
                 </div>
                 <span className="font-mono text-xs font-bold text-white bg-white/10 px-2 py-0.5 rounded-md border border-white/10">
-                  {(settings.hapticIntensity ?? 70) === 0 ? 'Off' : `${settings.hapticIntensity ?? 70}%`}
+                  {localHapticIntensity === 0 ? 'Off' : `${localHapticIntensity}%`}
                 </span>
               </div>
 
@@ -525,13 +552,18 @@ export const SettingsView: React.FC = () => {
                   min="0"
                   max="100"
                   step="5"
-                  value={settings.hapticIntensity ?? 70}
+                  value={localHapticIntensity}
                   onChange={(e) => {
                     const val = Number(e.target.value);
+                    setLocalHapticIntensity(val);
                     feedback.setHapticIntensity(val);
-                    feedback.playClick();
-                    updateSettings({ hapticIntensity: val });
+                    if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
+                    hapticCommitTimerRef.current = setTimeout(() => {
+                      updateSettings({ hapticIntensity: val });
+                    }, 150);
                   }}
+                  onPointerUp={() => commitHapticIntensity(localHapticIntensity)}
+                  onKeyUp={() => commitHapticIntensity(localHapticIntensity)}
                   className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
                 />
                 <span className="text-[10px] font-mono text-zinc-500">Max</span>
@@ -882,22 +914,32 @@ export const SettingsView: React.FC = () => {
 
         {/* Update Status Card */}
         <div className="flex flex-col gap-3 p-3.5 rounded-xl bg-black/25 border border-white/5">
-          {updaterStatus === 'downloading' ? (
+          {updaterStatus === 'downloading' || updaterStatus === 'verifying' || updaterStatus === 'restarting' ? (
             <div className="flex flex-col gap-2 w-full">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-white flex items-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-                  <span>Downloading update in background...</span>
+                  <span>
+                    {updaterStatus === 'verifying'
+                      ? 'Verifying checksum...'
+                      : updaterStatus === 'restarting'
+                      ? 'Applying update & restarting...'
+                      : 'Downloading update in background...'}
+                  </span>
                 </span>
                 <span className="font-mono text-xs font-bold text-[var(--accent-primary)]">
-                  {updateProgress > 0 ? `${updateProgress}%` : 'Connecting...'}
+                  {updaterStatus === 'verifying' || updaterStatus === 'restarting'
+                    ? '100%'
+                    : updateProgress > 0
+                    ? `${updateProgress}%`
+                    : 'Connecting...'}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden relative">
                 <div
                   className="h-full rounded-full transition-all duration-200"
                   style={{
-                    width: `${Math.max(5, updateProgress)}%`,
+                    width: `${updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100}%`,
                     backgroundColor: 'var(--accent-primary)',
                   }}
                 />
@@ -907,7 +949,7 @@ export const SettingsView: React.FC = () => {
                   {updateBytesDownloaded > 0 ? formatDownloadSize(updateBytesDownloaded) : '0 MB'} /{' '}
                   {updateTotalBytes > 0 ? formatDownloadSize(updateTotalBytes) : 'Calculating...'}
                 </span>
-                <span>Installs automatically when done</span>
+                <span>{updaterStatus === 'restarting' ? 'Reopening automatically' : 'Installs automatically when done'}</span>
               </div>
             </div>
           ) : updaterStatus === 'installing' || updaterStatus === 'completed' ? (
@@ -976,7 +1018,10 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* 11. Target Platforms & System Spec */}
+      {/* 11. Keyboard Shortcuts */}
+      <KeyboardShortcutsSection />
+
+      {/* 12. Target Platforms & System Spec */}
       <div
         className="solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-xl flex flex-col gap-3.5 border"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}

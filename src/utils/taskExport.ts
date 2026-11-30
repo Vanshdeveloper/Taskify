@@ -1,4 +1,5 @@
 import type { Task } from '../types';
+import { getLocalTodayString } from './date';
 
 /**
  * Standard RFC 4180 CSV field escaper.
@@ -87,7 +88,7 @@ export function generateTasksMarkdown(
   options?: { date?: string; title?: string }
 ): string {
   const taskList = Array.isArray(tasks) ? tasks : [];
-  const dateStr = options?.date || new Date().toISOString().split('T')[0];
+  const dateStr = options?.date || getLocalTodayString();
   const title = options?.title || `# Taskify Tasks Backlog — ${dateStr}`;
 
   if (taskList.length === 0) {
@@ -187,7 +188,7 @@ export function downloadBlob(content: string, filename: string, mimeType: string
  */
 export function exportTasksToCSV(tasks: Task[], customFilename?: string): void {
   const csvContent = generateTasksCSV(tasks);
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getLocalTodayString();
   const filename = customFilename || `taskify-tasks-${dateStr}.csv`;
   // Prepend UTF-8 BOM (\uFEFF) for seamless Microsoft Excel compatibility across Windows/macOS
   downloadBlob('\uFEFF' + csvContent, filename, 'text/csv;charset=utf-8;');
@@ -199,7 +200,7 @@ export function exportTasksToCSV(tasks: Task[], customFilename?: string): void {
  */
 export function exportTasksToMarkdown(tasks: Task[], customFilename?: string): void {
   const mdContent = generateTasksMarkdown(tasks);
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = getLocalTodayString();
   const filename = customFilename || `taskify-backlog-${dateStr}.md`;
   downloadBlob(mdContent, filename, 'text/markdown;charset=utf-8;');
 }

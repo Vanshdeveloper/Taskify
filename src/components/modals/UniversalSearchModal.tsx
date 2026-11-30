@@ -14,6 +14,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
 import { APPLE_SPRINGS } from '../../utils/motion';
+import { isDesktopPointerEnvironment } from '../../utils/platform';
 
 interface UniversalSearchModalProps {
   isOpen: boolean;
@@ -47,11 +48,17 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Reset query on open
+  // Reset query on open and auto-focus search input only on desktop environments
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
+      if (isDesktopPointerEnvironment()) {
+        const timer = setTimeout(() => {
+          inputRef.current?.focus();
+        }, 70);
+        return () => clearTimeout(timer);
+      }
     }
   }, [isOpen]);
 

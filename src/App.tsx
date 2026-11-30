@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { AppProvider, useApp } from './context/AppContext';
+import { AppProvider, useApp, useAppSettings } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
@@ -14,30 +14,41 @@ import { UpdateNotificationBanner } from './components/ui/UpdateNotificationBann
 import { SplashScreen } from './components/ui/SplashScreen';
 import { APPLE_SPRINGS } from './utils/motion';
 
-import { StreaksView } from './components/streaks/StreaksView';
 import { QuickCaptureModal } from './components/modals/QuickCaptureModal';
 import { UniversalSearchModal } from './components/modals/UniversalSearchModal';
 import { TaskModal } from './components/modals/TaskModal';
 import { HabitModal } from './components/modals/HabitModal';
 import { FinanceModal } from './components/modals/FinanceModal';
 import { ConfirmDeleteModal } from './components/modals/ConfirmDeleteModal';
-import { SlideOverInspector } from './components/layout/SlideOverInspector';
-import { PomodoroFullscreenModal } from './components/focus/PomodoroFullscreenModal';
-import { InteractiveTour } from './components/onboarding/InteractiveTour';
 import { WelcomeNameModal } from './components/onboarding/WelcomeNameModal';
-import { SettingsView } from './components/settings/SettingsView';
 import { syncAppFavicon } from './utils/favicon';
 import { useTheme } from './context/ThemeContext';
+import { initGlassyThemeAttributes } from './components/glassyui/GlassSurface';
 
-// Lazy-loaded secondary heavy screens (Executive Dashboard only)
+// Lazy-loaded secondary screens & overlays for fast cold boot
 const ExecutiveDashboardView = React.lazy(() =>
   import('./components/analytics/ExecutiveDashboardView').then((m) => ({ default: m.ExecutiveDashboardView }))
 );
+const StreaksView = React.lazy(() =>
+  import('./components/streaks/StreaksView').then((m) => ({ default: m.StreaksView }))
+);
+const SettingsView = React.lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SlideOverInspector = React.lazy(() =>
+  import('./components/layout/SlideOverInspector').then((m) => ({ default: m.SlideOverInspector }))
+);
+const PomodoroFullscreenModal = React.lazy(() =>
+  import('./components/focus/PomodoroFullscreenModal').then((m) => ({ default: m.PomodoroFullscreenModal }))
+);
+const InteractiveTour = React.lazy(() =>
+  import('./components/onboarding/InteractiveTour').then((m) => ({ default: m.InteractiveTour }))
+);
 
-// Standalone Favicon Manager: isolates theme changes so MainLayout NEVER re-renders on theme switch
+// Standalone Favicon Manager: isolates theme & settings changes so MainLayout doesn't re-render on theme switch
 const FaviconManager: React.FC = () => {
   const { theme, themes } = useTheme();
-  const { settings } = useApp();
+  const { settings } = useAppSettings();
   const currentThemeObj = useMemo(() => themes.find((t) => t.id === theme), [themes, theme]);
   const currentAccent = currentThemeObj ? currentThemeObj.colors[1] : '#f26a36';
 
@@ -67,6 +78,8 @@ const MainLayout: React.FC = () => {
     isFinanceModalOpen,
     openFinanceModal,
     closeFinanceModal,
+    isQuickCaptureOpen,
+    setIsQuickCaptureOpen,
     isSearchModalOpen,
     openSearchModal,
     closeSearchModal,
@@ -96,6 +109,16 @@ const MainLayout: React.FC = () => {
   // Brand Choreographed Splash Screen visibility state
   const [showSplash, setShowSplash] = useState(true);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
+  const [hasLoadedInspector, setHasLoadedInspector] = useState(false);
+  const [hasLoadedTour, setHasLoadedTour] = useState(false);
+
+  useEffect(() => {
+    if (isInspectorOpen) setHasLoadedInspector(true);
+  }, [isInspectorOpen]);
+
+  useEffect(() => {
+    if (isTourOpen) setHasLoadedTour(true);
+  }, [isTourOpen]);
 
   // Auto-launch interactive tour for first-time users after splash screen
   useEffect(() => {
@@ -166,12 +189,27 @@ const MainLayout: React.FC = () => {
     };
   }, [setActiveTab, closeStreaks, closeInspector, closeExecutiveDashboard]);
 
-  // Global Keyboard Shortcuts (Cmd+K / Ctrl+K, /, 1-5, Esc)
+  // Initialize adaptive GlassyUI hardware tier (performance vs rich) on boot
+  useEffect(() => {
+    initGlassyThemeAttributes();
+  }, []);
+
+  // Global Keyboard Shortcuts (Cmd+K / Ctrl+K Search, Cmd+Shift+K / N / + Quick Capture, /, 1-7, Esc)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        openSearchModal();
+        if (e.shiftKey) {
+          closeSearchModal();
+          setIsQuickCaptureOpen(!isQuickCaptureOpen);
+        } else {
+          setIsQuickCaptureOpen(false);
+          if (isSearchModalOpen) {
+            closeSearchModal();
+          } else {
+            openSearchModal();
+          }
+        }
         return;
       }
 
@@ -182,7 +220,32 @@ const MainLayout: React.FC = () => {
         activeEl?.tagName === 'SELECT' ||
         (activeEl as HTMLElement)?.isContentEditable;
 
+      if (e.key === 'Escape') {
+        if (isQuickCaptureOpen) {
+          e.preventDefault();
+          setIsQuickCaptureOpen(false);
+          return;
+        }
+        if (isPomodoroOpen) closePomodoro();
+        if (isStreaksOpen) closeStreaks();
+        if (isInspectorOpen) closeInspector();
+        if (isExecutiveDashboardOpen) closeExecutiveDashboard();
+        return;
+      }
+
       if (isInput || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const anyDialogBlocking =
+        isPomodoroOpen ||
+        isTaskModalOpen ||
+        isHabitModalOpen ||
+        isFinanceModalOpen ||
+        isQuickCaptureOpen ||
+        isSearchModalOpen ||
+        isDeleteConfirmOpen ||
+        isTourOpen;
+
+      if (anyDialogBlocking) return;
 
       if (e.key === '1') {
         closeStreaks();
@@ -203,15 +266,17 @@ const MainLayout: React.FC = () => {
         setActiveTab('scratchpad');
       } else if (e.key === '7') {
         closeStreaks();
-        openInspector();
+        if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+          openInspector();
+        } else {
+          setActiveTab('settings');
+        }
       } else if (e.key === '/') {
         e.preventDefault();
         openSearchModal();
-      } else if (e.key === 'Escape') {
-        if (isPomodoroOpen) closePomodoro();
-        if (isStreaksOpen) closeStreaks();
-        if (isInspectorOpen) closeInspector();
-        if (isExecutiveDashboardOpen) closeExecutiveDashboard();
+      } else if (e.key === '+' || e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setIsQuickCaptureOpen(true);
       }
     };
 
@@ -220,14 +285,25 @@ const MainLayout: React.FC = () => {
   }, [
     setActiveTab,
     openSearchModal,
+    closeSearchModal,
+    isSearchModalOpen,
+    isQuickCaptureOpen,
+    setIsQuickCaptureOpen,
     openStreaks,
     closeStreaks,
     isStreaksOpen,
+    isPomodoroOpen,
+    closePomodoro,
     openInspector,
     closeInspector,
     isInspectorOpen,
     isExecutiveDashboardOpen,
     closeExecutiveDashboard,
+    isTaskModalOpen,
+    isHabitModalOpen,
+    isFinanceModalOpen,
+    isDeleteConfirmOpen,
+    isTourOpen,
   ]);
 
   return (
@@ -257,7 +333,9 @@ const MainLayout: React.FC = () => {
         >
           {activeTab === 'settings' ? (
             <div className="w-full h-full overflow-y-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 no-scrollbar" style={{ touchAction: 'pan-y' }}>
-              <SettingsView />
+              <Suspense fallback={null}>
+                <SettingsView />
+              </Suspense>
             </div>
           ) : (
             <LiquidTabViewport openSearchModal={openSearchModal} />
@@ -281,7 +359,9 @@ const MainLayout: React.FC = () => {
               transform: 'translateZ(0)',
             }}
           >
-            <StreaksView onClose={closeStreaks} />
+            <Suspense fallback={null}>
+              <StreaksView onClose={closeStreaks} />
+            </Suspense>
           </motion.div>
         )}
       </AnimatePresence>
@@ -336,23 +416,31 @@ const MainLayout: React.FC = () => {
         options={deleteConfirmOptions}
         onClose={closeDeleteConfirm}
       />
-      <SlideOverInspector
-        isOpen={isInspectorOpen}
-        onClose={closeInspector}
-      />
-      <InteractiveTour
-        isOpen={isTourOpen}
-        onClose={() => {
-          closeTour();
-          if (settings.hasSeenTour === false) {
-            setIsNameModalOpen(true);
-          }
-        }}
-        onComplete={() => {
-          closeTour();
-          setIsNameModalOpen(true);
-        }}
-      />
+      {hasLoadedInspector && (
+        <Suspense fallback={null}>
+          <SlideOverInspector
+            isOpen={isInspectorOpen}
+            onClose={closeInspector}
+          />
+        </Suspense>
+      )}
+      {hasLoadedTour && (
+        <Suspense fallback={null}>
+          <InteractiveTour
+            isOpen={isTourOpen}
+            onClose={() => {
+              closeTour();
+              if (settings.hasSeenTour === false) {
+                setIsNameModalOpen(true);
+              }
+            }}
+            onComplete={() => {
+              closeTour();
+              setIsNameModalOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       <WelcomeNameModal
         isOpen={isNameModalOpen}
         initialName={settings.userName}
@@ -368,10 +456,12 @@ const MainLayout: React.FC = () => {
 
       {/* Fullscreen OLED Edge Pomodoro Timer Modal */}
       {isPomodoroOpen && (
-        <PomodoroFullscreenModal
-          isOpen={isPomodoroOpen}
-          onClose={closePomodoro}
-        />
+        <Suspense fallback={null}>
+          <PomodoroFullscreenModal
+            isOpen={isPomodoroOpen}
+            onClose={closePomodoro}
+          />
+        </Suspense>
       )}
 
       {/* Brand Splash Screen with fluid hardware-accelerated choreography */}

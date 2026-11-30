@@ -14,7 +14,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CapgoWidgetKit } from '@capgo/capacitor-widget-kit';
 import type { Task, Habit, HabitLog, Transaction } from '../types';
-import { getTodayString } from '../db';
+import { formatLocalDate, getTodayString } from '../db';
 
 export interface NativeWidgetAction {
   action: string;
@@ -47,6 +47,8 @@ export interface NativeWidgetBridge {
     url: string;
     version?: string;
     fileName?: string;
+    expectedSha256?: string;
+    expectedSize?: number;
   }): Promise<{ success: boolean; filePath?: string; installTriggered?: boolean }>;
   installDownloadedApk?(options: {
     filePath: string;
@@ -232,18 +234,10 @@ export function buildSmallWidgetSvg(
   `.trim();
 }
 
-function computeHabitStreak(habitId: string, habitLogs: HabitLog[]): number {
-  const completedDates = new Set<string>();
-  for (let i = 0; i < habitLogs.length; i++) {
-    const l = habitLogs[i];
-    if (l.habitId === habitId && l.completed) {
-      completedDates.add(l.date);
-    }
-  }
-  if (completedDates.size === 0) return 0;
+function computeHabitStreakFromSet(completedDates: Set<string> | undefined, todayStr: string): number {
+  if (!completedDates || completedDates.size === 0) return 0;
   let streak = 0;
-  const d = new Date();
-  const todayStr = getTodayString();
+  const d = new Date(todayStr + 'T00:00:00');
   if (completedDates.has(todayStr)) {
     streak++;
     d.setDate(d.getDate() - 1);
@@ -251,7 +245,7 @@ function computeHabitStreak(habitId: string, habitLogs: HabitLog[]): number {
     d.setDate(d.getDate() - 1);
   }
   while (true) {
-    const dateStr = d.toISOString().slice(0, 10);
+    const dateStr = formatLocalDate(d);
     if (completedDates.has(dateStr)) {
       streak++;
       d.setDate(d.getDate() - 1);
@@ -289,9 +283,25 @@ export async function syncWidgetData(payload: WidgetSyncPayload): Promise<void> 
     done: t.status === 'completed',
   }));
 
+  // Pre-index habitLogs once in O(L) for O(1) lookups across today metrics & 7-day consistency matrix
+  const habitLogByKey = new Map<string, HabitLog>();
+  const completedDatesByHabit = new Map<string, Set<string>>();
+  for (let i = 0; i < habitLogs.length; i++) {
+    const l = habitLogs[i];
+    habitLogByKey.set(`${l.habitId}::${l.date}`, l);
+    if (l.completed) {
+      let dates = completedDatesByHabit.get(l.habitId);
+      if (!dates) {
+        dates = new Set<string>();
+        completedDatesByHabit.set(l.habitId, dates);
+      }
+      dates.add(l.date);
+    }
+  }
+
   // 2. Habits Processing
   const todayHabitData = habits.map((h) => {
-    const log = habitLogs.find((l) => l.habitId === h.id && l.date === todayStr);
+    const log = habitLogByKey.get(`${h.id}::${todayStr}`);
     const currentCount = log?.currentCount || 0;
     const completed = log?.completed || false;
     return {
@@ -327,16 +337,18 @@ export async function syncWidgetData(payload: WidgetSyncPayload): Promise<void> 
   const displayName = userName || 'Alex';
 
   // 3. 7-Day Consistency Matrix for All Habits
+  const last7DayKeys: string[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    last7DayKeys.push(formatLocalDate(d));
+  }
   const matrixHabits = habits.map((h) => {
-    const days: boolean[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(now.getDate() - i);
-      const dStr = d.toISOString().slice(0, 10);
-      const log = habitLogs.find((l) => l.habitId === h.id && l.date === dStr);
-      days.push(Boolean(log && log.completed));
-    }
-    const streak = computeHabitStreak(h.id, habitLogs);
+    const days = last7DayKeys.map((dStr) => {
+      const log = habitLogByKey.get(`${h.id}::${dStr}`);
+      return Boolean(log && log.completed);
+    });
+    const streak = computeHabitStreakFromSet(completedDatesByHabit.get(h.id), todayStr);
     return {
       id: h.id,
       name: h.name,

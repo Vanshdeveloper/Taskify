@@ -1,5 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import type { Task, Habit, HabitLog, Transaction, ScratchCard } from '../types';
+import { addDaysToLocalDate, formatLocalDate, getLocalTodayString } from '../utils/date';
+
+export { addDaysToLocalDate, formatLocalDate };
 
 export interface SettingItem {
   key: string;
@@ -31,13 +34,9 @@ export class TaskifyDB extends Dexie {
 
 export const db = new TaskifyDB();
 
-// Helper to format date string YYYY-MM-DD
+// Helper to format date string YYYY-MM-DD in local timezone
 export function getTodayString(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getLocalTodayString();
 }
 
 export function formatDateRelative(dateStr: string): string {
