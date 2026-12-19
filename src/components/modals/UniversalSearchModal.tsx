@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import {
   Search,
   X,
@@ -11,10 +11,10 @@ import {
   Plus,
   Sliders,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
-import { APPLE_SPRINGS } from '../../utils/motion';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { GlassSheet } from '../glassyui/GlassSheet';
 
 interface UniversalSearchModalProps {
   isOpen: boolean;
@@ -25,8 +25,52 @@ interface UniversalSearchModalProps {
   onOpenInspector: () => void;
 }
 
+const dismissActiveKeyboard = () => {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+};
+
 export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
   isOpen,
+  onClose,
+  onOpenTaskModal,
+  onOpenHabitModal,
+  onOpenFinanceModal,
+  onOpenInspector,
+}) => {
+  const handleClose = useCallback(() => {
+    dismissActiveKeyboard();
+    onClose();
+  }, [onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <GlassSheet
+          onClose={handleClose}
+          maxWidthClass="max-w-xl"
+          className="overflow-hidden"
+        >
+          <UniversalSearchContent
+            onClose={handleClose}
+            onOpenTaskModal={onOpenTaskModal}
+            onOpenHabitModal={onOpenHabitModal}
+            onOpenFinanceModal={onOpenFinanceModal}
+            onOpenInspector={onOpenInspector}
+          />
+        </GlassSheet>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>> = ({
   onClose,
   onOpenTaskModal,
   onOpenHabitModal,
@@ -39,28 +83,22 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
     habits,
     incrementHabit,
     transactions,
-    setActiveTab,
-    openStreaks,
-    settings,
-  } = useApp();
+  } = useAppData();
+  const { setActiveTab, openStreaks } = useAppNavigation();
+  const { settings } = useAppSettings();
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Reset query on open and auto-focus search input only on desktop environments
+  // Auto-focus search input on desktop pointer environments only
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      if (isDesktopPointerEnvironment()) {
-        const timer = setTimeout(() => {
-          inputRef.current?.focus();
-        }, 70);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [isOpen]);
+    if (!isDesktopPointerEnvironment()) return;
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 70);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Aggregate results based on query
   const filteredResults = useMemo(() => {
@@ -222,8 +260,6 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
 
   // Handle keyboard navigation: Esc, Up, Down, Enter
   useEffect(() => {
-    if (!isOpen) return;
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -245,38 +281,10 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, filteredResults, selectedIndex, onClose]);
+  }, [filteredResults, selectedIndex, onClose]);
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 select-none">
-          {/* Backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-          />
-
-          {/* Spotlight Dialog */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -6 }}
-            transition={APPLE_SPRINGS.snappy}
-            className="relative w-full max-w-xl rounded-2xl shadow-2xl flex flex-col border z-10 overflow-hidden"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+  return (
+    <>
             {/* Search Input Bar */}
             <div className="flex items-center gap-3 px-4 py-3.5 hairline-b">
               <Search className="w-5 h-5 text-zinc-400 shrink-0" />
@@ -397,10 +405,6 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({
               </div>
               <span>Taskify Spotlight</span>
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>,
-    document.body
+    </>
   );
 };

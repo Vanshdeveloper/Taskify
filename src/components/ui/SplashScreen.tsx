@@ -17,14 +17,18 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
 
   const lockupRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
+  const onFinishedRef = useRef(onFinished);
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
+  }, [onFinished]);
 
   // Safety fallback: auto-yield after 4s in case tab is backgrounded
   useEffect(() => {
     const safetyTimer = setTimeout(() => {
-      onFinished?.();
+      onFinishedRef.current?.();
     }, 4000);
     return () => clearTimeout(safetyTimer);
-  }, [onFinished]);
+  }, []);
 
   // Phase 1: Measure text width on mount to calibrate pixel-perfect reveal
   useEffect(() => {
@@ -95,24 +99,32 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
     return () => clearTimeout(flightTimer);
   }, [isRevealed, isFlying]);
 
-  // Phase 4: Once "Starting Taskify" has appeared AND isReady is true, smoothly unveil all elements
+  // Phase 4a: Once "Starting Taskify" has appeared AND isReady is true, begin exit dissolve
   useEffect(() => {
     if (!showStartingLoader || !isReady || isExiting) return;
 
-    let finishTimer: ReturnType<typeof setTimeout> | null = null;
     // Graceful settle duration so the loader doesn't flash if DB is already cached
     const settleTimer = setTimeout(() => {
       setIsExiting(true);
-      finishTimer = setTimeout(() => {
-        onFinished?.();
-      }, 320);
     }, 380);
 
     return () => {
       clearTimeout(settleTimer);
+    };
+  }, [showStartingLoader, isReady, isExiting]);
+
+  // Phase 4b: Separate effect so setting isExiting=true NEVER cancels its own finishTimer
+  useEffect(() => {
+    if (!isExiting) return;
+
+    const finishTimer = setTimeout(() => {
+      onFinishedRef.current?.();
+    }, 320);
+
+    return () => {
       if (finishTimer) clearTimeout(finishTimer);
     };
-  }, [showStartingLoader, isReady, isExiting, onFinished]);
+  }, [isExiting]);
 
   return (
     <div
@@ -170,10 +182,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
               ? {
                   x: flightDelta.x,
                   y: flightDelta.y,
+                  opacity: 1,
                 }
               : {
                   x: 0,
                   y: 0,
+                  opacity: 1,
                 }
           }
           style={{
@@ -183,10 +197,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
           transition={
             flightDelta
               ? {
-                  type: 'spring',
-                  damping: 26,
-                  stiffness: 220,
-                  mass: 0.85,
+                  x: { type: 'spring', damping: 26, stiffness: 220, mass: 0.85 },
+                  y: { type: 'spring', damping: 26, stiffness: 220, mass: 0.85 },
+                  opacity: { duration: 0.18, ease: 'easeOut' },
                 }
               : {
                   duration: 0.42,

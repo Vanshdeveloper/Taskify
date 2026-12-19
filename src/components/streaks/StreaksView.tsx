@@ -16,6 +16,8 @@ import { db } from '../../db';
 import { StreakHeatmap } from '../habits/StreakHeatmap';
 import { feedback } from '../../utils/feedback';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
+import { GlassButton } from '../glassyui/GlassButton';
+import { SPRING_PILL } from '../../utils/motion';
 
 interface StreaksViewProps {
   onClose?: () => void;
@@ -93,19 +95,19 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
   return (
     <div className="flex flex-col gap-5 max-w-5xl mx-auto w-full pb-28 sm:pb-20 md:pb-12 select-none relative z-10 min-h-[calc(100vh-100px)]">
       {/* Top Bar: Back Action & Section Tabs */}
-      <div className="flex items-center justify-between pt-1">
-        <button
-          type="button"
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <GlassButton
+          size="sm"
+          variant="standard"
           onClick={handleBack}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white pressable transition-colors border border-white/6"
-          style={{ backgroundColor: 'var(--bg-card)' }}
+          className="h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs whitespace-nowrap shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
           <span>Back</span>
-        </button>
+        </GlassButton>
 
         {/* Horizontal Section Switcher */}
-        <div data-no-swipe="true" className="segmented-track flex items-center gap-1 p-1 no-tab-swipe">
+        <div data-no-swipe="true" className="segmented-track flex items-center gap-0.5 sm:gap-1 p-1 no-tab-swipe shrink-0">
           <button
             type="button"
             data-no-swipe="true"
@@ -113,18 +115,19 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
               feedback.playClick();
               setActiveSection('pure');
             }}
-            className={`px-3.5 py-1 text-xs font-bold rounded-lg pressable transition-all flex items-center gap-1.5 ${
-              activeSection === 'pure'
-                ? 'segmented-thumb-active text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+            className={`relative px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg glassy-pressable flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSection === 'pure' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
             }`}
-            style={{
-              backgroundColor: activeSection === 'pure' ? 'var(--accent-primary)' : undefined,
-              color: activeSection === 'pure' ? '#ffffff' : undefined,
-            }}
           >
-            <Flame className="w-3.5 h-3.5 fill-current" />
-            <span>Pure Streak</span>
+            {activeSection === 'pure' && (
+              <motion.div
+                layoutId="streaksTabPill"
+                transition={SPRING_PILL}
+                className="absolute inset-0 rounded-lg segmented-thumb-active"
+              />
+            )}
+            <Flame className="w-3.5 h-3.5 fill-current relative z-10 text-amber-400 shrink-0" />
+            <span className="relative z-10">Pure Streak</span>
           </button>
 
           <button
@@ -133,18 +136,19 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
               feedback.playClick();
               setActiveSection('lab');
             }}
-            className={`px-3.5 py-1 text-xs font-bold rounded-lg pressable transition-all flex items-center gap-1.5 ${
-              activeSection === 'lab'
-                ? 'segmented-thumb-active text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
+            className={`relative px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg glassy-pressable flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSection === 'lab' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
             }`}
-            style={{
-              backgroundColor: activeSection === 'lab' ? 'var(--accent-primary)' : undefined,
-              color: activeSection === 'lab' ? '#ffffff' : undefined,
-            }}
           >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Lab & Heatmap</span>
+            {activeSection === 'lab' && (
+              <motion.div
+                layoutId="streaksTabPill"
+                transition={SPRING_PILL}
+                className="absolute inset-0 rounded-lg segmented-thumb-active"
+              />
+            )}
+            <Zap className="w-3.5 h-3.5 relative z-10 text-sky-400 shrink-0" />
+            <span className="relative z-10">Lab & Heatmap</span>
           </button>
         </div>
       </div>
@@ -178,30 +182,22 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
               />
 
               {/* Status Pill */}
-              <div className="relative z-10 flex items-center gap-2 px-3 py-1 rounded-full border border-white/10 bg-black/50">
-                <Flame className="w-3.5 h-3.5 text-amber-500 fill-current animate-pulse" />
-                <span className="text-xs font-mono font-bold tracking-widest uppercase text-white">
+              <div className="relative z-10 max-w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full border border-white/12 bg-black/40 whitespace-nowrap">
+                <Flame className="w-3.5 h-3.5 text-amber-500 fill-current shrink-0" />
+                <span className="text-[10px] sm:text-xs font-mono font-bold tracking-wider sm:tracking-widest uppercase text-white shrink-0">
                   ACTIVE MOMENTUM
                 </span>
-                <span className="text-zinc-500">•</span>
-                <span className="text-xs font-mono text-zinc-300">
+                <span className="text-zinc-500 shrink-0">•</span>
+                <span className="text-[10px] sm:text-xs font-mono text-zinc-300 truncate">
                   {currentRank.title}
                 </span>
               </div>
 
-              {/* Monumental Streak Numeral & Radiant Core */}
+              {/* Monumental Streak Numeral & Precision Crest */}
               <div className="relative z-10 flex flex-col items-center my-auto py-6">
-                {/* 3D Crest Badge */}
-                <motion.div
-                  animate={{ y: [0, -4, 0] }}
-                  transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shadow-xl border border-white/15 mb-3 bg-white/[0.08]"
-                  style={{
-                    willChange: 'transform',
-                  }}
-                >
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl glassy-ios-surface flex items-center justify-center text-2xl sm:text-3xl shadow-xl border mb-3">
                   {currentRank.icon}
-                </motion.div>
+                </div>
 
                 {/* Monumental Number */}
                 <div className="relative flex items-center justify-center">
@@ -221,24 +217,27 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
               </div>
 
               {/* Bottom Quick Swipe Action */}
-              <div className="relative z-10 w-full flex items-center justify-between pt-4 hairline-t">
-                <div className="flex items-center gap-1.5 text-xs font-mono text-zinc-400">
-                  <Shield className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{freezeShields} Freeze Shields Available</span>
+              <div className="relative z-10 w-full flex items-center justify-between gap-3 pt-4 hairline-t">
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono text-zinc-400 whitespace-nowrap min-w-0">
+                  <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate">
+                    {freezeShields} Shield{freezeShields === 1 ? '' : 's'}
+                    <span className="hidden sm:inline"> Available</span>
+                  </span>
                 </div>
 
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
+                  variant="prominent"
                   onClick={() => {
                     feedback.playClick();
                     setActiveSection('lab');
                   }}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white pressable shadow-lg cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="h-9 px-3.5 sm:px-4 rounded-full text-xs whitespace-nowrap shrink-0"
                 >
                   <span>Lab & Heatmap</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </GlassButton>
               </div>
             </motion.div>
           ) : (
@@ -275,7 +274,7 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Flame className="w-4 h-4 text-amber-500 animate-pulse" />
+                      <Flame className="w-4 h-4 text-amber-500" />
                       <span className="font-display text-sm font-bold text-white">
                         Tier Momentum Progress
                       </span>
@@ -355,22 +354,11 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
               </div>
 
               {/* 14-Week GitHub Style Heatmap Grid */}
-              <div className="solid-card p-4 sm:p-5" style={{ backgroundColor: 'var(--bg-card)' }}>
-                <div className="flex items-center justify-between mb-3 px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-display font-bold text-sm text-white">
-                      14-Week Consistency History
-                    </span>
-                    <span className="text-[10px] text-zinc-400 font-mono">98 Days</span>
-                  </div>
-                </div>
-
-                <StreakHeatmap
-                  habitLogs={habitLogs}
-                  habitTitle="All Active Habits"
-                  accentColor="var(--accent-primary)"
-                />
-              </div>
+              <StreakHeatmap
+                habitLogs={habitLogs}
+                habitTitle="14-Week Consistency"
+                accentColor="var(--accent-primary)"
+              />
 
               {/* Milestone Achievements Grid */}
               <div className="solid-card p-5 sm:p-6 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg-card)' }}>

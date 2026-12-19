@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, Repeat, Bell, Sunrise, Sun, Moon, Clock } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation } from '../../context/AppContext';
 import type { HabitTimeOfDay } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 import { CustomTimePicker } from '../ui/CustomTimePicker';
@@ -12,66 +12,87 @@ import { HABIT_ICON_OPTIONS } from '../habits/HabitIconRenderer';
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface HabitModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const dismissActiveKeyboard = () => {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+};
+
 export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
-  const { addHabit, updateHabit, editingHabit } = useApp();
+  const handleClose = useCallback(() => {
+    dismissActiveKeyboard();
+    onClose();
+  }, [onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <GlassSheet
+          onClose={handleClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
+          <HabitModalContent onClose={handleClose} />
+        </GlassSheet>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addHabit, updateHabit } = useAppData();
+  const { editingHabit } = useAppNavigation();
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Health');
-  const [targetCount, setTargetCount] = useState('1');
-  const [unit, setUnit] = useState('times');
-  const [timeOfDay, setTimeOfDay] = useState<HabitTimeOfDay>('morning');
-  const [color, setColor] = useState('#f26a36');
-  const [selectedIcon, setSelectedIcon] = useState('target');
+  const [name, setName] = useState(() => editingHabit?.name ?? '');
+  const [category, setCategory] = useState(() => editingHabit?.category ?? 'Health');
+  const [targetCount, setTargetCount] = useState(() => (editingHabit ? String(editingHabit.targetCount) : '1'));
+  const [unit, setUnit] = useState(() => editingHabit?.unit ?? 'times');
+  const [timeOfDay, setTimeOfDay] = useState<HabitTimeOfDay>(() => editingHabit?.timeOfDay || 'morning');
+  const [color, setColor] = useState(() => editingHabit?.color ?? '#f26a36');
+  const [selectedIcon, setSelectedIcon] = useState(() => editingHabit?.icon || 'target');
 
   // Daily Reminder states (Supporting all 3 configuration styles)
-  const [reminderEnabled, setReminderEnabled] = useState(false);
-  const [reminderFrequency, setReminderFrequency] = useState(1);
-  const [reminderTimes, setReminderTimes] = useState<string[]>(['09:00']);
+  const [reminderEnabled, setReminderEnabled] = useState(() => !!editingHabit?.reminderEnabled);
+  const [reminderFrequency, setReminderFrequency] = useState(() => editingHabit?.reminderTimes?.length || 1);
+  const [reminderTimes, setReminderTimes] = useState<string[]>(() => editingHabit?.reminderTimes || ['09:00']);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Sync state when editingHabit or isOpen changes
+  // Sync if editingHabit updates while open (ignore clearing on close to prevent exit flicker)
   useEffect(() => {
-    if (isOpen && editingHabit) {
-      setName(editingHabit.name);
-      setCategory(editingHabit.category);
-      setTargetCount(String(editingHabit.targetCount));
-      setUnit(editingHabit.unit);
-      setTimeOfDay(editingHabit.timeOfDay || 'morning');
-      setColor(editingHabit.color);
-      setSelectedIcon(editingHabit.icon || 'target');
-      setReminderEnabled(!!editingHabit.reminderEnabled);
-      setReminderTimes(editingHabit.reminderTimes || ['09:00']);
-      setReminderFrequency(editingHabit.reminderTimes?.length || 1);
-      setValidationError(null);
-    } else if (isOpen && !editingHabit) {
-      setName('');
-      setCategory('Health');
-      setTargetCount('1');
-      setUnit('times');
-      setTimeOfDay('morning');
-      setColor('#f26a36');
-      setSelectedIcon('target');
-      setReminderEnabled(false);
-      setReminderTimes(['09:00']);
-      setReminderFrequency(1);
-      setValidationError(null);
-    }
-  }, [isOpen, editingHabit]);
+    if (!editingHabit) return;
+    setName(editingHabit.name);
+    setCategory(editingHabit.category);
+    setTargetCount(String(editingHabit.targetCount));
+    setUnit(editingHabit.unit);
+    setTimeOfDay(editingHabit.timeOfDay || 'morning');
+    setColor(editingHabit.color);
+    setSelectedIcon(editingHabit.icon || 'target');
+    setReminderEnabled(!!editingHabit.reminderEnabled);
+    setReminderTimes(editingHabit.reminderTimes || ['09:00']);
+    setReminderFrequency(editingHabit.reminderTimes?.length || 1);
+    setValidationError(null);
+  }, [editingHabit]);
 
   useEffect(() => {
-    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    if (!isDesktopPointerEnvironment()) return;
     const timer = setTimeout(() => {
       nameInputRef.current?.focus();
     }, 70);
     return () => clearTimeout(timer);
-  }, [isOpen]);
+  }, []);
 
   const categories = ['Health', 'Intellect', 'Fitness', 'Productivity', 'Mindset', 'Creative'];
 
@@ -134,6 +155,8 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
+    dismissActiveKeyboard();
+
     const validTimes = reminderTimes.map((t) => t.trim()).filter(Boolean);
 
     if (editingHabit) {
@@ -175,21 +198,12 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
     setName('');
     setReminderEnabled(false);
     setReminderTimes(['09:00']);
-    setReminderFrequency(1);
     setValidationError(null);
     onClose();
   };
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <GlassSheet
-          onClose={onClose}
-          maxWidthClass="max-w-lg"
-          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
-        >
+  return (
+    <>
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -295,18 +309,19 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
                         }}
                         className={`relative p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 pressable transition-all cursor-pointer ${
                           isSelected
-                            ? 'border-white/30 text-white shadow-md'
+                            ? 'border-white/30 shadow-md'
                             : 'border-white/8 hover:border-white/16 bg-white/[0.02] text-zinc-400 hover:text-zinc-200'
                         }`}
                         style={{
                           backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
+                          color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                         }}
                       >
-                        <Icon className={`w-4 h-4 ${isSelected ? 'text-white' : 'text-zinc-400'}`} />
+                        <Icon className={`w-4 h-4 ${isSelected ? '' : 'text-zinc-400'}`} />
                         <span className="text-xs font-bold capitalize">
                           {item.label}
                         </span>
-                        <span className={`text-[9px] font-mono ${isSelected ? 'text-white/80' : 'text-zinc-500'}`}>
+                        <span className={`text-[9px] font-mono ${isSelected ? 'opacity-80' : 'text-zinc-500'}`}>
                           {item.time}
                         </span>
                       </button>
@@ -334,19 +349,19 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
                     }`}
                   >
                     <motion.div
-                      layout
                       className="w-5 h-5 rounded-full bg-white shadow-md"
                       animate={{ x: reminderEnabled ? 20 : 0 }}
-                      transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+                      transition={SIGNATURE_TRANSITIONS.micro}
                     />
                   </button>
                 </div>
 
                 {reminderEnabled && (
                   <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={SIGNATURE_TRANSITIONS.overlay}
                     className="flex flex-col gap-3 pt-1 hairline-t"
                   >
                     {/* Frequency selector: 1x to 5x daily chips */}
@@ -457,11 +472,12 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
                         }}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium shrink-0 transition-all cursor-pointer ${
                           isSelected
-                            ? 'text-white border-white/40 shadow-sm'
+                            ? 'border-white/40 shadow-sm'
                             : 'text-zinc-400 hover:text-white border-white/6 hover:border-white/20 bg-white/[0.02]'
                         }`}
                         style={{
                           backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
+                          color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                         }}
                       >
                         <IconC className="w-3.5 h-3.5" />
@@ -514,8 +530,8 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
 
                 <button
                   type="submit"
-                  className="h-9 px-4 rounded-xl text-white font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="h-9 px-4 rounded-xl font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   {editingHabit ? (
                     <>
@@ -531,9 +547,6 @@ export const HabitModal: React.FC<HabitModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </div>
             </form>
-        </GlassSheet>
-      )}
-    </AnimatePresence>,
-    document.body
+    </>
   );
 };

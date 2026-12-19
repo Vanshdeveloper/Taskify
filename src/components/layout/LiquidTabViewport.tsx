@@ -1,9 +1,10 @@
-import React, { Suspense, useRef, useEffect, useState } from 'react';
+import React, { Suspense, useRef, useEffect, useState, useMemo } from 'react';
 import { useAppNavigation } from '../../context/AppContext';
 import { TodayView } from '../today/TodayView';
 import { TasksView } from '../tasks/TasksView';
 import { feedback } from '../../utils/feedback';
 import { projectMomentum } from '../../utils/motion';
+import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
 import type { ActiveTab } from '../../types';
 
 const HabitsView = React.lazy(() =>
@@ -33,13 +34,30 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
   const currentSlideTab = MAIN_SLIDE_TABS.includes(activeTab) ? activeTab : 'today';
   const activeSlideIndex = MAIN_SLIDE_TABS.indexOf(currentSlideTab);
 
-  // Lazy-mount secondary tabs only when visited or immediately adjacent so cold start skips parsing 3 heavy modules
+  const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
+
+  // Quietly warm lazy tab chunks after cold boot settles so switching tabs never stutters on first visit
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      import('../habits/HabitsView').catch(() => {});
+      import('../finance/FinanceView').catch(() => {});
+      import('../scratchpad/ScratchpadView').catch(() => {});
+    }, 950);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // On performance-tier low-end phones keep only current tab mounted at rest so offscreen trees never waste RAM/VRAM;
+  // on desktop/rich devices pre-warm adjacent tabs for instant horizontal preview.
   const [mountedTabs, setMountedTabs] = useState<Set<ActiveTab>>(
     () => new Set<ActiveTab>([currentSlideTab])
   );
 
   useEffect(() => {
     setMountedTabs((prev) => {
+      if (isPerformanceTier) {
+        if (prev.size === 1 && prev.has(currentSlideTab)) return prev;
+        return new Set<ActiveTab>([currentSlideTab]);
+      }
       let changed = false;
       const next = new Set(prev);
       MAIN_SLIDE_TABS.forEach((t, i) => {
@@ -50,7 +68,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       });
       return changed ? next : prev;
     });
-  }, [activeSlideIndex]);
+  }, [activeSlideIndex, currentSlideTab, isPerformanceTier]);
 
   // Gesture state stored in refs to prevent ANY React re-rendering during drag
   const isPointerDown = useRef(false);
@@ -65,7 +83,11 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
   const velocityHistory = useRef<{ x: number; t: number }[]>([]);
 
   // Update track position when activeSlideIndex changes externally (e.g. dock click)
+  const prevSlideIndexRef = useRef(activeSlideIndex);
   useEffect(() => {
+    const prevIndex = prevSlideIndexRef.current;
+    prevSlideIndexRef.current = activeSlideIndex;
+
     // If the transition was already triggered directly by swipe momentum, do not interrupt
     if (isSwipeTransitioning.current) {
       isSwipeTransitioning.current = false;
@@ -73,12 +95,18 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
     }
 
     if (trackRef.current && !isDragging.current) {
-      // Pure Viscous Oil Glide: Critical viscous damping, flat 2D tape
+      const distance = Math.abs(activeSlideIndex - prevIndex);
+      if (isPerformanceTier || distance > 1) {
+        // Snap track without sweeping over blank unmounted columns on performance tier or multi-tab jumps
+        trackRef.current.style.transition = 'none';
+        trackRef.current.style.transform = `translate3d(-${activeSlideIndex * 100}%, 0, 0)`;
+        return;
+      }
       trackRef.current.style.willChange = 'transform';
-      trackRef.current.style.transition = 'transform 0.30s cubic-bezier(0.16, 1, 0.3, 1)';
+      trackRef.current.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
       trackRef.current.style.transform = `translate3d(-${activeSlideIndex * 100}%, 0, 0)`;
     }
-  }, [activeSlideIndex]);
+  }, [activeSlideIndex, isPerformanceTier]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     // Only primary button (mouse left-click or touch)
@@ -208,9 +236,9 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       // Mark that a swipe transition is running so useEffect won't reset/restart it
       isSwipeTransitioning.current = true;
 
-      // Critical viscous damping duration scaled by release speed
-      const duration = Math.max(0.26, Math.min(0.38, 0.35 - Math.abs(velocity) / 5500));
-      const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+      // Brisk GPU settle duration scaled by release speed
+      const duration = Math.max(0.18, Math.min(0.26, 0.24 - Math.abs(velocity) / 6000));
+      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
       // Settle flat 2D track cleanly into resting position
       trackRef.current.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
@@ -261,16 +289,14 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
         className="flex w-full h-full"
         style={{
           transform: `translate3d(-${activeSlideIndex * 100}%, 0, 0)`,
-          WebkitBackfaceVisibility: 'hidden',
-          backfaceVisibility: 'hidden',
-          WebkitPerspective: 1000,
-          perspective: 1000,
         }}
       >
         {MAIN_SLIDE_TABS.map((tab, idx) => {
           const isCurrent = idx === activeSlideIndex;
           const isAdjacent = Math.abs(idx - activeSlideIndex) <= 1;
-          const shouldRender = mountedTabs.has(tab) && (isAdjacent || isCurrent);
+          const shouldRender = isPerformanceTier
+            ? isCurrent
+            : mountedTabs.has(tab) && (isAdjacent || isCurrent);
 
           return (
             <div
@@ -281,9 +307,8 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
                 overscrollBehaviorY: 'contain',
                 WebkitOverflowScrolling: 'touch',
                 contain: 'layout paint',
-                transform: isAdjacent ? 'translateZ(0)' : undefined,
                 pointerEvents: isCurrent ? 'auto' : 'none',
-                visibility: isAdjacent ? 'visible' : 'hidden',
+                visibility: isPerformanceTier ? (isCurrent ? 'visible' : 'hidden') : (isAdjacent ? 'visible' : 'hidden'),
               }}
             >
               <div data-tab-content={tab} className="w-full h-full">

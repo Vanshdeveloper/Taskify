@@ -14,7 +14,7 @@ import {
   ArrowUp,
   ListChecks,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { getTodayString, formatDateRelative } from '../../db';
 import { calculateSubtaskProgress } from '../../utils/subtaskUtils';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -24,6 +24,7 @@ import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { FloatInput } from '../ui/smooth/FloatInput';
+import { GlassButton } from '../glassyui/GlassButton';
 import {
   sortTasks,
   SORT_OPTIONS,
@@ -41,6 +42,8 @@ export const TasksView: React.FC = () => {
     toggleTask,
     deleteTask,
     duplicateTask,
+  } = useAppData();
+  const {
     requestDelete,
     openTaskModal,
     openEditTaskModal,
@@ -54,7 +57,7 @@ export const TasksView: React.FC = () => {
     isExecutiveDashboardOpen,
     isDeleteConfirmOpen,
     isQuickCaptureOpen,
-  } = useApp();
+  } = useAppNavigation();
 
   const today = getTodayString();
 
@@ -174,20 +177,15 @@ export const TasksView: React.FC = () => {
         title="Tasks"
         subtitle="Objectives and deadlines."
         actions={
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.97 }}
+          <GlassButton
+            size="sm"
+            variant="prominent"
             onClick={openTaskModal}
-            className="flex items-center gap-1.5 h-9 px-4 rounded-full font-bold text-xs pressable shadow-md transition-all cursor-pointer"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: '#ffffff',
-            }}
+            className="h-9 px-4 rounded-full"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>New Objective</span>
-          </motion.button>
+          </GlassButton>
         }
       />
 
@@ -292,8 +290,11 @@ export const TasksView: React.FC = () => {
                   type="button"
                   onClick={() => setFilterTab(tab.id as any)}
                   className={`relative px-3.5 py-1.5 text-xs font-bold rounded-xl pressable whitespace-nowrap transition-colors ${
-                    isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                    isActive ? '' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
+                  style={{
+                    color: isActive ? 'var(--accent-foreground, #ffffff)' : undefined,
+                  }}
                 >
                   {isActive && (
                     <motion.div
@@ -373,8 +374,9 @@ export const TasksView: React.FC = () => {
                 type="button"
                 onClick={() => setViewMode('cards')}
                 className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                  viewMode === 'cards' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  viewMode === 'cards' ? '' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
+                style={{ color: viewMode === 'cards' ? 'var(--accent-foreground, #ffffff)' : undefined }}
                 title="Card View"
               >
                 {viewMode === 'cards' && (
@@ -392,8 +394,9 @@ export const TasksView: React.FC = () => {
                 type="button"
                 onClick={() => setViewMode('compact')}
                 className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                  viewMode === 'compact' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  viewMode === 'compact' ? '' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
+                style={{ color: viewMode === 'compact' ? 'var(--accent-foreground, #ffffff)' : undefined }}
                 title="Minimalist Compact List View"
               >
                 {viewMode === 'compact' && (
@@ -654,12 +657,13 @@ export const TasksView: React.FC = () => {
                           }}
                           className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border pressable transition-all cursor-pointer ${
                             isDone
-                              ? 'shadow-sm text-white'
+                              ? 'shadow-sm'
                               : 'border-white/20 text-transparent hover:border-white/40'
                           }`}
                           style={{
                             backgroundColor: isDone ? 'var(--accent-primary)' : 'transparent',
                             borderColor: isDone ? 'var(--accent-primary)' : undefined,
+                            color: isDone ? 'var(--accent-foreground, #ffffff)' : undefined,
                           }}
                         >
                           <Check className="w-3 h-3 stroke-[3]" />

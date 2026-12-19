@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { Trash2, X } from 'lucide-react';
 import { feedback } from '../../utils/feedback';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { GlassSheet } from '../glassyui/GlassSheet';
+import { GlassButton } from '../glassyui/GlassButton';
 
 export interface DeleteConfirmOptions {
   title?: string;
@@ -98,31 +99,12 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 sm:p-6 select-none">
-          {/* Dimmed backdrop */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={handleCancel}
-            className="fixed inset-0 bg-black/80"
-            style={{ willChange: 'opacity' }}
-          />
-
-          {/* Modal Card */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={APPLE_SPRINGS.snappy}
-            className="relative w-full max-w-sm rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4 border z-10"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-card)',
-              willChange: 'transform, opacity',
-            }}
-          >
+        <GlassSheet
+          onClose={handleCancel}
+          zIndexClass="z-[250]"
+          maxWidthClass="max-w-sm"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4"
+        >
             {/* Top icon and close button */}
             <div className="flex items-start justify-between">
               <div
@@ -136,13 +118,15 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
                 <Trash2 className="w-5 h-5 stroke-[2.2]" />
               </div>
 
-              <button
-                type="button"
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={handleCancel}
-                className="p-1 rounded-lg text-zinc-500 hover:text-white pressable transition-colors"
+                className="w-8 h-8"
+                aria-label="Cancel delete"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </GlassButton>
             </div>
 
             {/* Title & Gen-Z Body */}
@@ -157,32 +141,23 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
 
             {/* Actions: Yep vs Nope */}
             <div className="flex items-center gap-2.5 pt-2">
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
-                type="button"
+              <GlassButton
+                variant="standard"
                 onClick={handleCancel}
-                className="flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white border pressable transition-colors flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderColor: 'var(--border-card)',
-                }}
+                className="flex-1 h-10 rounded-xl text-xs font-semibold"
               >
                 {cancelText}
-              </motion.button>
+              </GlassButton>
 
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
-                type="button"
+              <GlassButton
+                variant="prominent"
                 onClick={handleConfirm}
-                className="flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold text-white shadow-md pressable transition-opacity bg-rose-600 hover:bg-rose-500 flex items-center justify-center cursor-pointer"
+                className="flex-1 h-10 rounded-xl text-xs font-semibold !bg-rose-600 hover:!bg-rose-500 !border-rose-400/40 !text-white"
               >
                 {confirmText}
-              </motion.button>
+              </GlassButton>
             </div>
-          </motion.div>
-        </div>
+        </GlassSheet>
       )}
     </AnimatePresence>,
     document.body

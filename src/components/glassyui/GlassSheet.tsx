@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
+import { detectGlassyHardwareTier } from './GlassSurface';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -12,6 +14,7 @@ export interface GlassSheetProps {
   children: React.ReactNode;
   className?: string;
   maxWidthClass?: string;
+  zIndexClass?: string;
 }
 
 function useIsPhoneViewport(): boolean {
@@ -43,28 +46,29 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
   children,
   className,
   maxWidthClass = 'max-w-lg',
+  zIndexClass = 'z-50',
 }) => {
   const isPhone = useIsPhoneViewport();
+  const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
   const dragControls = useDragControls();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 select-none">
+    <div className={cn('fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 select-none', zIndexClass)}>
       {/* Lightweight compositor dimming layer (0 blur readbacks during open/close) */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.16 }}
+        transition={SIGNATURE_TRANSITIONS.overlay}
         onClick={onClose}
         className="fixed inset-0 bg-black/75"
-        style={{ willChange: 'opacity' }}
       />
 
       <motion.div
-        initial={isPhone ? { y: '100%', opacity: 0.92 } : { opacity: 0, scale: 0.95, y: 12 }}
-        animate={isPhone ? { y: 0, opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-        exit={isPhone ? { y: '100%', opacity: 0.88 } : { opacity: 0, scale: 0.96, y: 8 }}
-        transition={SHEET_SPRING}
+        initial={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 8 }}
+        animate={isPhone ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+        exit={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 6 }}
+        transition={isPerformanceTier ? SIGNATURE_TRANSITIONS.sheet : SHEET_SPRING}
         drag={isPhone ? 'y' : false}
         dragControls={dragControls}
         dragListener={false}
@@ -85,7 +89,6 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-card)',
-          willChange: 'transform, opacity',
         }}
       >
         {/* Iconic iPhone Sheet Drag Handle Pill (triggers pull-down dismiss without blocking inner form scroll) */}

@@ -1,9 +1,9 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { AppProvider, useApp, useAppSettings } from './context/AppContext';
+import { AppProvider, useAppData, useAppNavigation, useAppSettings } from './context/AppContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/layout/Navbar';
 import { Sidebar } from './components/layout/Sidebar';
@@ -11,8 +11,9 @@ import { MobileTabBar } from './components/layout/MobileTabBar';
 import { LiquidTabViewport } from './components/layout/LiquidTabViewport';
 import { ReminderBanner } from './components/ui/ReminderBanner';
 import { UpdateNotificationBanner } from './components/ui/UpdateNotificationBanner';
+import { UndoToastBanner } from './components/ui/UndoToastBanner';
 import { SplashScreen } from './components/ui/SplashScreen';
-import { APPLE_SPRINGS } from './utils/motion';
+import { SIGNATURE_TRANSITIONS } from './utils/motion';
 
 import { QuickCaptureModal } from './components/modals/QuickCaptureModal';
 import { UniversalSearchModal } from './components/modals/UniversalSearchModal';
@@ -41,6 +42,9 @@ const SlideOverInspector = React.lazy(() =>
 const PomodoroFullscreenModal = React.lazy(() =>
   import('./components/focus/PomodoroFullscreenModal').then((m) => ({ default: m.PomodoroFullscreenModal }))
 );
+const FocusShieldSheet = React.lazy(() =>
+  import('./components/focus/FocusShieldSheet').then((m) => ({ default: m.FocusShieldSheet }))
+);
 const InteractiveTour = React.lazy(() =>
   import('./components/onboarding/InteractiveTour').then((m) => ({ default: m.InteractiveTour }))
 );
@@ -59,13 +63,45 @@ const FaviconManager: React.FC = () => {
   return null;
 };
 
+interface NavbarWithStreakProps {
+  onOpenStreaks: () => void;
+  onOpenInspector: () => void;
+  hideBrand: boolean;
+  hideChrome?: boolean;
+}
+
+// Isolated data subscriber so task/finance writes never re-render the MainLayout tree
+const NavbarWithStreak: React.FC<NavbarWithStreakProps> = React.memo(({
+  onOpenStreaks,
+  onOpenInspector,
+  hideBrand,
+  hideChrome = false,
+}) => {
+  const { habits, getHabitStreak } = useAppData();
+
+  // Maximum active streak for live navbar flame counter
+  const streakCount = useMemo(() => {
+    if (!habits.length) return 0;
+    return habits.reduce((max, h) => Math.max(max, getHabitStreak(h.id)), 0);
+  }, [habits, getHabitStreak]);
+
+  return (
+    <Navbar
+      streakCount={streakCount}
+      onOpenStreaks={onOpenStreaks}
+      onOpenInspector={onOpenInspector}
+      hideBrand={hideBrand}
+      hideChrome={hideChrome}
+    />
+  );
+});
+NavbarWithStreak.displayName = 'NavbarWithStreak';
+
 const MainLayout: React.FC = () => {
   const {
     isDbReady,
     activeTab,
     setActiveTab,
-    habits,
-    getHabitStreak,
     isDeleteConfirmOpen,
     deleteConfirmOptions,
     closeDeleteConfirm,
@@ -88,6 +124,8 @@ const MainLayout: React.FC = () => {
     closeStreaks,
     isPomodoroOpen,
     closePomodoro,
+    isFocusShieldOpen,
+    closeFocusShield,
     isInspectorOpen,
     openInspector,
     closeInspector,
@@ -96,18 +134,12 @@ const MainLayout: React.FC = () => {
     isTourOpen,
     openTour,
     closeTour,
-    settings,
-    updateSettings,
-  } = useApp();
-
-  // Maximum active streak for live navbar flame counter
-  const streakCount = useMemo(() => {
-    if (!habits.length) return 0;
-    return habits.reduce((max, h) => Math.max(max, getHabitStreak(h.id)), 0);
-  }, [habits, getHabitStreak]);
+  } = useAppNavigation();
+  const { settings, updateSettings } = useAppSettings();
 
   // Brand Choreographed Splash Screen visibility state
   const [showSplash, setShowSplash] = useState(true);
+  const handleSplashFinished = useCallback(() => setShowSplash(false), []);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
   const [hasLoadedInspector, setHasLoadedInspector] = useState(false);
   const [hasLoadedTour, setHasLoadedTour] = useState(false);
@@ -117,8 +149,22 @@ const MainLayout: React.FC = () => {
   }, [isInspectorOpen]);
 
   useEffect(() => {
+    if (showSplash && (isInspectorOpen || isPomodoroOpen || isStreaksOpen || isExecutiveDashboardOpen)) {
+      setShowSplash(false);
+    }
+  }, [showSplash, isInspectorOpen, isPomodoroOpen, isStreaksOpen, isExecutiveDashboardOpen]);
+
+  useEffect(() => {
     if (isTourOpen) setHasLoadedTour(true);
   }, [isTourOpen]);
+
+  // Auto-prefetch SlideOverInspector after initial boot settles so opening Settings has zero chunk lag
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      import('./components/layout/SlideOverInspector').catch(() => {});
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Auto-launch interactive tour for first-time users after splash screen
   useEffect(() => {
@@ -221,6 +267,11 @@ const MainLayout: React.FC = () => {
         (activeEl as HTMLElement)?.isContentEditable;
 
       if (e.key === 'Escape') {
+        if (isFocusShieldOpen) {
+          e.preventDefault();
+          closeFocusShield();
+          return;
+        }
         if (isQuickCaptureOpen) {
           e.preventDefault();
           setIsQuickCaptureOpen(false);
@@ -316,11 +367,11 @@ const MainLayout: React.FC = () => {
       <UpdateNotificationBanner />
 
       {/* Top Navbar with Live Flame Streak Trigger & Inspector */}
-      <Navbar
-        streakCount={streakCount}
+      <NavbarWithStreak
         onOpenStreaks={openStreaks}
         onOpenInspector={openInspector}
-        hideBrand={showSplash}
+        hideBrand={showSplash || isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}
+        hideChrome={isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}
       />
 
       <div className="flex flex-1 overflow-hidden relative z-10">
@@ -350,13 +401,11 @@ const MainLayout: React.FC = () => {
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
-            transition={APPLE_SPRINGS.sheet}
-            className="fixed inset-0 z-50 overflow-y-auto px-4 sm:px-6 lg:px-8 pb-5 sm:pb-6"
+            transition={SIGNATURE_TRANSITIONS.sheet}
+            className="fixed inset-0 z-[70] overflow-y-auto px-4 sm:px-6 lg:px-8 pb-5 sm:pb-6"
             style={{
               backgroundColor: 'var(--bg-canvas)',
               paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.5rem)',
-              willChange: 'transform',
-              transform: 'translateZ(0)',
             }}
           >
             <Suspense fallback={null}>
@@ -373,13 +422,11 @@ const MainLayout: React.FC = () => {
             initial={{ opacity: 0, y: '100%' }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
-            transition={APPLE_SPRINGS.sheet}
-            className="fixed inset-0 z-50 overflow-y-auto px-3.5 sm:px-6 lg:px-8 pb-20 sm:pb-12 no-scrollbar"
+            transition={SIGNATURE_TRANSITIONS.sheet}
+            className="fixed inset-0 z-[70] overflow-y-auto px-3.5 sm:px-6 lg:px-8 pb-20 sm:pb-12 no-scrollbar"
             style={{
               backgroundColor: 'var(--bg-canvas)',
               paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.5rem)',
-              willChange: 'transform',
-              transform: 'translateZ(0)',
             }}
           >
             <Suspense fallback={null}>
@@ -390,6 +437,7 @@ const MainLayout: React.FC = () => {
       </AnimatePresence>
 
       <MobileTabBar />
+      <UndoToastBanner />
       <QuickCaptureModal />
       <UniversalSearchModal
         isOpen={isSearchModalOpen}
@@ -464,13 +512,23 @@ const MainLayout: React.FC = () => {
         </Suspense>
       )}
 
+      {/* Focus Shield App Blocker & Control Center Setup Sheet */}
+      {isFocusShieldOpen && (
+        <Suspense fallback={null}>
+          <FocusShieldSheet
+            isOpen={isFocusShieldOpen}
+            onClose={closeFocusShield}
+          />
+        </Suspense>
+      )}
+
       {/* Brand Splash Screen with fluid hardware-accelerated choreography */}
       <AnimatePresence>
         {showSplash && (
           <SplashScreen
             key="taskify-splash-screen"
             isReady={isDbReady}
-            onFinished={() => setShowSplash(false)}
+            onFinished={handleSplashFinished}
           />
         )}
       </AnimatePresence>
@@ -480,12 +538,14 @@ const MainLayout: React.FC = () => {
 
 export function App() {
   return (
-    <ThemeProvider>
-      <AppProvider>
-        <FaviconManager />
-        <MainLayout />
-      </AppProvider>
-    </ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <AppProvider>
+          <FaviconManager />
+          <MainLayout />
+        </AppProvider>
+      </ThemeProvider>
+    </MotionConfig>
   );
 }
 

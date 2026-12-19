@@ -1,4 +1,6 @@
-import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import { Capacitor } from '@capacitor/core';
+import { Haptics } from '@capacitor/haptics';
+import { TaskifyNativeWidget } from './widgetSync';
 import type { HapticSoundStyle } from '../types';
 
 // Synthetic Web Audio haptic click & chime
@@ -41,28 +43,28 @@ class AudioFeedbackEngine {
       ? Math.round(25 + (this.hapticIntensity / 100) * 75)
       : Math.round(50 + (this.hapticIntensity / 100) * 70);
 
-    // 1. Direct hardware vibration via Capacitor Haptics.vibrate
-    // Uses VibrationEffect.createOneShot(duration, DEFAULT_AMPLITUDE), which works universally
-    // on all Android devices (unlike createWaveform/impact which throws on devices without amplitude control)
-    try {
-      Haptics.vibrate({ duration: pulseMs }).catch(() => {});
-    } catch {}
-
-    // 2. Native mobile hardware impact / notification for iOS Taptic Engine & high-end actuators
-    try {
-      if (type === 'click') {
-        const style = this.hapticIntensity <= 35
-          ? ImpactStyle.Light
-          : this.hapticIntensity <= 70
-          ? ImpactStyle.Medium
-          : ImpactStyle.Heavy;
-        Haptics.impact({ style }).catch(() => {});
-      } else {
-        Haptics.notification({ type: NotificationType.Success }).catch(() => {});
+    // 1. On native Android/iOS, dispatch a SINGLE native haptic command with explicit
+    //    VibrationAttributes (USAGE_MEDIA on Android 13+) so OEM ROMs / Silent mode never
+    //    drop or self-cancel overlapping vibration calls.
+    if (Capacitor.isNativePlatform()) {
+      if (Capacitor.getPlatform() === 'android' && TaskifyNativeWidget.triggerHaptic) {
+        TaskifyNativeWidget.triggerHaptic({
+          type,
+          pulseMs,
+          intensity: this.hapticIntensity,
+        }).catch(() => {
+          Haptics.vibrate({ duration: pulseMs }).catch(() => {});
+        });
+        return;
       }
-    } catch {}
 
-    // 3. Direct physical vibration motor fallback across Android WebViews & mobile browsers
+      try {
+        Haptics.vibrate({ duration: pulseMs }).catch(() => {});
+      } catch {}
+      return;
+    }
+
+    // 2. Web / PWA hardware vibration fallback
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         if (type === 'click') {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -15,7 +15,7 @@ import {
   Moon,
   Clock,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { getTodayString } from '../../db';
 import type { Priority, HabitTimeOfDay, ReminderPreset, TransactionType, PaymentMethod, Subtask } from '../../types';
 import { CustomDatePicker } from '../ui/CustomDatePicker';
@@ -33,8 +33,39 @@ import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
 
+const dismissActiveKeyboard = () => {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+};
+
 export const QuickCaptureModal: React.FC = () => {
-  const { isQuickCaptureOpen, setIsQuickCaptureOpen, addTask, addHabit, addTransaction, tasks, settings } = useApp();
+  const { isQuickCaptureOpen, setIsQuickCaptureOpen } = useAppNavigation();
+
+  const handleClose = useCallback(() => {
+    dismissActiveKeyboard();
+    setIsQuickCaptureOpen(false);
+  }, [setIsQuickCaptureOpen]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isQuickCaptureOpen && (
+        <GlassSheet onClose={handleClose} maxWidthClass="max-w-lg">
+          <QuickCaptureSheetContent onClose={handleClose} />
+        </GlassSheet>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addTask, addHabit, addTransaction, tasks } = useAppData();
+  const { settings } = useAppSettings();
   const [activeType, setActiveType] = useState<'task' | 'habit' | 'finance'>('task');
   const [validationError, setValidationError] = useState<string | null>(null);
   const taskTitleInputRef = useRef<HTMLInputElement>(null);
@@ -75,9 +106,13 @@ export const QuickCaptureModal: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
 
   // Categories & Options
-  const taskCategories = Array.from(
-    new Set(['Work', 'Personal', 'Study', 'Fitness', ...tasks.map((t) => t.category)])
-  ).filter(Boolean);
+  const taskCategories = useMemo(
+    () =>
+      Array.from(
+        new Set(['Work', 'Personal', 'Study', 'Fitness', ...tasks.map((t) => t.category)])
+      ).filter(Boolean),
+    [tasks]
+  );
 
   const habitCategories = ['Health', 'Intellect', 'Fitness', 'Productivity', 'Mindset', 'Creative'];
 
@@ -111,32 +146,9 @@ export const QuickCaptureModal: React.FC = () => {
     { value: 'other', label: 'Other' },
   ];
 
-  // Reset state on modal open/close & refresh current date
+  // Desktop-only autofocus when modal mounts or switches entry type (never pop phone keyboard)
   useEffect(() => {
-    if (isQuickCaptureOpen) {
-      const currentToday = getTodayString();
-      setTaskDueDate(currentToday);
-      setTxDate(currentToday);
-      setValidationError(null);
-    } else {
-      setTaskTitle('');
-      setTaskDescription('');
-      setTaskDueTime('');
-      setTaskReminderEnabled(false);
-      setTaskReminderTime('');
-      setTaskSubtasks([]);
-      setHabitName('');
-      setHabitReminderEnabled(false);
-      setHabitReminderFreq(1);
-      setHabitReminderTimes(['09:00']);
-      setTxAmount('');
-      setTxDescription('');
-    }
-  }, [isQuickCaptureOpen]);
-
-  // Desktop-only autofocus when modal opens or switches entry type (never pop phone keyboard)
-  useEffect(() => {
-    if (!isQuickCaptureOpen || !isDesktopPointerEnvironment()) return;
+    if (!isDesktopPointerEnvironment()) return;
     const timer = setTimeout(() => {
       if (activeType === 'task') {
         taskTitleInputRef.current?.focus();
@@ -147,7 +159,7 @@ export const QuickCaptureModal: React.FC = () => {
       }
     }, 70);
     return () => clearTimeout(timer);
-  }, [isQuickCaptureOpen, activeType]);
+  }, [activeType]);
 
   const handleTaskDueTimeChange = (nextTime: string) => {
     setTaskDueTime(nextTime);
@@ -229,6 +241,7 @@ export const QuickCaptureModal: React.FC = () => {
         setValidationError(getEmptyFieldError('task_title'));
         return;
       }
+      dismissActiveKeyboard();
       const computedReminderTime = taskReminderEnabled
         ? calculateTaskReminderTime(taskDueTime, taskReminderPreset, taskReminderTime)
         : undefined;
@@ -254,6 +267,7 @@ export const QuickCaptureModal: React.FC = () => {
         setValidationError(getEmptyFieldError('habit_name'));
         return;
       }
+      dismissActiveKeyboard();
       const validTimes = habitReminderTimes
         .map((t) => t.trim())
         .filter(Boolean);
@@ -285,6 +299,7 @@ export const QuickCaptureModal: React.FC = () => {
         setValidationError(getEmptyFieldError('finance_amount'));
         return;
       }
+      dismissActiveKeyboard();
       await addTransaction({
         type: txType,
         amount: numAmount,
@@ -297,15 +312,11 @@ export const QuickCaptureModal: React.FC = () => {
     }
 
     setValidationError(null);
-    setIsQuickCaptureOpen(false);
+    onClose();
   };
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <AnimatePresence>
-      {isQuickCaptureOpen && (
-        <GlassSheet onClose={() => setIsQuickCaptureOpen(false)} maxWidthClass="max-w-lg">
+  return (
+    <>
             {/* Header: Segmented Type Switcher & Close */}
             <div className="flex items-center justify-between px-4 sm:px-5 pb-3.5 pt-1 sm:py-3.5 hairline-b bg-white/[0.02] shrink-0">
               <div className="segmented-track flex items-center gap-1 p-1">
@@ -318,11 +329,12 @@ export const QuickCaptureModal: React.FC = () => {
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
                     activeType === 'task'
-                      ? 'text-white shadow-md'
+                      ? 'shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
                     backgroundColor: activeType === 'task' ? 'var(--accent-primary)' : 'transparent',
+                    color: activeType === 'task' ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -338,11 +350,12 @@ export const QuickCaptureModal: React.FC = () => {
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
                     activeType === 'habit'
-                      ? 'text-white shadow-md'
+                      ? 'shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
                     backgroundColor: activeType === 'habit' ? 'var(--accent-primary)' : 'transparent',
+                    color: activeType === 'habit' ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -358,11 +371,12 @@ export const QuickCaptureModal: React.FC = () => {
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
                     activeType === 'finance'
-                      ? 'text-white shadow-md'
+                      ? 'shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
                     backgroundColor: activeType === 'finance' ? 'var(--accent-primary)' : 'transparent',
+                    color: activeType === 'finance' ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
                   <Wallet className="w-3.5 h-3.5" />
@@ -372,7 +386,7 @@ export const QuickCaptureModal: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setIsQuickCaptureOpen(false)}
+                onClick={onClose}
                 className="p-1.5 rounded-xl text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04] pressable transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -384,7 +398,8 @@ export const QuickCaptureModal: React.FC = () => {
               {/* ============================================================ */}
               {/* 1. OBJECTIVE (TASK) COMPLETE FORM                           */}
               {/* ============================================================ */}
-              <div className={activeType === 'task' ? 'flex flex-col gap-4' : 'hidden'}>
+              {activeType === 'task' && (
+              <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
                     Objective Title
@@ -556,11 +571,13 @@ export const QuickCaptureModal: React.FC = () => {
                   )}
                 </div>
               </div>
+              )}
 
               {/* ============================================================ */}
               {/* 2. ROUTINE (HABIT) COMPLETE FORM                             */}
               {/* ============================================================ */}
-              <div className={activeType === 'habit' ? 'flex flex-col gap-4' : 'hidden'}>
+              {activeType === 'habit' && (
+              <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
                       Routine Name
@@ -653,18 +670,19 @@ export const QuickCaptureModal: React.FC = () => {
                             }}
                             className={`p-2 rounded-xl border flex flex-col items-center justify-center gap-1 pressable transition-all cursor-pointer ${
                               isSelected
-                                ? 'border-white/30 text-white shadow-md'
+                                ? 'border-white/30 shadow-md'
                                 : 'border-white/8 hover:border-white/16 bg-white/[0.02] text-zinc-400 hover:text-zinc-200'
                             }`}
                             style={{
                               backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
+                              color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                             }}
                           >
-                            <Icon className={`w-3.5 h-3.5 ${isSelected ? 'text-white' : 'text-zinc-400'}`} />
+                            <Icon className={`w-3.5 h-3.5 ${isSelected ? '' : 'text-zinc-400'}`} />
                             <span className="text-[11px] font-bold capitalize">
                               {item.label}
                             </span>
-                            <span className={`text-[9px] font-mono ${isSelected ? 'text-white/80' : 'text-zinc-500'}`}>
+                            <span className={`text-[9px] font-mono ${isSelected ? 'opacity-80' : 'text-zinc-500'}`}>
                               {item.time}
                             </span>
                           </button>
@@ -705,11 +723,12 @@ export const QuickCaptureModal: React.FC = () => {
                             }}
                             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium shrink-0 transition-all cursor-pointer ${
                               isSelected
-                                ? 'text-white border-white/40 shadow-sm'
+                                ? 'border-white/40 shadow-sm'
                                 : 'text-zinc-400 hover:text-white border-white/6 hover:border-white/20 bg-white/[0.02]'
                             }`}
                             style={{
                               backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
+                              color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                             }}
                           >
                             <IconC className="w-3.5 h-3.5" />
@@ -842,11 +861,13 @@ export const QuickCaptureModal: React.FC = () => {
                     )}
                   </div>
               </div>
+              )}
 
               {/* ============================================================ */}
               {/* 3. CASHFLOW (FINANCE) COMPLETE FORM                          */}
               {/* ============================================================ */}
-              <div className={activeType === 'finance' ? 'flex flex-col gap-4' : 'hidden'}>
+              {activeType === 'finance' && (
+              <div className="flex flex-col gap-4">
                   {/* Expense vs Income Switch */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
@@ -973,6 +994,7 @@ export const QuickCaptureModal: React.FC = () => {
                     <CustomDatePicker value={txDate} onChange={setTxDate} />
                   </div>
               </div>
+              )}
 
               {/* Bottom Footer Actions */}
               <div className="flex items-center justify-between pt-3 hairline-t shrink-0">
@@ -984,8 +1006,8 @@ export const QuickCaptureModal: React.FC = () => {
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   type="submit"
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white font-bold text-xs pressable shadow-lg ml-auto cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs pressable shadow-lg ml-auto cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   <span>
                     {activeType === 'task'
@@ -998,9 +1020,6 @@ export const QuickCaptureModal: React.FC = () => {
                 </motion.button>
               </div>
             </form>
-        </GlassSheet>
-      )}
-    </AnimatePresence>,
-    document.body
+    </>
   );
 };

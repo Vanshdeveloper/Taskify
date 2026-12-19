@@ -10,23 +10,23 @@ export const FLUID_SPRINGS = {
   modal: {
     type: 'spring' as const,
     damping: 38,
-    stiffness: 360,
+    stiffness: 410,
     bounce: 0,
-    duration: 0.35,
+    duration: 0.28,
   },
   sheet: {
     type: 'spring' as const,
     damping: 36,
-    stiffness: 340,
+    stiffness: 390,
     bounce: 0,
-    duration: 0.35,
+    duration: 0.28,
   },
   snappy: {
     type: 'spring' as const,
-    damping: 28,
-    stiffness: 380,
+    damping: 30,
+    stiffness: 430,
     bounce: 0,
-    duration: 0.30,
+    duration: 0.24,
   },
 } as const;
 
@@ -34,9 +34,9 @@ export const APPLE_SPRINGS = FLUID_SPRINGS;
 
 export const SPRING_LIQUID = {
   type: 'spring' as const,
-  damping: 30,
-  stiffness: 300,
-  mass: 0.8,
+  damping: 31,
+  stiffness: 350,
+  mass: 0.65,
 };
 
 export const SPRING_TACTILE = {
@@ -64,13 +64,40 @@ export const SPRING_VISCOUS_FLUID = {
   mass: 0.85,
 };
 
-// Fast reactive spring for dynamic floating dock pill
+// Fast reactive spring calibrated to sync with LiquidTabViewport glides
 export const SPRING_DOCK_LIQUID = {
   type: 'spring' as const,
-  damping: 26,
-  stiffness: 340,
-  mass: 0.7,
+  damping: 30,
+  stiffness: 400,
+  mass: 0.62,
 };
+
+/**
+ * Unified Taskify Signature Transitions (Strictly GPU Transform/Opacity Only)
+ * Engineered for low-end mobile WebViews: brisk response, zero layout thrash, zero 3D perspective overhead.
+ */
+export const SIGNATURE_TRANSITIONS = {
+  cardStack: {
+    type: 'tween' as const,
+    duration: 0.2,
+    ease: [0.22, 1, 0.36, 1] as const,
+  },
+  sheet: {
+    type: 'tween' as const,
+    duration: 0.2,
+    ease: [0.22, 1, 0.36, 1] as const,
+  },
+  overlay: {
+    type: 'tween' as const,
+    duration: 0.16,
+    ease: [0.22, 1, 0.36, 1] as const,
+  },
+  micro: {
+    type: 'tween' as const,
+    duration: 0.18,
+    ease: [0.22, 1, 0.36, 1] as const,
+  },
+} as const;
 
 /**
  * Fluid exponential momentum projection.

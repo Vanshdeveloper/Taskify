@@ -27,6 +27,7 @@
     --text-muted: #856e66;
     --dock-bg: #1f1412;
     --dock-border: rgba(253, 243, 229, 0.14);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="forest-rose"] {
@@ -49,6 +50,7 @@
     --text-muted: #6f8276;
     --dock-bg: #131f18;
     --dock-border: rgba(247, 249, 246, 0.14);
+    --accent-foreground: #ffffff;
   }
 
   /* Palette 340: Pistachio Leaf & Blush Cream */
@@ -72,6 +74,7 @@
     --text-muted: #79836e;
     --dock-bg: #182014;
     --dock-border: rgba(198, 215, 123, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Palette 340: Velvet Burgundy & Dusty Rose Noir */
@@ -95,6 +98,7 @@
     --text-muted: #856a70;
     --dock-bg: #1a0d10;
     --dock-border: rgba(193, 118, 133, 0.25);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="obsidian-pure"] {
@@ -116,6 +120,7 @@
     --text-muted: #52525b;
     --dock-bg: #111116;
     --dock-border: rgba(255, 255, 255, 0.12);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="nordic-frost"] {
@@ -138,6 +143,7 @@
     --text-muted: #64748b;
     --dock-bg: #10161f;
     --dock-border: rgba(241, 245, 249, 0.14);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="tokyo-neon"] {
@@ -160,6 +166,7 @@
     --text-muted: #5e6074;
     --dock-bg: #10111d;
     --dock-border: rgba(168, 85, 247, 0.25);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="kyoto-matcha"] {
@@ -182,6 +189,7 @@
     --text-muted: #5f7358;
     --dock-bg: #101a13;
     --dock-border: rgba(132, 204, 22, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   [data-theme="amber-dune"] {
@@ -204,6 +212,7 @@
     --text-muted: #796856;
     --dock-bg: #19130e;
     --dock-border: rgba(245, 158, 11, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Lavender Mist & Soft Lilac */
@@ -227,6 +236,7 @@
     --text-muted: #7e6c92;
     --dock-bg: #191426;
     --dock-border: rgba(192, 132, 252, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Peach Cashmere & Warm Truffle */
@@ -250,6 +260,7 @@
     --text-muted: #826c5e;
     --dock-bg: #201713;
     --dock-border: rgba(251, 146, 60, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Cherry Blossom & Sakura Noir */
@@ -273,6 +284,7 @@
     --text-muted: #7f6678;
     --dock-bg: #1e131d;
     --dock-border: rgba(244, 114, 182, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Matcha Latte & Sweet Vanilla */
@@ -296,6 +308,7 @@
     --text-muted: #627768;
     --dock-bg: #141e18;
     --dock-border: rgba(74, 222, 128, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Cloud Nine & Cotton Candy */
@@ -319,6 +332,7 @@
     --text-muted: #647690;
     --dock-bg: #121a2b;
     --dock-border: rgba(96, 165, 250, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Sage Studio & Danish Pine */
@@ -342,6 +356,7 @@
     --text-muted: #63776a;
     --dock-bg: #131e18;
     --dock-border: rgba(134, 239, 172, 0.2);
+    --accent-foreground: #ffffff;
   }
 
   /* Monochrome Pure & Titanium */
@@ -365,6 +380,7 @@
     --text-muted: #71717a;
     --dock-bg: #141417;
     --dock-border: rgba(255, 255, 255, 0.18);
+    --accent-foreground: #ffffff;
   }
 
   /* Warm Sandstone & Alabaster */
@@ -388,6 +404,7 @@
     --text-muted: #7a6e61;
     --dock-bg: #1c1815;
     --dock-border: rgba(212, 185, 150, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Midnight Ocean & Abyssal Cyan */
@@ -411,6 +428,7 @@
     --text-muted: #577884;
     --dock-bg: #0e1625;
     --dock-border: rgba(34, 211, 238, 0.25);
+    --accent-foreground: #ffffff;
   }
 
   /* Oatmeal & Terracotta Clay (Authentic Cozy) */
@@ -434,6 +452,7 @@
     --text-muted: #827869;
     --dock-bg: #1e1815;
     --dock-border: rgba(224, 122, 95, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Honey Wood & Bergamot (Authentic Cozy) */
@@ -457,6 +476,7 @@
     --text-muted: #7d735a;
     --dock-bg: #1c1710;
     --dock-border: rgba(229, 152, 25, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Cinnamon Bark & Roasted Pecan (Authentic Cozy) */
@@ -480,6 +500,7 @@
     --text-muted: #827267;
     --dock-bg: #1d1411;
     --dock-border: rgba(200, 100, 70, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Smoked Eucalyptus & Sage (Authentic Botanical Cozy) */
@@ -503,6 +524,7 @@
     --text-muted: #6f8075;
     --dock-bg: #131a16;
     --dock-border: rgba(115, 158, 130, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Wabi-Sabi Charcoal & Rice Paper (Authentic Minimalist) */
@@ -526,6 +548,7 @@
     --text-muted: #78736a;
     --dock-bg: #161618;
     --dock-border: rgba(232, 228, 220, 0.18);
+    --accent-foreground: #ffffff;
   }
 
   /* Copenhagen Slate & Raw Linen (Danish Architectural Minimalist) */
@@ -549,6 +572,7 @@
     --text-muted: #64748b;
     --dock-bg: #151820;
     --dock-border: rgba(148, 163, 184, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   /* Bauhaus Raw Umber & Zinc (Authentic Industrial Minimalist) */
@@ -572,6 +596,7 @@
     --text-muted: #756d64;
     --dock-bg: #191715;
     --dock-border: rgba(181, 132, 99, 0.22);
+    --accent-foreground: #ffffff;
   }
 
   body {
@@ -617,15 +642,24 @@
   font-family: "JetBrains Mono", monospace;
 }
 
-/* Direct manipulation tactile press */
-.pressable {
-  transition: opacity 120ms ease;
+/* Direct manipulation iPhone UIKit spring press/release (promote layers only on interaction, zero idle VRAM tax) */
+.pressable,
+.glassy-pressable {
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease-out;
 }
-.pressable:active {
-  transform: scale(0.97);
+.pressable:active,
+.glassy-pressable:active {
+  transform: scale(0.96);
+  opacity: 0.88;
+  transition:
+    transform 65ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 65ms ease-out;
 }
 
 /* Solid Concept Card Styling */
@@ -712,6 +746,32 @@
   scrollbar-width: none;
 }
 
+/* Micro-width subtle scrollbar for desktop + hide WebKit overlay bar on coarse touch screens using MicroScrollIndicator */
+.micro-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent-primary) 58%, rgba(255, 255, 255, 0.25)) transparent;
+}
+.micro-scrollbar::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+.micro-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.micro-scrollbar::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary) 58%, rgba(255, 255, 255, 0.28));
+  border-radius: 9999px;
+}
+@media (pointer: coarse) {
+  .micro-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .micro-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
 /* High-Performance Native View Transitions (Chromium 125+, Safari 18.2+, Firefox 144+) */
 /* Isolate root rendering and use normal blend mode to eliminate mobile GPU texture thrash */
 ::view-transition-image-pair(root) {
@@ -777,8 +837,33 @@
 }
 
 html[data-lg-tier="performance"] {
-  --lg-blur: 10px;
-  --lg-saturate: 135%;
+  --lg-blur: 6px;
+  --lg-saturate: 120%;
+}
+
+/* Low-end WebView memory & fill-rate guard: strip heavy blur & multi-layer shadows on budget phones */
+html[data-lg-tier="performance"] .glass-expo-interactive,
+html[data-lg-tier="performance"] .glass-expo-pill,
+html[data-lg-tier="performance"] .glass-expo-accent {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-lg-tier="performance"] .solid-card {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+html[data-lg-tier="performance"] .glassy-ios-sheet {
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.48);
+}
+
+html[data-lg-tier="performance"] .glass-expo {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+html[data-lg-tier="performance"] .glassy-ios-surface,
+html[data-lg-tier="performance"] .glassy-ios-card {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 html[data-lg-tier="rich"] {
@@ -800,7 +885,13 @@ html[data-lg-tier="rich"] {
   -webkit-backdrop-filter: blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%));
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), 0 12px 32px -6px rgba(0, 0, 0, 0.65);
-  transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1.18, 0.36, 1),
+    opacity 180ms ease-out,
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .glass-expo-interactive:hover {
@@ -810,8 +901,10 @@ html[data-lg-tier="rich"] {
 }
 
 .glass-expo-interactive:active {
-  transform: scale(0.96);
+  transform: scale(0.955);
+  opacity: 0.88;
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -2px rgba(0, 0, 0, 0.6);
+  transition: transform 75ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 75ms ease-out;
 }
 
 .glass-expo-pill {
@@ -824,6 +917,7 @@ html[data-lg-tier="rich"] {
 
 .glass-expo-accent {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 85%, transparent) 0%, color-mix(in srgb, var(--accent-secondary, var(--accent-primary)) 75%, transparent) 100%);
+  color: var(--accent-foreground, #ffffff);
   backdrop-filter: blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%));
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -999,9 +1093,9 @@ html[data-lg-tier="rich"] {
    ========================================================================= */
 .glassy-ios-surface,
 .glassy-ios-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 12px 28px -10px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 94%, white 6%) 0%, var(--bg-card) 100%);
+  border: 1px solid var(--border-card);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.1), 0 10px 24px -10px rgba(0, 0, 0, 0.45);
 }
 
 .glassy-ios-sheet {
@@ -1010,12 +1104,16 @@ html[data-lg-tier="rich"] {
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.2), 0 -16px 48px rgba(0, 0, 0, 0.65);
 }
 
-.glassy-pressable {
-  touch-action: manipulation;
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease;
-}
-
-.glassy-pressable:active {
-  transform: scale(0.95);
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .glassy-pressable,
+  .glass-expo-interactive {
+    transition: opacity 150ms ease;
+  }
+  .pressable:active,
+  .glassy-pressable:active,
+  .glass-expo-interactive:active {
+    transform: none;
+  }
 }
 

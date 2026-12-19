@@ -130,8 +130,13 @@ export interface UserSettings {
   hapticSound?: HapticSoundStyle;
   hapticIntensity?: number; // Vibration motor intensity (0 - 100%)
   focusEdgeProgress?: boolean;
+  focusAutoDim?: boolean;
   focusEdgeRadius?: number | 'auto';
   focusEdgeInset?: number;
+  focusLockEnabled?: boolean;
+  focusBlockedApps?: string[];
+  focusLockStrictMode?: boolean;
+  focusTileAutoStartTimer?: boolean;
   hasSeenTour?: boolean;
 }
 
@@ -167,6 +172,27 @@ declare global {
   interface Window {
     electronAPI?: {
       setAppIcon: (dataUrl: string) => void;
+      syncFocusShield?: (state: {
+        active: boolean;
+        enabled: boolean;
+        strictMode: boolean;
+        blockedApps: string[];
+        remainingMs: number;
+        boundTaskTitle?: string | null;
+      }) => Promise<{ success: boolean }>;
+      getInstalledDesktopApps?: () => Promise<{
+        apps: Array<{ id: string; label: string; category?: string }>;
+      }>;
+      getDesktopFocusStatus?: () => Promise<{
+        active: boolean;
+        lastBlockedApp?: string | null;
+      }>;
+      onTrayFocusToggle?: (
+        callback: (payload: { action: 'toggle' | 'open-shield' | 'end' }) => void
+      ) => () => void;
+      onDesktopShieldBlocked?: (
+        callback: (payload: { appName: string; timestamp: number }) => void
+      ) => () => void;
     };
   }
 }

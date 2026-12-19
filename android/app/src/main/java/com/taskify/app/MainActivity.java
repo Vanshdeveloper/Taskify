@@ -18,6 +18,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        TaskifyFocusShieldManager.reconcileBlockerService(this);
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -25,10 +31,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handleIntent(Intent intent) {
-        if (intent != null && intent.hasExtra("quick_action")) {
+        if (intent == null) return;
+        SharedPreferences prefs = getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+
+        if ("android.service.quicksettings.action.QS_TILE_PREFERENCES".equals(intent.getAction())) {
+            prefs.edit().putString("last_quick_action", "focus_shield").apply();
+            return;
+        }
+
+        if (intent.hasExtra("quick_action")) {
             String action = intent.getStringExtra("quick_action");
             if (action != null && !action.isEmpty()) {
-                SharedPreferences prefs = getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
                 prefs.edit().putString("last_quick_action", action).apply();
             }
         }

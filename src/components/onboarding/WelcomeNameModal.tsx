@@ -59,7 +59,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={handleSkip}
-          className="fixed inset-0 bg-black/80 backdrop-blur-xl"
+          className="fixed inset-0 bg-black/82"
           style={{ willChange: 'opacity' }}
         />
 
@@ -72,10 +72,10 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
           className="relative z-10 w-full max-w-md rounded-3xl p-6 sm:p-8 bg-zinc-950/95 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
           style={{ willChange: 'transform, opacity' }}
         >
-          {/* Ambient Corner Glow Accent */}
+          {/* Ambient Corner Glow Accent (Zero-blur radial gradient) */}
           <div
-            className="absolute -top-24 -right-24 w-60 h-60 rounded-full blur-3xl pointer-events-none opacity-25"
-            style={{ backgroundColor: 'var(--accent-primary)' }}
+            className="absolute -top-24 -right-24 w-64 h-64 rounded-full pointer-events-none opacity-35"
+            style={{ background: 'radial-gradient(circle, rgba(242, 106, 54, 0.28) 0%, transparent 70%)' }}
           />
 
           <form onSubmit={handleSubmit} className="relative z-10 flex flex-col gap-5">
@@ -147,9 +147,10 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
 
               <button
                 type="submit"
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold pressable transition-all cursor-pointer shadow-md text-white font-display"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold pressable transition-all cursor-pointer shadow-md font-display"
                 style={{
                   backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-foreground, #ffffff)',
                 }}
               >
                 <span>Continue</span>

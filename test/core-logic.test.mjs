@@ -1996,7 +1996,7 @@ test('TASK-129: Waves Removal & Low-End Safe GlassyUI iOS Tactile Contract', () 
   assert.ok(glassSurface.includes('detectGlassyHardwareTier') && glassSurface.includes("setAttribute('data-lg-tier', tier)"), 'GlassSurface must configure hardware-adaptive data-lg-tier');
   assert.ok(glassButton.includes('glassy-pressable'), 'GlassButton must expose tactile iOS press feedback');
   assert.ok(glassSheet.includes('useDragControls') && glassSheet.includes('dragListener={false}'), 'GlassSheet must use drag handle controls so inner scroll never conflicts with swipe-down');
-  assert.ok(cssCode.includes('html[data-lg-tier="performance"]') && cssCode.includes('--lg-blur: 10px'), 'index.css must cap blur at 10px on performance tier');
+  assert.ok(/html\[data-lg-tier="performance"\]\s*\{[\s\S]*?--lg-blur:\s*(6|8|10)px/.test(cssCode), 'index.css must cap blur at <= 10px on performance tier');
   assert.ok(cssCode.includes('.glassy-ios-surface') && cssCode.includes('.glassy-ios-sheet') && cssCode.includes('.glassy-pressable'), 'index.css must define iOS GlassyUI surfaces and pressables');
   assert.ok(appCode.includes('initGlassyThemeAttributes()'), 'App.tsx must initialize GlassyUI hardware tier on boot');
   assert.ok(navbarCode.includes('<GlassButton'), 'Navbar must use GlassButton action pills');
@@ -2005,4 +2005,926 @@ test('TASK-129: Waves Removal & Low-End Safe GlassyUI iOS Tactile Contract', () 
   assert.ok(taskModalCode.includes('<GlassSheet'), 'TaskModal must use GlassSheet');
   assert.ok(habitModalCode.includes('<GlassSheet'), 'HabitModal must use GlassSheet');
   assert.ok(financeModalCode.includes('<GlassSheet'), 'FinanceModal must use GlassSheet');
+});
+
+async function loadBundledTsModule(relPath) {
+  const esbuild = await import('esbuild');
+  const virtualStubPlugin = {
+    name: 'node-test-stubs',
+    setup(build) {
+      build.onResolve({ filter: /^(react|@capacitor\/.*|@capgo\/.*)$/ }, (args) => ({
+        path: args.path,
+        namespace: 'stub-ns',
+      }));
+      build.onLoad({ filter: /.*/, namespace: 'stub-ns' }, (args) => {
+        if (args.path === 'react') {
+          return {
+            contents: 'export function useSyncExternalStore() { return null; } export default {};',
+            loader: 'js',
+          };
+        }
+        return {
+          contents:
+            'export const Capacitor = { isNativePlatform: () => false, isPluginAvailable: () => false }; export const registerPlugin = () => ({}); export const LocalNotifications = { schedule: async () => {}, cancel: async () => {} }; export const CapgoWidgetKit = {}; export const TaskifyNativeWidget = {};',
+          loader: 'js',
+        };
+      });
+    },
+  };
+
+  const result = await esbuild.build({
+    entryPoints: [path.resolve(relPath)],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'neutral',
+    plugins: [virtualStubPlugin],
+  });
+  const code = result.outputFiles[0].text;
+  const encoded = Buffer.from(code, 'utf8').toString('base64');
+  return import(`data:text/javascript;base64,${encoded}`);
+}
+
+test('TASK-132 Stress Test 1: Real Per-Habit Analytics Engine Under Heavy Load (50 habits x 365 days = 18,250 logs)', async () => {
+  const { computeAllHabitAnalytics, computeHabitAnalytics } = await loadBundledTsModule('src/utils/analytics.ts');
+  const { addDaysToLocalDate } = await loadBundledTsModule('src/utils/date.ts');
+
+  const todayStr = '2026-12-12';
+  const habits = [];
+  const logs = [];
+
+  for (let h = 0; h < 50; h++) {
+    const habitId = `stress-h-${h}`;
+    habits.push({ id: habitId, createdAt: new Date('2025-12-01T00:00:00Z').getTime() });
+    for (let d = 0; d < 365; d++) {
+      const dateStr = addDaysToLocalDate(todayStr, -d);
+      // Habit 0: exact 15-day active streak right now, plus earlier 30-day streak (best = 30)
+      let completed = false;
+      if (h === 0) {
+        completed = d < 15 || (d >= 40 && d < 70);
+      } else if (h === 1) {
+        // Habit 1: missed today & yesterday -> currentStreak = 0, earlier 12-day run
+        completed = d >= 3 && d < 15;
+      } else if (h === 2) {
+        // Habit 2: zero completions (only partial incomplete logs)
+        completed = false;
+      } else {
+        completed = (d + h) % 2 === 0;
+      }
+      logs.push({
+        id: `hl-${habitId}-${dateStr}`,
+        habitId,
+        date: dateStr,
+        currentCount: completed ? 1 : 0,
+        completed,
+        timestamp: Date.now(),
+      });
+    }
+  }
+
+  assert.equal(logs.length, 18250, 'Seed must contain exact 18,250 logs across 50 habits');
+
+  const t0 = performance.now();
+  const periods = [7, 14, 30, 'all'];
+  let evaluations = 0;
+  let sampleZeroResult = null;
+  let sampleOneResult = null;
+  let sampleTwoResult = null;
+
+  for (const period of periods) {
+    const batchMap = computeAllHabitAnalytics(habits, logs, todayStr, period);
+    for (const habit of habits) {
+      const res = batchMap.get(habit.id);
+      evaluations++;
+      if (habit.id === 'stress-h-0' && period === 30) sampleZeroResult = res;
+      if (habit.id === 'stress-h-1' && period === 30) sampleOneResult = res;
+      if (habit.id === 'stress-h-2' && period === 'all') sampleTwoResult = res;
+      const weekdaySum = res.weekdayStats.reduce((sum, w) => sum + w.completions, 0);
+      assert.equal(weekdaySum, res.periodCompletedDays, 'Weekday sum must match period completed days exactly');
+    }
+  }
+  const singleRes = computeHabitAnalytics(habits[0], logs, todayStr, 30);
+  assert.equal(singleRes.currentStreak, sampleZeroResult.currentStreak, 'Single & batch analytics must agree');
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(evaluations, 200);
+  assert.equal(sampleZeroResult.currentStreak, 15, 'Current active streak must be 15');
+  assert.equal(sampleZeroResult.bestStreak, 30, 'Best historical streak must be 30');
+  assert.equal(sampleZeroResult.totalCompletedDays, 45, 'Total completed days must be 45');
+  assert.equal(sampleOneResult.currentStreak, 0, 'Broken streak ending 3d ago must report 0 active');
+  assert.equal(sampleOneResult.bestStreak, 12, 'Best historical streak for habit 1 must be 12');
+  assert.equal(sampleTwoResult.currentStreak, 0);
+  assert.equal(sampleTwoResult.bestStreak, 0);
+  assert.equal(sampleTwoResult.completionRatePct, 0);
+  assert.ok(elapsedMs < 600, `200 evaluations over 18,250 logs took ${elapsedMs.toFixed(1)}ms (budget < 600ms)`);
+});
+
+test('TASK-132 Stress Test 2: Real Daily Timeline (20,000 rows) & Financial Pace Velocity Accuracy', async () => {
+  const { computeDailyTimeline, computeFinancialPace } = await loadBundledTsModule('src/utils/analytics.ts');
+  const { formatLocalDate } = await loadBundledTsModule('src/utils/date.ts');
+
+  const now = new Date('2026-12-12T12:00:00');
+  const tasks = [];
+  const habitLogs = [];
+  const transactions = [];
+
+  for (let i = 0; i < 5000; i++) {
+    const dayOffset = i % 30;
+    const d = new Date(now);
+    d.setDate(now.getDate() - dayOffset);
+    const dStr = formatLocalDate(d);
+    tasks.push({
+      id: `st-${i}`,
+      title: `Task ${i}`,
+      dueDate: dStr,
+      priority: 'medium',
+      category: 'Work',
+      status: i % 2 === 0 ? 'completed' : 'todo',
+      completedAt: i % 2 === 0 ? d.getTime() : undefined,
+      createdAt: d.getTime(),
+    });
+    transactions.push({
+      id: `sx-${i}`,
+      amount: 10,
+      type: i % 5 === 0 ? 'income' : 'expense',
+      category: 'Food',
+      description: `Tx ${i}`,
+      date: dStr,
+      paymentMethod: 'card',
+      createdAt: d.getTime(),
+    });
+  }
+
+  for (let i = 0; i < 10000; i++) {
+    const dayOffset = i % 30;
+    const d = new Date(now);
+    d.setDate(now.getDate() - dayOffset);
+    habitLogs.push({
+      id: `shl-${i}`,
+      habitId: `h-${i % 20}`,
+      date: formatLocalDate(d),
+      currentCount: 1,
+      completed: i % 4 !== 0,
+      timestamp: d.getTime(),
+    });
+  }
+
+  const t0 = performance.now();
+  const timeline = computeDailyTimeline(30, tasks, habitLogs, transactions, now);
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(timeline.length, 30);
+  const totalTasksDone = timeline.reduce((s, b) => s + b.tasksDone, 0);
+  const totalHabitsDone = timeline.reduce((s, b) => s + b.habitsDone, 0);
+  const totalExpense = timeline.reduce((s, b) => s + b.dayExpense, 0);
+  const totalIncome = timeline.reduce((s, b) => s + b.dayIncome, 0);
+
+  assert.equal(totalTasksDone, 2500, 'Timeline must aggregate exact 2,500 completed tasks');
+  assert.equal(totalHabitsDone, 7500, 'Timeline must aggregate exact 7,500 completed habit logs');
+  assert.equal(totalExpense, 40000, 'Timeline must aggregate exact $40,000 outflow');
+  assert.equal(totalIncome, 10000, 'Timeline must aggregate exact $10,000 inflow');
+  assert.ok(elapsedMs < 250, `Timeline aggregation over 20,000 rows took ${elapsedMs.toFixed(1)}ms (budget < 250ms)`);
+
+  // Financial pace edge cases
+  const noBudget = computeFinancialPace(500, 0, new Date('2026-12-15T12:00:00'));
+  assert.equal(noBudget.status, 'no-budget');
+  const underPace = computeFinancialPace(300, 3000, new Date('2026-12-15T12:00:00'));
+  assert.equal(underPace.status, 'under');
+  const overPace = computeFinancialPace(2400, 3000, new Date('2026-12-15T12:00:00'));
+  assert.equal(overPace.status, 'over');
+  const leapFeb = computeFinancialPace(1400, 2800, new Date('2024-02-29T12:00:00'));
+  assert.equal(leapFeb.daysInMonth, 29, 'Must handle 29-day leap February');
+});
+
+test('TASK-132 Stress Test 3: Real UndoStore & FocusTimer Task Binding Burst Stability', async () => {
+  const { undoToastStore } = await loadBundledTsModule('src/utils/undoStore.ts');
+  const { FocusTimerStore } = await loadBundledTsModule('src/utils/focusTimer.ts');
+
+  let restoredCount = 0;
+  for (let i = 0; i < 1000; i++) {
+    undoToastStore.push({
+      id: `u-${i}`,
+      message: `Action ${i}`,
+      durationMs: 0,
+      onUndo: () => {
+        restoredCount++;
+      },
+    });
+  }
+
+  assert.equal(undoToastStore.getSnapshot()?.id, 'u-999');
+  // Wrong id must not consume
+  assert.equal(await undoToastStore.triggerUndo('u-1'), false);
+  // Correct id consumes once and blocks double undo
+  assert.equal(await undoToastStore.triggerUndo('u-999'), true);
+  assert.equal(await undoToastStore.triggerUndo('u-999'), false);
+  assert.equal(restoredCount, 1);
+
+  const timer = new FocusTimerStore({ focusDuration: 60, shortBreakDuration: 30, longBreakDuration: 90, sessionsBeforeLongBreak: 4 });
+  timer.bindTask('task-hero-42');
+  const startTs = 1000000;
+  timer.start(startTs);
+  const doneSnap = timer.tick(startTs + 60000);
+  assert.equal(doneSnap.status, 'completed');
+  assert.equal(doneSnap.activeTaskId, 'task-hero-42');
+  assert.equal(timer.completionHistory[0].taskId, 'task-hero-42');
+  timer.unbindTask();
+  assert.equal(timer.getSnapshot().activeTaskId, null);
+  await Promise.resolve();
+});
+
+test('TASK-132 Contract Test: Whole-App Unification, Segmented Analytics, Habit Analytics Sheet, Bottom Dock & Low-End Blur Pruning', () => {
+  const habitsCode = fs.readFileSync(path.resolve('src/components/habits/HabitsView.tsx'), 'utf-8');
+  const habitAnalyticsCode = fs.readFileSync(path.resolve('src/components/habits/HabitAnalyticsSheet.tsx'), 'utf-8');
+  const dashCode = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  const mobileBarCode = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const streaksCode = fs.readFileSync(path.resolve('src/components/streaks/StreaksView.tsx'), 'utf-8');
+  const confirmCode = fs.readFileSync(path.resolve('src/components/modals/ConfirmDeleteModal.tsx'), 'utf-8');
+  const searchCode = fs.readFileSync(path.resolve('src/components/modals/UniversalSearchModal.tsx'), 'utf-8');
+  const sidebarCode = fs.readFileSync(path.resolve('src/components/layout/Sidebar.tsx'), 'utf-8');
+  const todayCode = fs.readFileSync(path.resolve('src/components/today/TodayView.tsx'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+
+  // 1. Per-habit analytics
+  assert.ok(habitsCode.includes('<HabitAnalyticsSheet'), 'HabitsView must render HabitAnalyticsSheet');
+  assert.ok(habitsCode.includes('setInspectedHabitId(habit.id)'), 'Clicking a habit card/row must inspect its analytics');
+  assert.equal(habitsCode.includes('animate-pulse'), false, 'HabitsView must not pulse flame icons noisily');
+  assert.ok(habitAnalyticsCode.includes('<StreakHeatmap') && habitAnalyticsCode.includes('habitId={habit.id}'), 'HabitAnalyticsSheet must scope StreakHeatmap to the selected habit');
+
+  // 2. Clean segmented Analytics
+  assert.ok(dashCode.includes('max-w-5xl'), 'Analytics must match app-wide max-w-5xl grid width');
+  assert.ok(dashCode.includes("'overview'") && dashCode.includes("'habits'") && dashCode.includes("'finance'") && dashCode.includes("'focus'"), 'Analytics must provide segmented Overview/Habits/Finance/Focus sub-tabs');
+  assert.equal(dashCode.includes('EXECUTIVE_INSIGHTS'), false, 'Analytics must remove static textbook tip cards');
+  assert.ok(dashCode.includes('computeFinancialPace'), 'Analytics Finance tab must surface spending pace meter');
+  assert.ok(dashCode.includes('<HabitAnalyticsSheet'), 'Analytics must support tapping any habit to inspect its analytics');
+
+  // 3. Bottom navbar & transitions & whole-app GlassyUI unification
+  assert.ok(mobileBarCode.includes('from-[var(--bg-canvas)]') && mobileBarCode.includes('SPRING_DOCK_LIQUID'), 'MobileTabBar must include optical scroll-edge fade and calibrated spring');
+  assert.equal(inspectorCode.includes('backdrop-blur-md'), false, 'SlideOverInspector must not apply costly full-viewport backdrop-blur-md scrim');
+  assert.equal(inspectorCode.includes('backdrop-blur-xl'), false, 'SlideOverInspector scroll cards must avoid stacked backdrop-blur-xl layers');
+  assert.ok(streaksCode.includes('<GlassButton') && !streaksCode.includes('y: [0, -4, 0]'), 'StreaksView must unify GlassButton chrome and remove infinite bobbing badge animation');
+  assert.ok(confirmCode.includes('<GlassSheet') && confirmCode.includes('z-[250]'), 'ConfirmDeleteModal must use GlassSheet while keeping z-250 elevation');
+  assert.ok(searchCode.includes('<GlassSheet'), 'UniversalSearchModal must use GlassSheet');
+  assert.ok(sidebarCode.includes('glassy-ios-surface'), 'Sidebar must use unified GlassyUI specular card surfaces');
+  assert.equal(todayCode.includes('focusTimerStore.bindTask(task.id)'), false, 'TodayView task slider card must NOT show the unwanted inline timer button');
+  assert.ok(todayCode.includes('FocusTimeBentoTile') && todayCode.includes('openPomodoro'), 'TodayView must provide dedicated Focus Time bento tile');
+  assert.ok(appCode.includes('<UndoToastBanner />'), 'App must mount UndoToastBanner');
+
+  // 4. Overlap, Inspector transition lag, clean HabitAnalyticsSheet & uniform GlassButton iPhone feel
+  const navbarCode = fs.readFileSync(path.resolve('src/components/layout/Navbar.tsx'), 'utf-8');
+  const pomodoroCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const tasksCode = fs.readFileSync(path.resolve('src/components/tasks/TasksView.tsx'), 'utf-8');
+  const financeCode = fs.readFileSync(path.resolve('src/components/finance/FinanceView.tsx'), 'utf-8');
+  const cssCode = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+
+  assert.ok(
+    appCode.includes('hideBrand={showSplash || isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}'),
+    'App.tsx must hide Navbar logo whenever fullscreen or drawer overlays open'
+  );
+  assert.equal(navbarCode.includes('transition-all'), false, 'Navbar must avoid transition-all blur re-rasterization');
+  assert.ok(inspectorCode.includes('z-[75]') && !inspectorCode.includes('backdropFilter'), 'SlideOverInspector must sit at z-[75] without backdropFilter thrashing during slide');
+  assert.ok(pomodoroCode.includes('z-[90]'), 'PomodoroFullscreenModal must sit cleanly above Navbar/banners at z-[90]');
+  assert.ok(habitAnalyticsCode.includes('embedded') && habitAnalyticsCode.includes('divide-x'), 'HabitAnalyticsSheet must render calm 3-stat hairline strip and embedded heatmap');
+  assert.ok(cssCode.includes('cubic-bezier(0.22, 1.18, 0.36, 1)'), 'index.css must use asymmetric iPhone spring press/release physics');
+  assert.ok(
+    todayCode.includes('<GlassButton') &&
+      tasksCode.includes('<GlassButton') &&
+      habitsCode.includes('<GlassButton') &&
+      financeCode.includes('<GlassButton') &&
+      confirmCode.includes('<GlassButton') &&
+      pomodoroCode.includes('<GlassButton'),
+    'All primary views and modals must share uniform GlassButton controls'
+  );
+});
+
+test('TASK-134 Contract Test: Mobile Responsiveness, Light-Palette Accent Contrast & Low-End Compositor Smoothness', () => {
+  const cssCode = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const glassBtnCode = fs.readFileSync(path.resolve('src/components/glassyui/GlassButton.tsx'), 'utf-8');
+  const confirmCode = fs.readFileSync(path.resolve('src/components/modals/ConfirmDeleteModal.tsx'), 'utf-8');
+  const streaksCode = fs.readFileSync(path.resolve('src/components/streaks/StreaksView.tsx'), 'utf-8');
+  const heatmapCode = fs.readFileSync(path.resolve('src/components/habits/StreakHeatmap.tsx'), 'utf-8');
+  const todayCode = fs.readFileSync(path.resolve('src/components/today/TodayView.tsx'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const motionCode = fs.readFileSync(path.resolve('src/utils/motion.ts'), 'utf-8');
+
+  // 1. Original palette foreground colors restored across all themes (configurable via --accent-foreground)
+  const foregroundMatches = cssCode.match(/--accent-foreground:/g) || [];
+  assert.equal(foregroundMatches.length, 25, 'All 25 themes (:root + 24 [data-theme] blocks) must define --accent-foreground');
+  ['monochrome-pure', 'wabi-sabi', 'pistachio-cream', 'velvet-burgundy', 'sage-studio', 'warm-sandstone'].forEach((themeId) => {
+    const blockMatch = cssCode.match(new RegExp(`\\[data-theme="${themeId}"\\][\\s\\S]*?\\}`));
+    assert.ok(blockMatch && blockMatch[0].includes('--accent-foreground: #ffffff'), `Palette "${themeId}" must restore default white --accent-foreground until user specifies custom overrides`);
+  });
+  assert.ok(cssCode.includes('color: var(--accent-foreground, #ffffff);'), '.glass-expo-accent must expose --accent-foreground');
+  assert.equal(/prominent:\s*\n?\s*['"][^'"]*text-white/.test(glassBtnCode), false, 'GlassButton prominent variant must respect --accent-foreground');
+  assert.ok(confirmCode.includes('!text-white'), 'ConfirmDeleteModal rose delete CTA must retain explicit !text-white');
+
+  // 2. Responsive layout fixes from screenshots (StreaksView, TodayView, StreakHeatmap)
+  assert.ok(streaksCode.includes('whitespace-nowrap shrink-0'), 'StreaksView header tabs and footer CTA must prevent mobile line wraps');
+  assert.equal(streaksCode.includes('14-Week Consistency History'), false, 'StreaksView must not wrap StreakHeatmap in a redundant double card');
+  assert.ok(todayCode.includes('sm:hidden') && todayCode.includes('Showing {displayedTasks.length} of {dateTasks.length}'), 'TodayView Task Management header must condense on small phones without wrapping');
+  assert.ok(heatmapCode.includes('w-[13px] h-[13px] sm:w-4 sm:h-4'), 'StreakHeatmap cells must scale down slightly on narrow phones to fit cleanly');
+  assert.equal(heatmapCode.includes("height: 'auto'"), false, 'StreakHeatmap popover must avoid layout-thrashing height: auto animations');
+  assert.equal(heatmapCode.includes('backdrop-blur-xl'), false, 'StreakHeatmap popover must avoid heavy backdrop-blur-xl');
+
+  // 3. Low-end device GPU/motion smoothness hardening
+  assert.ok(/html\[data-lg-tier="performance"\]\s*\{[\s\S]*?--lg-blur:\s*6px;/.test(cssCode), 'Performance tier must cap --lg-blur at 6px');
+  assert.ok(appCode.includes('<MotionConfig reducedMotion="user">'), 'App must wrap layout in MotionConfig reducedMotion="user"');
+  assert.ok(motionCode.includes('duration: 0.28') && motionCode.includes('duration: 0.24'), 'FLUID_SPRINGS must use brisk 0.24-0.28s transitions');
+});
+
+test('TASK-135 Focus Shield State Machine, Safety Allowlist, Rapid-Burst Stress Test & Native/Electron Contract', async () => {
+  const {
+    isProtectedSystemTarget,
+    sanitizeBlockedApps,
+    shouldFocusShieldBeLocked,
+    formatFocusShieldSubtitle,
+  } = await loadBundledTsModule('src/utils/focusShield.ts');
+  const { FocusTimerStore } = await loadBundledTsModule('src/utils/focusTimer.ts');
+
+  // 1. Allowlist & System Safety Guards
+  assert.equal(isProtectedSystemTarget('com.taskify.app'), true);
+  assert.equal(isProtectedSystemTarget('com.android.settings'), true);
+  assert.equal(isProtectedSystemTarget('com.google.android.dialer'), true);
+  assert.equal(isProtectedSystemTarget('com.android.server.telecom'), true);
+  assert.equal(isProtectedSystemTarget('com.android.emergency'), true);
+  assert.equal(isProtectedSystemTarget('explorer.exe'), true);
+  assert.equal(isProtectedSystemTarget('taskmgr.exe'), true);
+  assert.equal(isProtectedSystemTarget('com.instagram.android'), false);
+  assert.equal(isProtectedSystemTarget('discord'), false);
+
+  const sanitized = sanitizeBlockedApps([
+    'com.taskify.app',
+    'com.android.settings',
+    '  com.instagram.android ',
+    'com.instagram.android',
+    'com.zhiliaoapp.musically',
+    'explorer.exe',
+  ]);
+  assert.deepEqual(sanitized, ['com.instagram.android', 'com.zhiliaoapp.musically']);
+
+  // 2. Single Source of Truth Lock State & Expired Timestamp Auto-Unlock Safety
+  assert.equal(
+    shouldFocusShieldBeLocked({
+      status: 'running',
+      mode: 'focus',
+      enabled: true,
+      blockedApps: ['com.instagram.android'],
+      remainingMs: 60000,
+      nowMs: 1000,
+      timerEndTimeMs: 61000,
+    }),
+    true
+  );
+  ['shortBreak', 'longBreak'].forEach((breakMode) => {
+    assert.equal(
+      shouldFocusShieldBeLocked({
+        status: 'running',
+        mode: breakMode,
+        enabled: true,
+        blockedApps: ['com.instagram.android'],
+        remainingMs: 60000,
+      }),
+      false,
+      `${breakMode} must ALWAYS unlock apps`
+    );
+  });
+  ['idle', 'paused', 'completed'].forEach((nonRunningStatus) => {
+    assert.equal(
+      shouldFocusShieldBeLocked({
+        status: nonRunningStatus,
+        mode: 'focus',
+        enabled: true,
+        blockedApps: ['com.instagram.android'],
+        remainingMs: 60000,
+      }),
+      false,
+      `status="${nonRunningStatus}" must unlock apps immediately`
+    );
+  });
+  assert.equal(
+    shouldFocusShieldBeLocked({
+      status: 'running',
+      mode: 'focus',
+      enabled: true,
+      blockedApps: ['com.instagram.android'],
+      remainingMs: 0,
+      nowMs: 65000,
+      timerEndTimeMs: 61000,
+    }),
+    false,
+    'Expired timestamps must evaluate as unlocked'
+  );
+  assert.equal(formatFocusShieldSubtitle(true, 23 * 60000, 4), '23m left • 4 apps');
+  assert.equal(formatFocusShieldSubtitle(false, 0, 0), 'Off • Tap to focus');
+
+  // 3. Stress Test: 1,000 Rapid Start / Pause / Break / Complete / Reset Burst Transitions
+  const timer = new FocusTimerStore({
+    focusDuration: 60,
+    shortBreakDuration: 30,
+    longBreakDuration: 90,
+    sessionsBeforeLongBreak: 4,
+  });
+  let lockActive = false;
+  let startTransitions = 0;
+  let stopTransitions = 0;
+  timer.setFocusLockHooks({
+    startFocusLock: () => {
+      lockActive = true;
+      startTransitions++;
+    },
+    stopFocusLock: () => {
+      lockActive = false;
+      stopTransitions++;
+    },
+  });
+
+  for (let i = 0; i < 1000; i++) {
+    const t0 = 1_000_000 + i * 100_000;
+    timer.start(t0);
+    assert.equal(lockActive, true, 'Starting focus must lock immediately');
+    if (i % 3 === 0) {
+      timer.pause(t0 + 5_000);
+      assert.equal(lockActive, false, 'Pausing focus must unlock immediately');
+    } else if (i % 3 === 1) {
+      timer.tick(t0 + 60_000);
+      assert.equal(lockActive, false, 'Session expiration must unlock immediately');
+    } else {
+      timer.switchMode('shortBreak', t0 + 5_000);
+      assert.equal(lockActive, false, 'Switching to shortBreak must unlock immediately');
+      timer.start(t0 + 6_000);
+      assert.equal(lockActive, false, 'Running a break must NOT engage Focus Lock');
+      timer.switchMode('focus', t0 + 10_000);
+    }
+    timer.reset(t0 + 12_000);
+    assert.equal(lockActive, false, 'Resetting must leave lock cleanly off');
+  }
+  assert.equal(startTransitions, 1000);
+  assert.ok(stopTransitions >= 1000);
+
+  // 4. Cross-Layer Native Android, Electron Tray & GlassyUI Contracts
+  const manifestCode = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const electronMainCode = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  const electronPreloadCode = fs.readFileSync(path.resolve('electron/preload.cjs'), 'utf-8');
+  const shieldSheetCode = fs.readFileSync(path.resolve('src/components/focus/FocusShieldSheet.tsx'), 'utf-8');
+  const pomodoroCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+
+  assert.ok(manifestCode.includes('android.permission.PACKAGE_USAGE_STATS'));
+  assert.ok(manifestCode.includes('android.permission.SYSTEM_ALERT_WINDOW'));
+  assert.ok(manifestCode.includes('android.permission.FOREGROUND_SERVICE_SPECIAL_USE'));
+  assert.ok(manifestCode.includes('android.intent.category.LAUNCHER'));
+  assert.ok(manifestCode.includes('TaskifyFocusTileService') && manifestCode.includes('BIND_QUICK_SETTINGS_TILE'));
+  assert.ok(manifestCode.includes('TaskifyAppBlockerService') && manifestCode.includes('foregroundServiceType="specialUse"'));
+  assert.ok(manifestCode.includes('TaskifyLockShieldActivity') && manifestCode.includes('singleInstance') && manifestCode.includes('excludeFromRecents="true"'));
+  assert.ok(manifestCode.includes('TaskifyBootReceiver') && manifestCode.includes('BOOT_COMPLETED'));
+  assert.ok(manifestCode.includes('QS_TILE_PREFERENCES'));
+
+  assert.ok(electronPreloadCode.includes('syncFocusShield') && electronPreloadCode.includes('getInstalledDesktopApps') && electronPreloadCode.includes('onTrayFocusToggle'));
+  assert.ok(electronMainCode.includes('new Tray(') && electronMainCode.includes('sync-focus-shield') && electronMainCode.includes('before-quit'));
+
+  assert.ok(shieldSheetCode.includes('<GlassSheet') && shieldSheetCode.includes('<GlassButton'));
+  assert.ok(pomodoroCode.includes('openFocusShield') && settingsCode.includes('openFocusShield'));
+});
+
+test('TASK-136: Low-end Android WebView crash & task-add isolation contracts', () => {
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const cssCode = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const viewportCode = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+
+  // App.tsx MainLayout must not subscribe to monolith useApp()
+  assert.ok(!appCode.includes('= useApp('), 'MainLayout must not subscribe to monolith useApp()');
+  assert.ok(appCode.includes('useAppNavigation') && appCode.includes('NavbarWithStreak'));
+
+  // All data modals must unmount inner content when closed & dismiss soft keyboard on close
+  for (const modalFile of [
+    'QuickCaptureModal.tsx',
+    'TaskModal.tsx',
+    'HabitModal.tsx',
+    'FinanceModal.tsx',
+    'UniversalSearchModal.tsx',
+  ]) {
+    const code = fs.readFileSync(path.resolve(`src/components/modals/${modalFile}`), 'utf-8');
+    assert.ok(!code.includes('useApp()'), `${modalFile} must use split context hooks, not useApp()`);
+    assert.ok(code.includes('dismissActiveKeyboard'), `${modalFile} must blur IME cleanly before close`);
+    assert.ok(
+      code.includes('<QuickCaptureSheetContent') ||
+        code.includes('<TaskModalContent') ||
+        code.includes('<HabitModalContent') ||
+        code.includes('<FinanceModalContent') ||
+        code.includes('<UniversalSearchContent'),
+      `${modalFile} must isolate inner form mount inside GlassSheet`
+    );
+  }
+
+  // index.css must not keep permanent GPU will-change allocations on every pressable
+  const pressableMatch = cssCode.match(/\.pressable,\s*\.glassy-pressable\s*\{[\s\S]*?\}/);
+  assert.ok(pressableMatch && !pressableMatch[0].includes('will-change'), '.pressable must not permanently allocate GPU layers');
+  assert.ok(cssCode.includes('html[data-lg-tier="performance"]'), 'Performance tier CSS overrides must be active');
+
+  // LiquidTabViewport must not wrap full tabs in perspective: 1000 or mount inactive tabs on performance tier
+  assert.ok(!viewportCode.includes('perspective: 1000'), 'LiquidTabViewport must avoid perspective: 1000 GPU passes');
+  assert.ok(viewportCode.includes("detectGlassyHardwareTier() === 'performance'") && viewportCode.includes('isPerformanceTier'));
+  assert.ok(viewportCode.includes('const shouldRender = isPerformanceTier'));
+
+  // Task 4: Signature GPU-composited transitions & zero layout/blur passes on interactive elements
+  const glassSheetCode = fs.readFileSync(path.resolve('src/components/glassyui/GlassSheet.tsx'), 'utf-8');
+  const focusShieldSheetCode = fs.readFileSync(path.resolve('src/components/focus/FocusShieldSheet.tsx'), 'utf-8');
+  const pomodoroCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const settingsCode = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const taskModalCode = fs.readFileSync(path.resolve('src/components/modals/TaskModal.tsx'), 'utf-8');
+  const habitModalCode = fs.readFileSync(path.resolve('src/components/modals/HabitModal.tsx'), 'utf-8');
+  const scratchpadCode = fs.readFileSync(path.resolve('src/components/scratchpad/ScratchpadView.tsx'), 'utf-8');
+  const tourCode = fs.readFileSync(path.resolve('src/components/onboarding/InteractiveTour.tsx'), 'utf-8');
+  const welcomeCode = fs.readFileSync(path.resolve('src/components/onboarding/WelcomeNameModal.tsx'), 'utf-8');
+  const subtaskCode = fs.readFileSync(path.resolve('src/components/tasks/SubtaskList.tsx'), 'utf-8');
+
+  assert.ok(glassSheetCode.includes('SIGNATURE_TRANSITIONS.sheet') && glassSheetCode.includes('isPerformanceTier'));
+  for (const [name, code] of [
+    ['FocusShieldSheet', focusShieldSheetCode],
+    ['PomodoroFullscreenModal', pomodoroCode],
+    ['SlideOverInspector', inspectorCode],
+    ['SettingsView', settingsCode],
+    ['TaskModal', taskModalCode],
+    ['HabitModal', habitModalCode],
+    ['SubtaskList', subtaskCode],
+  ]) {
+    assert.ok(code.includes('SIGNATURE_TRANSITIONS.'), `${name} must use unified SIGNATURE_TRANSITIONS`);
+    assert.ok(!/\n\s+layout\s*\r?\n/.test(code), `${name} must not run Framer layout FLIP passes`);
+  }
+
+  for (const [name, code] of [
+    ['TaskModal', taskModalCode],
+    ['HabitModal', habitModalCode],
+    ['ScratchpadView', scratchpadCode],
+  ]) {
+    assert.ok(!code.includes("height: 'auto'"), `${name} must animate GPU transform/opacity instead of height: auto`);
+  }
+
+  assert.ok(!pomodoroCode.includes('backdrop-blur-md'), 'Pomodoro overlays must not force heavy backdrop-blur-md');
+  assert.ok(!scratchpadCode.includes('backdrop-blur-md'), 'Scratchpad presentation must not force heavy backdrop-blur-md');
+  assert.ok(!tourCode.includes('blur-3xl') && tourCode.includes('radial-gradient'), 'InteractiveTour must use zero-blur radial gradient');
+  assert.ok(!welcomeCode.includes('blur-3xl') && welcomeCode.includes('radial-gradient'), 'WelcomeNameModal must use zero-blur radial gradient');
+});
+
+test('TASK-137 Part 1: Focus Shield & custom 90m duration sync preserve non-25m durations', async () => {
+  const { FocusTimerStore } = await loadBundledTsModule('src/utils/focusTimer.ts');
+  const store = new FocusTimerStore({}, false);
+  let lockedPayload = null;
+  store.setFocusLockHooks({
+    startFocusLock: (payload) => {
+      lockedPayload = payload;
+    },
+    stopFocusLock: () => {
+      lockedPayload = null;
+    },
+  });
+
+  const t0 = 2_000_000;
+  store.setCustomDuration(90 * 60, t0);
+  const started = store.start(t0);
+  assert.equal(started.durationSeconds, 5400);
+  assert.equal(lockedPayload?.durationMs, 5_400_000);
+  assert.equal(lockedPayload?.remainingMs, 5_400_000);
+
+  // At 26 minutes in (past default 25m), timer & lock MUST remain active with 64 minutes remaining
+  const at26m = store.tick(t0 + 26 * 60 * 1000);
+  assert.equal(at26m.status, 'running');
+  assert.equal(at26m.remainingSeconds, 64 * 60);
+  assert.ok(lockedPayload !== null, 'Shield must remain locked after 25m during a 90m timer');
+
+  // External native hydration preserves 90m remaining duration cleanly
+  const hydrated = store.syncFromExternalNative({
+    running: true,
+    mode: 'focus',
+    durationMs: 90 * 60 * 1000,
+    remainingMs: 75 * 60 * 1000,
+    now: t0,
+  });
+  assert.equal(hydrated.durationSeconds, 5400);
+  assert.equal(hydrated.remainingSeconds, 75 * 60);
+
+  const pluginJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'),
+    'utf-8'
+  );
+  const widgetSyncTs = fs.readFileSync(path.resolve('src/utils/widgetSync.ts'), 'utf-8');
+  const pomodoroTsx = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+
+  assert.ok(!pluginJava.includes('call.getLong('), 'Native plugin must not use Capacitor call.getLong() which drops Integer JSON durations to 25m');
+  assert.ok(pluginJava.includes('coercePositiveLong') && pluginJava.includes('getNativeTimerState'));
+  assert.ok(widgetSyncTs.includes('durationMs: payload.durationMs') && widgetSyncTs.includes('getNativeTimerStateSafe'));
+  assert.ok(pomodoroTsx.includes('durationSeconds || 25 * 60'));
+});
+
+test('TASK-137 Part 2: Focus Shield resists minimize/Recents app-switch bypasses via WindowManager overlay', () => {
+  const blockerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyAppBlockerService.java'),
+    'utf-8'
+  );
+  const managerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusShieldManager.java'),
+    'utf-8'
+  );
+  const mainActivityJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/MainActivity.java'),
+    'utf-8'
+  );
+
+  // Must use WindowManager TYPE_APPLICATION_OVERLAY (immune to BAL & stopAppSwitches after Taskify minimization)
+  assert.ok(managerJava.includes('TYPE_APPLICATION_OVERLAY') && blockerJava.includes('windowManager.addView'));
+  assert.ok(blockerJava.includes('detachShieldOverlay') && blockerJava.includes('removeViewImmediate'));
+  assert.ok(blockerJava.includes('onTaskRemoved') && blockerJava.includes('POLL_INTERVAL_MS = 250L'));
+  assert.ok(blockerJava.includes('isTransientSystemUiPackage') && blockerJava.includes('lastScannedWallTs'));
+  assert.ok(managerJava.includes('isTransientSystemUiPackage') && managerJava.includes('isForegroundUsageEvent'));
+  assert.ok(mainActivityJava.includes('reconcileBlockerService(this)'));
+});
+
+test('TASK-138: UI polish, GPU-safe transitions, navbar isolation, and StreakHeatmap graduated fill', async () => {
+  const swipeTsx = fs.readFileSync(path.resolve('src/components/ui/SwipeToComplete.tsx'), 'utf-8');
+  const stackTsx = fs.readFileSync(path.resolve('src/components/ui/smooth/ScrollableCardStack.tsx'), 'utf-8');
+  const navbarTsx = fs.readFileSync(path.resolve('src/components/layout/Navbar.tsx'), 'utf-8');
+  const splashTsx = fs.readFileSync(path.resolve('src/components/ui/SplashScreen.tsx'), 'utf-8');
+  const appTsx = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const inspectorTsx = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const captureTsx = fs.readFileSync(path.resolve('src/components/modals/QuickCaptureModal.tsx'), 'utf-8');
+  const viewportTsx = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+  const tabBarTsx = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  const habitSheetTsx = fs.readFileSync(path.resolve('src/components/habits/HabitAnalyticsSheet.tsx'), 'utf-8');
+  const heatmapTsx = fs.readFileSync(path.resolve('src/components/habits/StreakHeatmap.tsx'), 'utf-8');
+  const todayTsx = fs.readFileSync(path.resolve('src/components/today/TodayView.tsx'), 'utf-8');
+  const indexCss = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+
+  // Step 1: SwipeToComplete internal alignment & ResizeObserver drag bounds
+  assert.ok(swipeTsx.includes('h-11') && swipeTsx.includes('p-[3px]') && swipeTsx.includes('inset-y-0 left-11 right-3'));
+  assert.ok(swipeTsx.includes('ResizeObserver') && swipeTsx.includes('maxDragPx'));
+  assert.ok(!swipeTsx.includes('animate-pulse'));
+
+  // Step 2: ScrollableCardStack single active card + peeking rim (zero multi-card ghosting)
+  assert.ok(stackTsx.includes('hasUpcomingPeek') && stackTsx.includes('navDirection'));
+  assert.ok(stackTsx.includes('SIGNATURE_TRANSITIONS.cardStack'));
+  assert.ok(!stackTsx.includes('visibleSlice') && !stackTsx.includes('isPassed'));
+
+  // Step 3: Navbar brand hidden behind overlays + SlideOverInspector spacing & grammar
+  assert.ok(navbarTsx.includes('hideChrome?: boolean') && navbarTsx.includes("visibility: hideBrand ? 'hidden' : 'visible'"));
+  assert.ok(splashTsx.includes('onFinishedRef') && splashTsx.includes('opacity: 1'));
+  assert.ok(appTsx.includes('hideChrome={isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}'));
+  assert.ok(inspectorTsx.includes('SIGNATURE_TRANSITIONS.sheet') && inspectorTsx.includes("=== 1 ? 'app' : 'apps'"));
+  assert.ok(!inspectorTsx.includes('bg-zinc-900/40'));
+
+  // Step 4: Smooth modal/tab/analytics transitions without layout thrashing
+  assert.ok(captureTsx.includes("activeType === 'task' &&") && !captureTsx.includes('className="hidden"'));
+  assert.ok(viewportTsx.includes("trackRef.current.style.transition = 'none'"));
+  assert.ok(tabBarTsx.includes('isPerformanceTier') && tabBarTsx.includes('SIGNATURE_TRANSITIONS.micro'));
+  assert.ok(
+    habitSheetTsx.includes('animate={{ scaleX:') &&
+      habitSheetTsx.includes('habitTargetCount={habit.targetCount}') &&
+      !habitSheetTsx.includes('habitDetailPeriodPill')
+  );
+
+  // Step 5 & 6: Heatmap visible selection ring + Less->More partial/half/full fill + unified surfaces
+  assert.ok(
+    heatmapTsx.includes('ring-2 ring-white ring-offset-1 ring-offset-[var(--bg-card)] scale-110 z-20') &&
+      heatmapTsx.includes('computeHeatmapFillMap') &&
+      !heatmapTsx.includes('animate-pulse')
+  );
+  assert.ok(todayTsx.includes('hidden sm:inline-flex rounded-full') && todayTsx.includes("backgroundColor: 'var(--bg-subtle)'"));
+  assert.ok(
+    indexCss.includes('html[data-lg-tier="performance"]') &&
+      indexCss.includes('color-mix(in srgb, var(--bg-card) 94%, white 6%)')
+  );
+
+  const { computeHeatmapFillMap } = await loadBundledTsModule('src/utils/analytics.ts');
+  const singleMap = computeHeatmapFillMap({
+    habitId: 'h1',
+    habitTargetCount: 4,
+    habitLogs: [
+      { id: '1', habitId: 'h1', date: '2026-12-01', currentCount: 0, completed: false, timestamp: 1 },
+      { id: '2', habitId: 'h1', date: '2026-12-02', currentCount: 1, completed: false, timestamp: 2 },
+      { id: '3', habitId: 'h1', date: '2026-12-03', currentCount: 2, completed: false, timestamp: 3 },
+      { id: '4', habitId: 'h1', date: '2026-12-04', currentCount: 4, completed: true, timestamp: 4 },
+    ],
+  });
+  assert.equal(singleMap.get('2026-12-01')?.level ?? 0, 0);
+  assert.equal(singleMap.get('2026-12-02')?.level, 1);
+  assert.equal(singleMap.get('2026-12-03')?.level, 2);
+  assert.equal(singleMap.get('2026-12-04')?.level, 3);
+
+  const multiMap = computeHeatmapFillMap({
+    habits: [
+      { id: 'h1', title: 'Water', icon: 'drop', color: '#38bdf8', targetCount: 4, unit: 'cups', frequency: 'daily', createdAt: 1 },
+      { id: 'h2', title: 'Read', icon: 'book', color: '#f97316', targetCount: 1, unit: 'session', frequency: 'daily', createdAt: 1 },
+    ],
+    habitLogs: [
+      { id: 'm1', habitId: 'h1', date: '2026-12-05', currentCount: 1, completed: false, timestamp: 5 },
+      { id: 'm2', habitId: 'h1', date: '2026-12-06', currentCount: 4, completed: true, timestamp: 6 },
+      { id: 'm3', habitId: 'h1', date: '2026-12-07', currentCount: 4, completed: true, timestamp: 7 },
+      { id: 'm4', habitId: 'h2', date: '2026-12-07', currentCount: 1, completed: true, timestamp: 8 },
+    ],
+    tasks: [],
+  });
+  assert.equal(multiMap.get('2026-12-05')?.level, 1);
+  assert.equal(multiMap.get('2026-12-06')?.level, 2);
+  assert.equal(multiMap.get('2026-12-07')?.level, 3);
+});
+
+test('TASK-139 Step 1: Focus Shield seals visual edge-to-edge bleed and pauses blocked app audio', () => {
+  const blockerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyAppBlockerService.java'),
+    'utf-8'
+  );
+  const managerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusShieldManager.java'),
+    'utf-8'
+  );
+  const audioHelperJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusAudioHelper.java'),
+    'utf-8'
+  );
+  const lockActivityJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyLockShieldActivity.java'),
+    'utf-8'
+  );
+
+  assert.ok(managerJava.includes('PixelFormat.OPAQUE') && managerJava.includes('FLAG_LAYOUT_NO_LIMITS'));
+  assert.ok(managerJava.includes('LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS'));
+  assert.ok(audioHelperJava.includes('AUDIOFOCUS_GAIN') && audioHelperJava.includes('abandonAudioFocusRequest'));
+  assert.ok(
+    blockerJava.includes('TaskifyFocusAudioHelper.setOverlayShieldVisible(this, true)') &&
+      blockerJava.includes('createFullscreenShieldOverlayParams') &&
+      blockerJava.includes('fallbackToActivityShield(blockedPackage, nowElapsed)')
+  );
+  assert.ok(
+    lockActivityJava.includes('TaskifyFocusAudioHelper.setActivityShieldVisible(this, true)') &&
+      lockActivityJava.includes('WindowCompat.setDecorFitsSystemWindows')
+  );
+});
+
+test('TASK-139 Step 2: Lock Shield & timer use minimal layout with iOS tabular typography', () => {
+  const shieldXml = fs.readFileSync(
+    path.resolve('android/app/src/main/res/layout/activity_focus_lock_shield.xml'),
+    'utf-8'
+  );
+  const managerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusShieldManager.java'),
+    'utf-8'
+  );
+  const pomodoroTsx = fs.readFileSync(
+    path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'),
+    'utf-8'
+  );
+
+  assert.ok(shieldXml.includes('sans-serif-light') && shieldXml.includes('fontFeatureSettings="tnum"'));
+  assert.ok(!shieldXml.includes('fontFamily="monospace"') && !shieldXml.includes('taskify_shield_card_bg'));
+  assert.ok(shieldXml.includes('shield_progress') && shieldXml.includes('btn_shield_open_taskify'));
+  assert.ok(managerJava.includes('applyIosTimerTypography') && managerJava.includes('computeShieldProgressPermille'));
+  assert.ok(pomodoroTsx.includes('"SF Pro Display"') && pomodoroTsx.includes('font-light'));
+});
+
+test('TASK-139 Step 3: Native Android haptics route cleanly with VibrationAttributes without self-cancel races', () => {
+  const feedbackTs = fs.readFileSync(path.resolve('src/utils/feedback.ts'), 'utf-8');
+  const pluginJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'),
+    'utf-8'
+  );
+
+  assert.ok(
+    feedbackTs.includes('TaskifyNativeWidget.triggerHaptic') &&
+      !feedbackTs.includes('Haptics.impact(') &&
+      feedbackTs.includes('Haptics.vibrate({ duration: pulseMs })')
+  );
+  assert.ok(
+    pluginJava.includes('public void triggerHaptic(') &&
+      pluginJava.includes('VibrationAttributes.USAGE_MEDIA') &&
+      pluginJava.includes('VibratorManager') &&
+      pluginJava.includes('performHapticFeedback')
+  );
+});
+
+test('TASK-139 Step 4: Customized ongoing Android notification renders live Chronometer countdown timer', () => {
+  const notifJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyLiveTimerNotification.java'),
+    'utf-8'
+  );
+  const compactXml = fs.readFileSync(
+    path.resolve('android/app/src/main/res/layout/taskify_notification_live_timer.xml'),
+    'utf-8'
+  );
+  const expandedXml = fs.readFileSync(
+    path.resolve('android/app/src/main/res/layout/taskify_notification_live_timer_expanded.xml'),
+    'utf-8'
+  );
+  const managerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusShieldManager.java'),
+    'utf-8'
+  );
+  const reminderTs = fs.readFileSync(path.resolve('src/utils/reminder.ts'), 'utf-8');
+
+  assert.ok(compactXml.includes('<Chronometer') && compactXml.includes('android:countDown="true"'));
+  assert.ok(expandedXml.includes('<Chronometer') && expandedXml.includes('notif_progress'));
+  assert.ok(
+    notifJava.includes('DecoratedCustomViewStyle') &&
+      notifJava.includes('setChronometerCountDown(R.id.notif_chronometer, true)') &&
+      notifJava.includes('setUsesChronometer(true)') &&
+      notifJava.includes('NotificationCompat.VISIBILITY_PUBLIC')
+  );
+  assert.ok(managerJava.includes('TaskifyLiveTimerNotification.sync(appCtx)'));
+  assert.ok(reminderTs.includes('syncNativeTimer'));
+});
+
+test('TASK-139 Step 5: UndoToastBanner clears MobileTabBar safe-area height with high-contrast matte surface', () => {
+  const undoTsx = fs.readFileSync(path.resolve('src/components/ui/UndoToastBanner.tsx'), 'utf-8');
+  assert.ok(undoTsx.includes('bottom-[calc(80px+var(--sab))]'));
+  assert.ok(undoTsx.includes('color-mix(in srgb, var(--bg-card) 94%, black 6%)'));
+  assert.ok(!undoTsx.includes('glass-expo '));
+});
+
+test('TASK-139 Step 6: Notes removes empty pitch-black split void and provides micro-width scrollbars', async () => {
+  const scratchTsx = fs.readFileSync(path.resolve('src/components/scratchpad/ScratchpadView.tsx'), 'utf-8');
+  const indexCss = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+
+  assert.ok(!scratchTsx.includes('bg-black/55'), 'Scratchpad split container must use theme card surface');
+  assert.ok(
+    scratchTsx.includes('flex-1 min-h-0 md:flex-none') &&
+      scratchTsx.includes('micro-scrollbar') &&
+      scratchTsx.includes('<MicroScrollIndicator')
+  );
+  assert.ok(indexCss.includes('.micro-scrollbar') && indexCss.includes('width: 3px;'));
+
+  const { computeScrollIndicatorMetrics } = await loadBundledTsModule('src/utils/scrollIndicator.ts');
+  const idle = computeScrollIndicatorMetrics({ clientHeight: 500, scrollHeight: 500, scrollTop: 0 });
+  assert.equal(idle.canScroll, false);
+
+  const top = computeScrollIndicatorMetrics({ clientHeight: 400, scrollHeight: 1600, scrollTop: 0 });
+  assert.equal(top.canScroll, true);
+  assert.equal(top.thumbHeightPct, 25);
+  assert.equal(top.thumbTopPct, 0);
+
+  const mid = computeScrollIndicatorMetrics({ clientHeight: 400, scrollHeight: 1600, scrollTop: 600 });
+  assert.equal(mid.thumbTopPct, 37.5);
+
+  const end = computeScrollIndicatorMetrics({ clientHeight: 400, scrollHeight: 1600, scrollTop: 1200 });
+  assert.equal(end.thumbTopPct, 75);
+});
+
+test('TASK-140 Task 1: SplashScreen keeps logo visible through handoff and never self-cancels finishTimer', () => {
+  const splashTsx = fs.readFileSync(path.resolve('src/components/ui/SplashScreen.tsx'), 'utf-8');
+  const appTsx = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  assert.ok(splashTsx.includes('const onFinishedRef = useRef(onFinished);'));
+  assert.ok(splashTsx.includes('if (!isExiting) return;'));
+  assert.equal((splashTsx.match(/opacity:\s*isExiting\s*\?\s*0\s*:\s*1/g) || []).length, 1, 'Only backdrop fades during exit; flying logo stays opaque until handoff');
+  assert.ok(appTsx.includes('handleSplashFinished = useCallback'));
+});
+
+test('TASK-140 Task 2: Home task card grows smoothly via CSS Grid so SwipeToComplete never touches card border', () => {
+  const stackTsx = fs.readFileSync(path.resolve('src/components/ui/smooth/ScrollableCardStack.tsx'), 'utf-8');
+  const todayTsx = fs.readFileSync(path.resolve('src/components/today/TodayView.tsx'), 'utf-8');
+  assert.ok(stackTsx.includes('relative w-full grid') && stackTsx.includes('col-start-1 row-start-1'));
+  assert.ok(stackTsx.includes('minHeight: `${minHeight}px`') && !stackTsx.includes('height: `${minHeight}px`'));
+  assert.ok(todayTsx.includes('minHeight={dateTasks.length > 1 ? 268 : 276}'));
+  assert.ok(todayTsx.includes('line-clamp-2 break-words') && todayTsx.includes('shrink-0 pt-1'));
+});
+
+test('TASK-140 Task 3: Note editor isolates swipes from LiquidTabViewport and Flashcard box is opaque non-overlapping', () => {
+  const scratchTsx = fs.readFileSync(path.resolve('src/components/scratchpad/ScratchpadView.tsx'), 'utf-8');
+  assert.ok((scratchTsx.match(/data-no-swipe="true"/g) || []).length >= 4);
+  assert.ok(scratchTsx.includes('onPointerMove={(e) => e.stopPropagation()}'));
+  assert.ok(scratchTsx.includes('w-full shrink-0 bg-transparent'));
+  assert.ok(!scratchTsx.includes('bg-white/[0.03] text-white'));
+  assert.ok(scratchTsx.includes('shrink-0 relative z-10 rounded-2xl p-4 border'));
+});
+
+test('TASK-140 Task 4: Pomodoro immersive bars lock steadily while open (zero start/stop layout shift)', () => {
+  const pomodoroTsx = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  assert.ok(!pomodoroTsx.includes('const shouldHideBars = isDimmed || status ==='));
+  assert.ok(pomodoroTsx.includes('void setImmersive(true);'));
+  assert.ok(!pomodoroTsx.includes("paddingTop: isDimmed ? '0px'"));
+});
+
+test('TASK-140 Task 5: Minimal circular wavy Pomodoro ring, 5s auto-dim toggle & preserved edge glow', async () => {
+  const pomodoroTsx = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const settingsTsx = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspectorTsx = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const typesTs = fs.readFileSync(path.resolve('src/types/index.ts'), 'utf-8');
+  const appCtxTsx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+
+  assert.ok(typesTs.includes('focusAutoDim?: boolean;'));
+  assert.ok(appCtxTsx.includes("localStorage.setItem('taskify_focus_auto_dim'"));
+  assert.ok(settingsTsx.includes('5s Auto Screen-Off') && settingsTsx.includes('focusAutoDim'));
+  assert.ok(inspectorTsx.includes('5s Auto Screen-Off') && inspectorTsx.includes('focusAutoDim'));
+  assert.ok(pomodoroTsx.includes('buildCircularWavyProgressPath') && pomodoroTsx.includes('shouldStartAutoDimTimer'));
+  assert.ok(pomodoroTsx.includes('5s Auto Screen-Off'));
+  assert.ok((pomodoroTsx.match(/\{isEdgeProgressOn\s*&&/g) || []).length >= 2, 'Edge glow must stay intact on Desktop & Mobile');
+
+  const { buildCircularWavyProgressPath, shouldStartAutoDimTimer } = await loadBundledTsModule('src/utils/wavyRing.ts');
+  assert.equal(buildCircularWavyProgressPath({ cx: 120, cy: 120, radius: 100, progress: 0 }), '');
+  const halfPath = buildCircularWavyProgressPath({ cx: 120, cy: 120, radius: 100, progress: 0.5, amplitude: 4, waveCount: 12 });
+  assert.ok(halfPath.startsWith('M ') && halfPath.includes(' L ') && !halfPath.endsWith('Z'));
+  const fullPath = buildCircularWavyProgressPath({ cx: 120, cy: 120, radius: 100, progress: 1, amplitude: 4, waveCount: 12 });
+  assert.ok(fullPath.startsWith('M ') && fullPath.endsWith('Z'));
+
+  assert.equal(shouldStartAutoDimTimer('running', true), true);
+  assert.equal(shouldStartAutoDimTimer('running', false), false);
+  assert.equal(shouldStartAutoDimTimer('paused', true), false);
 });

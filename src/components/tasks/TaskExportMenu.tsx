@@ -77,7 +77,7 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -4 }}
             transition={APPLE_SPRINGS.snappy}
-            className="absolute right-0 top-full mt-1.5 z-50 w-60 rounded-2xl shadow-2xl p-1.5 flex flex-col gap-1 border backdrop-blur-2xl"
+            className="absolute right-0 top-full mt-1.5 z-50 w-60 rounded-2xl shadow-2xl p-1.5 flex flex-col gap-1 border"
             style={{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-card)',

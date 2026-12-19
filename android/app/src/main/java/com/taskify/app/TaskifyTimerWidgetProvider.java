@@ -30,9 +30,11 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
 
     private static Handler sTimerHandler = null;
     private static Runnable sTimerRunnable = null;
+    private static int sNotifSyncCounter = 0;
 
     public static synchronized void startLiveProgressTicker(final Context context) {
         stopLiveProgressTicker();
+        sNotifSyncCounter = 0;
         if (sTimerHandler == null) {
             sTimerHandler = new Handler(Looper.getMainLooper());
         }
@@ -44,6 +46,7 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     boolean running = prefs.getBoolean("timer_running", false);
                     if (!running) {
                         stopLiveProgressTicker();
+                        TaskifyLiveTimerNotification.cancel(context);
                         return;
                     }
 
@@ -53,6 +56,7 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     if (remaining <= 0) {
                         prefs.edit().putBoolean("timer_running", false).putLong("timer_duration_ms", 0).apply();
                         recordPendingAction(context, "timer-complete", 0);
+                        TaskifyFocusShieldManager.reconcileBlockerService(context);
                         updateAllWidgets(context);
                         stopLiveProgressTicker();
                         return;
@@ -60,6 +64,13 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
 
                     // Refresh widget ring progress each second
                     updateAllWidgets(context);
+
+                    // Refresh customized live timer notification progress every 5 seconds
+                    // (<Chronometer> updates the countdown digits every 1s inside SystemUI)
+                    sNotifSyncCounter++;
+                    if (sNotifSyncCounter % 5 == 0) {
+                        TaskifyLiveTimerNotification.sync(context);
+                    }
 
                     if (sTimerHandler != null) {
                         sTimerHandler.postDelayed(this, 1000);
@@ -126,14 +137,17 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     editor.apply();
                     stopLiveProgressTicker();
                     recordPendingAction(context, "timer-pause", 0);
+                    TaskifyFocusShieldManager.reconcileBlockerService(context);
                 } else {
                     // Start timer
                     long endTime = SystemClock.elapsedRealtime() + durationMs;
+                    editor.putString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, "focus");
                     editor.putBoolean("timer_running", true);
                     editor.putLong("timer_end_time", endTime);
                     editor.apply();
                     startLiveProgressTicker(context);
                     recordPendingAction(context, "timer-start", 0);
+                    TaskifyFocusShieldManager.reconcileBlockerService(context);
                 }
                 updateAllWidgets(context);
 
@@ -145,6 +159,7 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                 editor.apply();
                 stopLiveProgressTicker();
                 recordPendingAction(context, "timer-reset", 0);
+                TaskifyFocusShieldManager.reconcileBlockerService(context);
                 updateAllWidgets(context);
 
             } else if (ACTION_TIMER_PRESET.equals(action)) {
@@ -156,6 +171,7 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                 editor.apply();
                 stopLiveProgressTicker();
                 recordPendingAction(context, "timer-preset", minutes);
+                TaskifyFocusShieldManager.reconcileBlockerService(context);
                 updateAllWidgets(context);
             }
         } catch (Throwable t) {

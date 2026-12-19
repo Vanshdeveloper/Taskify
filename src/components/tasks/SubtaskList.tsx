@@ -10,7 +10,7 @@ import {
   calculateSubtaskProgress,
 } from '../../utils/subtaskUtils';
 import { feedback } from '../../utils/feedback';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface SubtaskListProps {
   subtasks: Subtask[];
@@ -115,9 +115,10 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
           type="button"
           onClick={handleAdd}
           disabled={!newTitle.trim()}
-          className="h-9 w-9 rounded-xl flex items-center justify-center border border-white/10 text-white pressable disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+          className="h-9 w-9 rounded-xl flex items-center justify-center border border-white/10 pressable disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
           style={{
             backgroundColor: newTitle.trim() ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.05)',
+            color: newTitle.trim() ? 'var(--accent-foreground, #ffffff)' : '#ffffff',
           }}
           title="Add step"
           data-no-swipe="true"
@@ -136,11 +137,10 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
               return (
                 <motion.div
                   key={st.id}
-                  layout
-                  initial={{ opacity: 0, y: -6 }}
+                  initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  transition={APPLE_SPRINGS.snappy}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
                   className="group flex items-center justify-between gap-2 p-1.5 rounded-xl hover:bg-white/[0.04] transition-colors"
                 >
                   {/* Left: 44px min-touch Checkbox Hitbox */}

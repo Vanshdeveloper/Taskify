@@ -75,11 +75,12 @@ export const ThemeStudio: React.FC = () => {
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shrink-0 pressable cursor-pointer ${
                 isSel
-                  ? 'text-white border-white/20 shadow-md ring-1 ring-white/20'
+                  ? 'border-white/20 shadow-md ring-1 ring-white/20'
                   : 'text-zinc-400 hover:text-white border-white/6 hover:border-white/12 bg-white/[0.02]'
               }`}
               style={{
                 backgroundColor: isSel ? 'var(--accent-primary)' : undefined,
+                color: isSel ? 'var(--accent-foreground, #ffffff)' : undefined,
               }}
             >
               {tab.label}
@@ -133,9 +134,10 @@ export const ThemeStudio: React.FC = () => {
                   {isActive && (
                     <div
                       key={`theme-check-${t.id}`}
-                      className="w-6 h-6 rounded-full flex items-center justify-center text-white shadow-md shrink-0 animate-check-pop"
+                      className="w-6 h-6 rounded-full flex items-center justify-center shadow-md shrink-0 animate-check-pop"
                       style={{
                         backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-foreground, #ffffff)',
                       }}
                     >
                       <Check className="w-3.5 h-3.5 stroke-[3]" />

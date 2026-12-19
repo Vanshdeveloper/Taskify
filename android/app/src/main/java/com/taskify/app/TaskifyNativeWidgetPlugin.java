@@ -2,24 +2,43 @@ package com.taskify.app;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.app.StatusBarManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
+import android.util.Base64;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -28,6 +47,14 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -141,15 +168,29 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             int streakCount = state.optInt("streakCount", 6);
             editor.putInt("habits_streak_count", streakCount);
 
-            // 7. Focus Timer Sync
-            if (state.has("timerRunning")) {
+            // 7. Focus Timer Sync (skip overwriting native timer if unconsumed Quick Tile/Widget actions exist)
+            String pendingActions = prefs.getString("pending_actions", "[]");
+            boolean hasPendingNativeActions = pendingActions != null && !"[]".equals(pendingActions.trim());
+            if (state.has("timerRunning") && !hasPendingNativeActions) {
                 boolean timerRunning = state.optBoolean("timerRunning", false);
                 editor.putBoolean("timer_running", timerRunning);
-                long durationMs = state.optLong("timerDurationMs", 25 * 60 * 1000L);
-                editor.putLong("timer_duration_ms", durationMs);
+                long durationMs = TaskifyFocusShieldManager.coercePositiveLong(
+                        state.opt("timerDurationMs"),
+                        25 * 60 * 1000L
+                );
+                long remainingMs = TaskifyFocusShieldManager.coerceNonNegativeLong(
+                        state.opt("timerRemainingMs"),
+                        durationMs
+                );
+                int totalDurationSec = Math.max(1, (int) Math.round(durationMs / 1000.0));
+                long storedDurationMs = (!timerRunning && remainingMs > 0L && remainingMs < durationMs)
+                        ? remainingMs
+                        : durationMs;
+                editor.putInt("timer_total_duration_sec", totalDurationSec);
+                editor.putLong("timer_duration_ms", storedDurationMs);
                 if (timerRunning) {
-                    long remainingMs = state.optLong("timerRemainingMs", durationMs);
-                    editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + remainingMs);
+                    long activeRemaining = remainingMs > 0L ? remainingMs : durationMs;
+                    editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + activeRemaining);
                     TaskifyTimerWidgetProvider.startLiveProgressTicker(context);
                 } else {
                     TaskifyTimerWidgetProvider.stopLiveProgressTicker();
@@ -157,6 +198,8 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             }
 
             editor.apply();
+
+            TaskifyFocusShieldManager.reconcileBlockerService(context);
 
             // Broadcast immediate widget updates across all widget providers
             TaskifyWidgetProvider.updateAllWidgets(context);
@@ -182,25 +225,47 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
             SharedPreferences.Editor editor = prefs.edit();
 
+            JSObject data = call.getData();
             boolean running = call.getBoolean("running", false);
-            long durationMs = call.getLong("durationMs", 25 * 60 * 1000L);
-            long remainingMs = call.getLong("remainingMs", durationMs);
-            int presetMinutes = call.getInt("presetMinutes", (int) (durationMs / 60000L));
+            long durationMs = TaskifyFocusShieldManager.coercePositiveLong(
+                    data != null ? data.opt("durationMs") : null,
+                    25 * 60 * 1000L
+            );
+            long remainingMs = TaskifyFocusShieldManager.coerceNonNegativeLong(
+                    data != null ? data.opt("remainingMs") : null,
+                    durationMs
+            );
+            int computedPresetMinutes = Math.max(1, (int) Math.round(durationMs / 60000.0));
+            int presetMinutes = (int) TaskifyFocusShieldManager.coercePositiveLong(
+                    data != null ? data.opt("presetMinutes") : null,
+                    computedPresetMinutes
+            );
+            int totalDurationSec = Math.max(1, (int) Math.round(durationMs / 1000.0));
+            long storedDurationMs = (!running && remainingMs > 0L && remainingMs < durationMs)
+                    ? remainingMs
+                    : durationMs;
+
+            String mode = call.getString("mode", "focus");
+            String boundTaskTitle = call.getString("boundTaskTitle", null);
 
             editor.putBoolean("timer_running", running);
-            editor.putLong("timer_duration_ms", durationMs);
-            if (presetMinutes > 0) {
-                editor.putInt("timer_preset_selected", presetMinutes);
-                editor.putInt("timer_total_duration_sec", presetMinutes * 60);
+            editor.putInt("timer_total_duration_sec", totalDurationSec);
+            editor.putInt("timer_preset_selected", presetMinutes);
+            editor.putLong("timer_duration_ms", storedDurationMs);
+            editor.putString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, mode != null ? mode : "focus");
+            if (boundTaskTitle != null) {
+                editor.putString(TaskifyFocusShieldManager.KEY_BOUND_TASK_TITLE, boundTaskTitle);
             }
             if (running) {
-                editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + remainingMs);
+                long activeRemaining = remainingMs > 0L ? remainingMs : durationMs;
+                editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + activeRemaining);
                 TaskifyTimerWidgetProvider.startLiveProgressTicker(context);
             } else {
                 TaskifyTimerWidgetProvider.stopLiveProgressTicker();
             }
             editor.apply();
 
+            TaskifyFocusShieldManager.reconcileBlockerService(context);
             TaskifyTimerWidgetProvider.updateAllWidgets(context);
 
             JSObject res = new JSObject();
@@ -208,6 +273,37 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to sync timer state", e);
+        }
+    }
+
+    @PluginMethod
+    public void getNativeTimerState(PluginCall call) {
+        try {
+            Context context = getContext();
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean running = prefs.getBoolean("timer_running", false);
+            long endTime = prefs.getLong("timer_end_time", 0L);
+            if (running && endTime > 0L && now >= endTime) {
+                running = false;
+            }
+            int preset = prefs.getInt("timer_preset_selected", 25);
+            int totalDurationSec = prefs.getInt("timer_total_duration_sec", Math.max(1, preset * 60));
+            long fullDurationMs = Math.max(1000L, (long) totalDurationSec * 1000L);
+            long remainingMs = running && endTime > now
+                    ? Math.max(0L, endTime - now)
+                    : prefs.getLong("timer_duration_ms", fullDurationMs);
+            String mode = prefs.getString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, "focus");
+
+            JSObject res = new JSObject();
+            res.put("running", running);
+            res.put("mode", mode != null ? mode : "focus");
+            res.put("durationMs", fullDurationMs);
+            res.put("remainingMs", remainingMs);
+            res.put("totalDurationSec", totalDurationSec);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to read native timer state", e);
         }
     }
 
@@ -275,6 +371,258 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to get launch quick action", e);
+        }
+    }
+
+    @PluginMethod
+    public void getInstalledApps(final PluginCall call) {
+        Executors.newSingleThreadExecutor().execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Context context = getContext();
+                    PackageManager pm = context.getPackageManager();
+                    Intent launcherIntent = new Intent(Intent.ACTION_MAIN, null);
+                    launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+
+                    List<ResolveInfo> resolveList = pm.queryIntentActivities(launcherIntent, 0);
+                    Set<String> seenPackages = new HashSet<>();
+                    List<JSObject> items = new ArrayList<>();
+
+                    for (ResolveInfo ri : resolveList) {
+                        if (ri.activityInfo == null || ri.activityInfo.packageName == null) continue;
+                        String pkg = ri.activityInfo.packageName;
+                        if (seenPackages.contains(pkg) || TaskifyFocusShieldManager.isProtectedPackage(pkg)) {
+                            continue;
+                        }
+                        seenPackages.add(pkg);
+
+                        CharSequence rawLabel = ri.loadLabel(pm);
+                        String label = rawLabel != null ? rawLabel.toString().trim() : pkg;
+                        String iconBase64 = "";
+                        try {
+                            Drawable iconDrawable = ri.loadIcon(pm);
+                            iconBase64 = encodeDrawableToBase64(iconDrawable, 48);
+                        } catch (Throwable ignored) {}
+
+                        JSObject appObj = new JSObject();
+                        appObj.put("packageName", pkg);
+                        appObj.put("label", label);
+                        if (!iconBase64.isEmpty()) {
+                            appObj.put("iconBase64", iconBase64);
+                        }
+                        items.add(appObj);
+                    }
+
+                    Collections.sort(items, new Comparator<JSObject>() {
+                        @Override
+                        public int compare(JSObject a, JSObject b) {
+                            return a.optString("label", "").compareToIgnoreCase(b.optString("label", ""));
+                        }
+                    });
+
+                    JSArray arr = new JSArray();
+                    for (JSObject item : items) {
+                        arr.put(item);
+                    }
+                    JSObject res = new JSObject();
+                    res.put("apps", arr);
+                    call.resolve(res);
+                } catch (Exception e) {
+                    call.reject("Failed to list installed apps", e);
+                }
+            }
+        });
+    }
+
+    private static String encodeDrawableToBase64(Drawable drawable, int sizePx) {
+        if (drawable == null) return "";
+        Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
+        drawable.draw(canvas);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.PNG, 90, out);
+        bitmap.recycle();
+        return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+    }
+
+    @PluginMethod
+    public void syncFocusShieldConfig(PluginCall call) {
+        try {
+            Context context = getContext();
+            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+            boolean strictMode = Boolean.TRUE.equals(call.getBoolean("strictMode", false));
+            boolean tileAutoStart = !Boolean.FALSE.equals(call.getBoolean("tileAutoStartTimer", true));
+            String boundTaskTitle = call.getString("boundTaskTitle", "");
+
+            JSArray rawApps = call.getArray("blockedApps");
+            List<String> incoming = new ArrayList<>();
+            if (rawApps != null) {
+                for (int i = 0; i < rawApps.length(); i++) {
+                    incoming.add(rawApps.optString(i, ""));
+                }
+            }
+            List<String> sanitized = TaskifyFocusShieldManager.sanitizeBlockedPackages(incoming);
+            JSONArray jsonArr = new JSONArray(sanitized);
+
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences.Editor editor = prefs.edit();
+            JSObject data = call.getData();
+            long shieldDurationMs = TaskifyFocusShieldManager.coercePositiveLong(
+                    data != null ? data.opt("durationMs") : null,
+                    0L
+            );
+            long shieldRemainingMs = TaskifyFocusShieldManager.coerceNonNegativeLong(
+                    data != null ? data.opt("remainingMs") : null,
+                    0L
+            );
+
+            editor.putBoolean(TaskifyFocusShieldManager.KEY_FOCUS_LOCK_ENABLED, enabled);
+            editor.putBoolean(TaskifyFocusShieldManager.KEY_FOCUS_LOCK_STRICT, strictMode);
+            editor.putBoolean(TaskifyFocusShieldManager.KEY_FOCUS_TILE_AUTO_START, tileAutoStart);
+            editor.putString(TaskifyFocusShieldManager.KEY_BLOCKED_PACKAGES_JSON, jsonArr.toString());
+            if (boundTaskTitle != null) {
+                editor.putString(TaskifyFocusShieldManager.KEY_BOUND_TASK_TITLE, boundTaskTitle);
+            }
+            if (shieldDurationMs > 0L) {
+                int totalDurationSec = Math.max(1, (int) Math.round(shieldDurationMs / 1000.0));
+                editor.putInt("timer_total_duration_sec", totalDurationSec);
+                editor.putInt("timer_preset_selected", Math.max(1, (int) Math.round(shieldDurationMs / 60000.0)));
+            }
+            if (data != null && data.has("active") && Boolean.TRUE.equals(call.getBoolean("active", false))) {
+                long effectiveRemaining = shieldRemainingMs > 0L ? shieldRemainingMs : shieldDurationMs;
+                if (effectiveRemaining > 0L) {
+                    editor.putString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, "focus");
+                    editor.putBoolean("timer_running", true);
+                    editor.putLong("timer_duration_ms", shieldDurationMs > 0L ? shieldDurationMs : effectiveRemaining);
+                    editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + effectiveRemaining);
+                }
+            } else if (data != null && data.has("active") && Boolean.FALSE.equals(call.getBoolean("active", false))) {
+                editor.putBoolean(TaskifyFocusShieldManager.KEY_FOCUS_LOCK_ACTIVE, false);
+            }
+            editor.apply();
+
+            TaskifyFocusShieldManager.reconcileBlockerService(context);
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to sync Focus Shield config", e);
+        }
+    }
+
+    @PluginMethod
+    public void getFocusPermissionStatus(PluginCall call) {
+        try {
+            Context context = getContext();
+            JSObject res = new JSObject();
+            res.put("usageAccess", TaskifyFocusShieldManager.hasUsageStatsPermission(context));
+            res.put("overlay", TaskifyFocusShieldManager.canDrawOverlays(context));
+            res.put("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled());
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to inspect focus permissions", e);
+        }
+    }
+
+    @PluginMethod
+    public void openFocusPermissionSettings(PluginCall call) {
+        try {
+            Context context = getContext();
+            Activity activity = getActivity();
+            String permission = call.getString("permission", "usage");
+
+            Intent intent;
+            if ("overlay".equalsIgnoreCase(permission)) {
+                intent = new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + context.getPackageName())
+                );
+            } else {
+                intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    intent.setData(Uri.parse("package:" + context.getPackageName()));
+                }
+            }
+
+            try {
+                if (activity != null) {
+                    activity.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                }
+            } catch (Exception fallbackErr) {
+                Intent genericIntent = new Intent(
+                        "overlay".equalsIgnoreCase(permission)
+                                ? Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+                                : Settings.ACTION_USAGE_ACCESS_SETTINGS
+                );
+                if (activity != null) {
+                    activity.startActivity(genericIntent);
+                } else {
+                    genericIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(genericIntent);
+                }
+            }
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to open permission screen", e);
+        }
+    }
+
+    @PluginMethod
+    public void requestAddQuickSettingsTile(final PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            JSObject res = new JSObject();
+            res.put("supported", false);
+            res.put("status", "manual");
+            call.resolve(res);
+            return;
+        }
+
+        try {
+            Context context = getContext();
+            StatusBarManager statusBarManager = context.getSystemService(StatusBarManager.class);
+            if (statusBarManager == null) {
+                JSObject res = new JSObject();
+                res.put("supported", false);
+                res.put("status", "unavailable");
+                call.resolve(res);
+                return;
+            }
+
+            statusBarManager.requestAddTileService(
+                    new ComponentName(context, TaskifyFocusTileService.class),
+                    context.getString(R.string.qs_focus_tile_label),
+                    Icon.createWithResource(context, R.drawable.ic_qs_focus_shield),
+                    Executors.newSingleThreadExecutor(),
+                    new Consumer<Integer>() {
+                        @Override
+                        public void accept(Integer resultCode) {
+                            JSObject res = new JSObject();
+                            res.put("supported", true);
+                            if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
+                                res.put("status", "added");
+                            } else if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                res.put("status", "already_added");
+                            } else {
+                                res.put("status", "declined");
+                            }
+                            call.resolve(res);
+                        }
+                    }
+            );
+        } catch (Exception e) {
+            JSObject res = new JSObject();
+            res.put("supported", false);
+            res.put("status", "manual");
+            call.resolve(res);
         }
     }
 
@@ -504,6 +852,125 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         boolean ok = triggerApkInstall(apkFile);
         JSObject res = new JSObject();
         res.put("success", ok);
+        call.resolve(res);
+    }
+
+    public static int clampHapticPulseMs(int rawMs) {
+        return Math.max(18, Math.min(140, rawMs));
+    }
+
+    public static int computeHapticAmplitude(int intensityPct, boolean hasAmplitudeControl) {
+        if (!hasAmplitudeControl) {
+            return VibrationEffect.DEFAULT_AMPLITUDE;
+        }
+        int clamped = Math.max(0, Math.min(100, intensityPct));
+        if (clamped == 0) return 0;
+        return Math.max(52, Math.min(255, Math.round((clamped / 100.0f) * 255.0f)));
+    }
+
+    @PluginMethod
+    public void triggerHaptic(PluginCall call) {
+        String type = call.getString("type", "click");
+        int pulseMs = clampHapticPulseMs(call.getInt("pulseMs", 40));
+        int intensity = Math.max(0, Math.min(100, call.getInt("intensity", 70)));
+
+        JSObject res = new JSObject();
+        if (intensity <= 0) {
+            res.put("success", false);
+            call.resolve(res);
+            return;
+        }
+
+        try {
+            Context context = getContext();
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.getMode() == AudioManager.MODE_IN_CALL) {
+                res.put("success", false);
+                call.resolve(res);
+                return;
+            }
+
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    vibrator = vm.getDefaultVibrator();
+                }
+            } else {
+                @SuppressWarnings("deprecation")
+                Vibrator deprecatedVibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                vibrator = deprecatedVibrator;
+            }
+
+            if (vibrator != null && vibrator.hasVibrator()) {
+                boolean isSuccess = "success".equalsIgnoreCase(type);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    boolean supportsAmplitude = vibrator.hasAmplitudeControl();
+                    int amp = computeHapticAmplitude(intensity, supportsAmplitude);
+                    VibrationEffect effect;
+                    if (isSuccess) {
+                        int firstPulse = Math.max(24, pulseMs / 2);
+                        if (supportsAmplitude) {
+                            int firstAmp = Math.max(52, amp - 24);
+                            effect = VibrationEffect.createWaveform(
+                                    new long[]{0L, firstPulse, 45L, pulseMs},
+                                    new int[]{0, firstAmp, 0, amp},
+                                    -1
+                            );
+                        } else {
+                            effect = VibrationEffect.createWaveform(
+                                    new long[]{0L, firstPulse, 45L, pulseMs},
+                                    -1
+                            );
+                        }
+                    } else {
+                        effect = VibrationEffect.createOneShot(pulseMs, amp);
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        VibrationAttributes attrs = new VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_MEDIA)
+                                .build();
+                        vibrator.vibrate(effect, attrs);
+                    } else {
+                        @SuppressWarnings("deprecation")
+                        AudioAttributes attrs = new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build();
+                        vibrator.vibrate(effect, attrs);
+                    }
+                } else {
+                    @SuppressWarnings("deprecation")
+                    long[] legacyPattern = isSuccess
+                            ? new long[]{0L, Math.max(24L, pulseMs / 2L), 45L, pulseMs}
+                            : new long[]{0L, pulseMs};
+                    @SuppressWarnings("deprecation")
+                    int repeatIndex = -1;
+                    vibrator.vibrate(legacyPattern, repeatIndex);
+                }
+                res.put("success", true);
+                call.resolve(res);
+                return;
+            }
+
+            final View webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView != null) {
+                webView.post(() -> {
+                    int flag = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING;
+                    int constant = "success".equalsIgnoreCase(type)
+                            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                            ? HapticFeedbackConstants.CONFIRM
+                            : HapticFeedbackConstants.CLOCK_TICK;
+                    webView.performHapticFeedback(constant, flag);
+                });
+                res.put("success", true);
+                call.resolve(res);
+                return;
+            }
+        } catch (Throwable ignored) {}
+
+        res.put("success", false);
         call.resolve(res);
     }
 

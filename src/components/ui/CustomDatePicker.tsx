@@ -162,7 +162,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -4 }}
             transition={{ type: 'spring', damping: 25, stiffness: 400 }}
-            className="absolute left-0 right-0 sm:right-auto sm:w-72 top-full mt-1.5 z-50 rounded-2xl shadow-2xl p-3.5 flex flex-col gap-3 border backdrop-blur-xl"
+            className="absolute left-0 right-0 sm:right-auto sm:w-72 top-full mt-1.5 z-50 rounded-2xl shadow-2xl p-3.5 flex flex-col gap-3 border"
             style={{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-card)',
@@ -184,12 +184,13 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     onClick={() => handleSelectDate(p.date)}
                     className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium shrink-0 pressable transition-all border ${
                       isSelected
-                        ? 'text-white font-bold'
+                        ? 'font-bold'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border-white/5'
                     }`}
                     style={{
                       backgroundColor: isSelected ? 'var(--accent-primary)' : 'var(--bg-subtle)',
                       borderColor: isSelected ? 'var(--accent-primary)' : undefined,
+                      color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                     }}
                   >
                     {p.label}
@@ -249,13 +250,14 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     onClick={() => handleSelectDate(cell.dateStr)}
                     className={`h-8 w-8 mx-auto rounded-xl flex items-center justify-center text-xs font-mono transition-all pressable ${
                       isSelected
-                        ? 'font-bold text-white shadow-md'
+                        ? 'font-bold shadow-md'
                         : isToday
                         ? 'border border-amber-500/50 text-white font-semibold hover:bg-white/10'
                         : 'text-zinc-300 hover:text-white hover:bg-white/10'
                     }`}
                     style={{
                       backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
+                      color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                     }}
                   >
                     {cell.dayNum}

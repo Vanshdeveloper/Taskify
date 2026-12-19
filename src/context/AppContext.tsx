@@ -12,9 +12,11 @@ import { autodetectCurrency } from '../utils/currency';
 import { getPokeNotification, DAILY_POKE_TIMES } from '../utils/pokeMessages';
 import { DAYPART_SCHEDULE, generateDaypartGreeting } from '../utils/daypartGreetings';
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
-import { syncWidgetData, pollWidgetEvents } from '../utils/widgetSync';
+import { syncWidgetData, pollWidgetEvents, syncFocusShieldState, getNativeTimerStateSafe } from '../utils/widgetSync';
 import { focusTimerStore } from '../utils/focusTimer';
+import { sanitizeBlockedApps, shouldFocusShieldBeLocked } from '../utils/focusShield';
 import { sanitizeNoteHtml } from '../utils/sanitizeHtml';
+import { undoToastStore } from '../utils/undoStore';
 
 interface FinanceStats {
   monthlyIncome: number;
@@ -114,6 +116,9 @@ interface AppContextType {
   isPomodoroOpen: boolean;
   openPomodoro: () => void;
   closePomodoro: () => void;
+  isFocusShieldOpen: boolean;
+  openFocusShield: () => void;
+  closeFocusShield: () => void;
   isInspectorOpen: boolean;
   openInspector: () => void;
   closeInspector: () => void;
@@ -163,6 +168,9 @@ export type AppNavigationContextType = Pick<
   | 'isPomodoroOpen'
   | 'openPomodoro'
   | 'closePomodoro'
+  | 'isFocusShieldOpen'
+  | 'openFocusShield'
+  | 'closeFocusShield'
   | 'isInspectorOpen'
   | 'openInspector'
   | 'closeInspector'
@@ -232,8 +240,13 @@ const DEFAULT_SETTINGS: UserSettings = {
   hapticSound: 'precision',
   hapticIntensity: 70,
   focusEdgeProgress: typeof window !== 'undefined' ? localStorage.getItem('taskify_pc_edge_progress') !== 'false' : true,
+  focusAutoDim: typeof window !== 'undefined' ? localStorage.getItem('taskify_focus_auto_dim') !== 'false' : true,
   focusEdgeRadius: 'auto',
   focusEdgeInset: 4,
+  focusLockEnabled: false,
+  focusBlockedApps: [],
+  focusLockStrictMode: false,
+  focusTileAutoStartTimer: true,
   hasSeenTour: false,
 };
 
@@ -268,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [isStreaksOpen, setIsStreaksOpen] = useState(false);
   const [isPomodoroOpen, setIsPomodoroOpen] = useState(false);
+  const [isFocusShieldOpen, setIsFocusShieldOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [isExecutiveDashboardOpen, setIsExecutiveDashboardOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
@@ -322,6 +336,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const openPomodoro = useCallback(() => setIsPomodoroOpen(true), []);
   const closePomodoro = useCallback(() => setIsPomodoroOpen(false), []);
+
+  const openFocusShield = useCallback(() => setIsFocusShieldOpen(true), []);
+  const closeFocusShield = useCallback(() => setIsFocusShieldOpen(false), []);
 
   const openInspector = useCallback(() => setIsInspectorOpen(true), []);
   const closeInspector = useCallback(() => setIsInspectorOpen(false), []);
@@ -397,8 +414,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hapticSound: map.hapticSound ?? DEFAULT_SETTINGS.hapticSound,
       hapticIntensity: map.hapticIntensity !== undefined ? Number(map.hapticIntensity) : (DEFAULT_SETTINGS.hapticIntensity ?? 70),
       focusEdgeProgress: map.focusEdgeProgress ?? DEFAULT_SETTINGS.focusEdgeProgress,
+      focusAutoDim: map.focusAutoDim ?? DEFAULT_SETTINGS.focusAutoDim,
       focusEdgeRadius: map.focusEdgeRadius ?? DEFAULT_SETTINGS.focusEdgeRadius,
       focusEdgeInset: map.focusEdgeInset ?? DEFAULT_SETTINGS.focusEdgeInset,
+      focusLockEnabled: map.focusLockEnabled ?? DEFAULT_SETTINGS.focusLockEnabled,
+      focusBlockedApps: Array.isArray(map.focusBlockedApps) ? map.focusBlockedApps : (DEFAULT_SETTINGS.focusBlockedApps ?? []),
+      focusLockStrictMode: map.focusLockStrictMode ?? DEFAULT_SETTINGS.focusLockStrictMode,
+      focusTileAutoStartTimer: map.focusTileAutoStartTimer ?? DEFAULT_SETTINGS.focusTileAutoStartTimer,
       hasSeenTour: map.hasSeenTour ?? DEFAULT_SETTINGS.hasSeenTour,
     };
   }, [settingsEntries]);
@@ -445,6 +467,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       await db.tasks.update(id, updates);
 
+      if (!options?.silent) {
+        const undoSnapshot = {
+          status: task.status,
+          completedAt: task.completedAt,
+          subtasks: task.subtasks,
+        };
+        undoToastStore.push({
+          message: nextStatus === 'completed' ? `Completed "${task.title}"` : `Reopened "${task.title}"`,
+          onUndo: async () => {
+            await db.tasks.update(id, undoSnapshot);
+          },
+        });
+      }
+
       if (nextStatus === 'completed') {
         if (!options?.silent) {
           const x = event ? event.clientX / window.innerWidth : 0.5;
@@ -466,8 +502,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const deleteTask = useCallback(async (id: string) => {
+    const snapshot = await db.tasks.get(id);
     await db.tasks.delete(id);
     feedback.playClick();
+    if (snapshot) {
+      undoToastStore.push({
+        message: `Deleted "${snapshot.title}"`,
+        onUndo: async () => {
+          await db.tasks.put(snapshot);
+        },
+      });
+    }
   }, []);
 
   const duplicateTask = useCallback(async (id: string): Promise<string> => {
@@ -685,8 +730,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const deleteTransaction = useCallback(async (id: string) => {
+    const snapshot = await db.transactions.get(id);
     await db.transactions.delete(id);
     feedback.playClick();
+    if (snapshot) {
+      undoToastStore.push({
+        message: `Deleted "${snapshot.description || snapshot.category}"`,
+        onUndo: async () => {
+          await db.transactions.put(snapshot);
+        },
+      });
+    }
   }, []);
 
   const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>) => {
@@ -784,6 +838,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateSettings = useCallback(async (updates: Partial<UserSettings>) => {
     if (updates.focusEdgeProgress !== undefined && typeof window !== 'undefined') {
       localStorage.setItem('taskify_pc_edge_progress', String(updates.focusEdgeProgress));
+    }
+    if (updates.focusAutoDim !== undefined && typeof window !== 'undefined') {
+      localStorage.setItem('taskify_focus_auto_dim', String(updates.focusAutoDim));
     }
     if (updates.focusEdgeRadius !== undefined && typeof window !== 'undefined') {
       localStorage.setItem('taskify_edge_radius', String(updates.focusEdgeRadius));
@@ -1094,7 +1151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         timerDurationMs: timerSnap.durationSeconds * 1000,
         timerRemainingMs: timerSnap.remainingMs,
       });
-    }, 500);
+    }, 950);
 
     return () => {
       clearTimeout(timer);
@@ -1224,6 +1281,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const snap = focusTimerStore.getSnapshot();
           if (action === 'start') {
             if (snap.status !== 'running') {
+              const nativeTimer = await getNativeTimerStateSafe();
+              if (nativeTimer && nativeTimer.durationMs >= 10000) {
+                focusTimerStore.syncFromExternalNative({
+                  running: nativeTimer.running,
+                  mode: nativeTimer.mode,
+                  durationMs: nativeTimer.durationMs,
+                  remainingMs: nativeTimer.remainingMs,
+                });
+                return;
+              }
               focusTimerStore.start();
             }
           } else if (action === 'pause') {
@@ -1251,6 +1318,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else if (action === 'focus') {
             setActiveTab('today');
             openPomodoro();
+          } else if (action === 'focus_shield') {
+            setActiveTab('today');
+            openPomodoro();
+            openFocusShield();
           } else if (action === 'finance') {
             setActiveTab('finance');
           }
@@ -1259,6 +1330,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     checkWidgetActions();
+    void (async () => {
+      const nativeTimer = await getNativeTimerStateSafe();
+      const jsSnap = focusTimerStore.getSnapshot();
+      // If Android native timer is already running (e.g. started via Quick Tile / widget while closed),
+      // sync native's exact 90m/custom duration into JS rather than letting JS default overwrite it.
+      if (nativeTimer && nativeTimer.running && jsSnap.status !== 'running') {
+        focusTimerStore.syncFromExternalNative({
+          running: true,
+          mode: nativeTimer.mode,
+          durationMs: nativeTimer.durationMs,
+          remainingMs: nativeTimer.remainingMs,
+        });
+      }
+    })();
     const pollInterval = setInterval(checkWidgetActions, 2000);
     const handleVis = () => {
       if (!document.hidden) {
@@ -1272,7 +1357,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', handleVis);
       window.removeEventListener('focus', handleVis);
     };
-  }, [isDbReady, toggleTask, incrementHabit, toggleHabit, addTask, addHabit, addTransaction, setIsQuickCaptureOpen, setActiveTab, openPomodoro]);
+  }, [isDbReady, toggleTask, incrementHabit, toggleHabit, addTask, addHabit, addTransaction, setIsQuickCaptureOpen, setActiveTab, openPomodoro, openFocusShield]);
+
+  // Focus Shield Unified Synchronization (Timer State <-> Settings <-> Android Blocker / Electron Tray)
+  useEffect(() => {
+    if (!isDbReady) return;
+
+    const pushShieldState = (overrideActive?: boolean) => {
+      const snap = focusTimerStore.getSnapshot();
+      const { settings: curSettings, tasks: curTasks } = latestBackgroundStateRef.current;
+      const sanitizedApps = sanitizeBlockedApps(curSettings.focusBlockedApps);
+      const isEnabled = Boolean(curSettings.focusLockEnabled);
+      const active =
+        typeof overrideActive === 'boolean'
+          ? overrideActive && isEnabled && sanitizedApps.length > 0
+          : shouldFocusShieldBeLocked({
+              status: snap.status,
+              mode: snap.mode,
+              enabled: isEnabled,
+              blockedApps: sanitizedApps,
+              remainingMs: snap.remainingMs,
+            });
+      const boundTask = snap.activeTaskId ? curTasks.find((t) => t.id === snap.activeTaskId) : null;
+
+      syncFocusShieldState({
+        active,
+        enabled: isEnabled,
+        strictMode: Boolean(curSettings.focusLockStrictMode),
+        tileAutoStartTimer: curSettings.focusTileAutoStartTimer !== false,
+        blockedApps: sanitizedApps,
+        remainingMs: snap.remainingMs,
+        durationMs: snap.durationSeconds * 1000,
+        boundTaskTitle: boundTask?.title ?? null,
+      });
+    };
+
+    pushShieldState();
+
+    focusTimerStore.setFocusLockHooks({
+      startFocusLock: () => pushShieldState(true),
+      stopFocusLock: () => pushShieldState(false),
+    });
+
+    const unsubTimer = focusTimerStore.subscribe((snap, event) => {
+      if (event === 'sessionCompleted') {
+        pushShieldState(false);
+        return;
+      }
+      if (snap.status !== 'running') {
+        pushShieldState(false);
+      }
+    });
+
+    const unsubTray =
+      typeof window !== 'undefined' && window.electronAPI?.onTrayFocusToggle
+        ? window.electronAPI.onTrayFocusToggle((payload) => {
+            if (payload.action === 'open-shield') {
+              openPomodoro();
+              openFocusShield();
+              return;
+            }
+            if (payload.action === 'end') {
+              focusTimerStore.reset();
+              return;
+            }
+            const snap = focusTimerStore.getSnapshot();
+            if (snap.status === 'running') {
+              if (!latestBackgroundStateRef.current.settings.focusLockStrictMode || snap.mode !== 'focus') {
+                focusTimerStore.pause();
+              } else {
+                openPomodoro();
+              }
+            } else {
+              focusTimerStore.start();
+            }
+          })
+        : undefined;
+
+    const unsubDesktopBlock =
+      typeof window !== 'undefined' && window.electronAPI?.onDesktopShieldBlocked
+        ? window.electronAPI.onDesktopShieldBlocked((payload) => {
+            undoToastStore.push({
+              id: `focus-shield-${Date.now()}`,
+              message: `${payload.appName} paused during Focus Shield`,
+              actionLabel: 'Focus',
+              durationMs: 3600,
+              onUndo: () => {
+                openPomodoro();
+              },
+            });
+          })
+        : undefined;
+
+    return () => {
+      unsubTimer();
+      unsubTray?.();
+      unsubDesktopBlock?.();
+      focusTimerStore.setFocusLockHooks({});
+    };
+  }, [
+    isDbReady,
+    settings.focusLockEnabled,
+    settings.focusBlockedApps,
+    settings.focusLockStrictMode,
+    settings.focusTileAutoStartTimer,
+    openPomodoro,
+    openFocusShield,
+  ]);
 
   const navValue = useMemo<AppNavigationContextType>(
     () => ({
@@ -1310,6 +1501,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isPomodoroOpen,
       openPomodoro,
       closePomodoro,
+      isFocusShieldOpen,
+      openFocusShield,
+      closeFocusShield,
       isInspectorOpen,
       openInspector,
       closeInspector,
@@ -1353,6 +1547,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isPomodoroOpen,
       openPomodoro,
       closePomodoro,
+      isFocusShieldOpen,
+      openFocusShield,
+      closeFocusShield,
       isInspectorOpen,
       openInspector,
       closeInspector,

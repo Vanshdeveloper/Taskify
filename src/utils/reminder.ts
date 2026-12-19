@@ -5,6 +5,7 @@ import { getTodayString } from '../db';
 import { getDailyPoke, DAILY_POKE_SCHEDULE } from './pokeMessages';
 import { DAYPART_SCHEDULE, generateDaypartGreeting } from './daypartGreetings';
 import { focusTimerStore } from './focusTimer';
+import { syncNativeTimer } from './widgetSync';
 
 /**
  * Standard preset reminder time distributions for daily habits based on frequency count (1x - 5x max)
@@ -358,6 +359,16 @@ export async function syncNativeScheduledReminders(
 
       if (notifications.length > 0) {
         await LocalNotifications.schedule({ notifications });
+      }
+
+      if (timerSnap.status === 'running' && timerSnap.remainingMs > 1000) {
+        void syncNativeTimer(
+          true,
+          timerSnap.remainingSeconds,
+          timerSnap.durationSeconds,
+          undefined,
+          timerSnap.mode
+        );
       }
     } catch (err) {
       console.error('[Notification] Error syncing background reminders:', err);

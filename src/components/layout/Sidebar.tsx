@@ -89,13 +89,10 @@ export const Sidebar: React.FC = () => {
     >
       <div className="flex flex-col gap-6">
         {/* Workspace Card */}
-        <div
-          className="flex items-center gap-3 p-3 rounded-2xl border"
-          style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-        >
+        <div className="flex items-center gap-3 p-3 rounded-2xl glassy-ios-surface border">
           <div
             className="w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shadow-inner"
-            style={{ backgroundColor: 'var(--accent-primary)', color: '#fff' }}
+            style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
           >
             {settings.userName.charAt(0) || 'U'}
           </div>
@@ -145,12 +142,8 @@ export const Sidebar: React.FC = () => {
                 {isActive && (
                   <motion.div
                     layoutId="sidebarActivePill"
-                    transition={{ type: 'spring', damping: 26, stiffness: 350 }}
-                    className="absolute inset-0 rounded-xl"
-                    style={{
-                      backgroundColor: 'var(--bg-card)',
-                      border: '1px solid var(--border-card)',
-                    }}
+                    transition={{ type: 'spring', damping: 28, stiffness: 360 }}
+                    className="absolute inset-0 rounded-xl segmented-thumb-active"
                   />
                 )}
 
@@ -169,7 +162,7 @@ export const Sidebar: React.FC = () => {
                       className="text-[10px] px-1.5 py-0.5 rounded-md font-mono tabular-nums font-bold max-w-[76px] truncate"
                       style={{
                         backgroundColor: isActive ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.05)',
-                        color: isActive ? '#fff' : 'var(--text-secondary)',
+                        color: isActive ? 'var(--accent-foreground, #ffffff)' : 'var(--text-secondary)',
                       }}
                       title={String(item.badge)}
                     >
@@ -187,10 +180,7 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* Bottom Safe Spend Progress Card */}
-      <div
-        className="p-3.5 rounded-2xl border flex flex-col gap-2.5 min-w-0 overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
+      <div className="p-3.5 rounded-2xl glassy-ios-surface border flex flex-col gap-2.5 min-w-0 overflow-hidden">
         <div className="flex items-center justify-between text-xs gap-1.5 min-w-0">
           <span className="text-zinc-400 font-medium shrink-0">Safe Spend</span>
           <span

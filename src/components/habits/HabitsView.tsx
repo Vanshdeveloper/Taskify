@@ -12,7 +12,7 @@ import {
   List,
   Bell,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { useTodayString } from '../../hooks/useTodayString';
 import type { HabitLog, HabitTimeOfDay } from '../../types';
 import { SPRING_PILL } from '../../utils/motion';
@@ -20,6 +20,9 @@ import { HabitIconRenderer } from './HabitIconRenderer';
 import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
+import { HabitAnalyticsSheet } from './HabitAnalyticsSheet';
+import { GlassButton } from '../glassyui/GlassButton';
+import { feedback } from '../../utils/feedback';
 
 export const HabitsView: React.FC = () => {
   const {
@@ -30,15 +33,23 @@ export const HabitsView: React.FC = () => {
     toggleHabit,
     deleteHabit,
     getHabitStreak,
+  } = useAppData();
+  const {
     requestDelete,
     openHabitModal,
     openEditHabitModal,
-  } = useApp();
+  } = useAppNavigation();
 
   const today = useTodayString();
 
-  // View state: Bento Cards vs Swiss Compact
+  // View state: Bento Cards vs Compact List
   const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
+  const [inspectedHabitId, setInspectedHabitId] = useState<string | null>(null);
+
+  const inspectedHabit = useMemo(
+    () => (inspectedHabitId ? habits.find((h) => h.id === inspectedHabitId) ?? null : null),
+    [habits, inspectedHabitId]
+  );
 
   // Filters
   const [timeFilter, setTimeFilter] = useState<'all' | HabitTimeOfDay>('all');
@@ -87,17 +98,15 @@ export const HabitsView: React.FC = () => {
         title="Habits"
         subtitle="Daily routines and streaks."
         actions={
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.97 }}
+          <GlassButton
+            size="sm"
+            variant="prominent"
             onClick={openHabitModal}
-            className="flex items-center gap-1.5 h-9 px-3.5 rounded-full font-bold text-xs pressable shadow-sm transition-all cursor-pointer"
-            style={{ backgroundColor: 'var(--accent-primary)', color: '#fff' }}
+            className="h-9 px-4 rounded-full"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>New Routine</span>
-          </motion.button>
+          </GlassButton>
         }
       />
 
@@ -168,8 +177,11 @@ export const HabitsView: React.FC = () => {
                 data-no-swipe="true"
                 onClick={() => setTimeFilter(tab.id)}
                 className={`relative px-3.5 py-1.5 text-xs font-bold rounded-xl pressable whitespace-nowrap transition-colors ${
-                  isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  isActive ? '' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
+                style={{
+                  color: isActive ? 'var(--accent-foreground, #ffffff)' : undefined,
+                }}
               >
                 {isActive && (
                   <motion.div
@@ -202,8 +214,9 @@ export const HabitsView: React.FC = () => {
               type="button"
               onClick={() => setViewMode('cards')}
               className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                viewMode === 'cards' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                viewMode === 'cards' ? '' : 'text-zinc-400 hover:text-zinc-200'
               }`}
+              style={{ color: viewMode === 'cards' ? 'var(--accent-foreground, #ffffff)' : undefined }}
               title="Card View"
             >
               {viewMode === 'cards' && (
@@ -220,8 +233,9 @@ export const HabitsView: React.FC = () => {
               type="button"
               onClick={() => setViewMode('compact')}
               className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                viewMode === 'compact' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                viewMode === 'compact' ? '' : 'text-zinc-400 hover:text-zinc-200'
               }`}
+              style={{ color: viewMode === 'compact' ? 'var(--accent-foreground, #ffffff)' : undefined }}
               title="Compact List View"
             >
               {viewMode === 'compact' && (
@@ -269,8 +283,11 @@ export const HabitsView: React.FC = () => {
                 return (
                   <div
                     key={habit.id}
-                    onClick={() => openEditHabitModal(habit)}
-                    className={`solid-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 rounded-2xl sm:rounded-3xl border transition-all duration-200 relative overflow-hidden cursor-pointer ${
+                    onClick={() => {
+                      feedback.playClick();
+                      setInspectedHabitId(habit.id);
+                    }}
+                    className={`solid-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 rounded-2xl sm:rounded-3xl border transition-colors duration-200 relative overflow-hidden cursor-pointer ${
                       isCompleted ? 'border-emerald-500/35 ring-1 ring-emerald-500/20' : 'hover:border-white/20'
                     }`}
                     style={{
@@ -331,7 +348,7 @@ export const HabitsView: React.FC = () => {
                               borderColor: 'rgba(242, 106, 54, 0.25)',
                             }}
                           >
-                            <Flame className="w-3 h-3 fill-current text-amber-500 animate-pulse" />
+                            <Flame className="w-3 h-3 fill-current text-amber-500" />
                             <span>{streak}d</span>
                           </div>
                           <button
@@ -387,37 +404,38 @@ export const HabitsView: React.FC = () => {
                       <div className="flex items-center justify-between pt-2.5 hairline-t">
                         {/* Discreet Micro-Stepper Controls */}
                         <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
+                          <GlassButton
+                            size="icon"
+                            variant="subtle"
                             onClick={(e) => {
                               e.stopPropagation();
                               decrementHabit(habit.id);
                             }}
                             disabled={count <= 0}
-                            className="w-7.5 h-7.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-20 text-zinc-400 hover:text-white flex items-center justify-center pressable border border-white/6 cursor-pointer transition-colors"
+                            className="w-8 h-8 rounded-xl disabled:opacity-25"
                             title="Decrement counter"
                           >
                             <Minus className="w-3 h-3 stroke-[2.5]" />
-                          </button>
+                          </GlassButton>
 
-                          <button
-                            type="button"
+                          <GlassButton
+                            size="icon"
+                            variant="subtle"
                             onClick={(e) => {
                               e.stopPropagation();
                               incrementHabit(habit.id, e);
                             }}
-                            className="w-7.5 h-7.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white flex items-center justify-center pressable border border-white/8 cursor-pointer transition-colors"
+                            className="w-8 h-8 rounded-xl"
                             title="Increment counter"
                           >
                             <Plus className="w-3 h-3 stroke-[2.5]" />
-                          </button>
+                          </GlassButton>
                         </div>
 
                         {/* Primary Tactile Check-In / Done Pill */}
-                        <motion.button
-                          whileHover={{ scale: 1.04 }}
-                          whileTap={{ scale: 0.97 }}
-                          type="button"
+                        <GlassButton
+                          size="sm"
+                          variant={isCompleted ? 'subtle' : 'prominent'}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (isCompleted) {
@@ -426,19 +444,16 @@ export const HabitsView: React.FC = () => {
                               incrementHabit(habit.id, e);
                             }
                           }}
-                          className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold pressable transition-colors border cursor-pointer shadow-sm ${
+                          className={
                             isCompleted
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 shadow-emerald-500/10'
-                              : 'text-white border-white/15'
-                          }`}
-                          style={{
-                            backgroundColor: isCompleted ? undefined : accentColor,
-                          }}
+                              ? 'h-8 px-3 rounded-full border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : 'h-8 px-3.5 rounded-full'
+                          }
                           title={isCompleted ? 'Completed! Tap to reset' : 'Tap to log +1 check-in'}
                         >
                           <Check className="w-3 h-3 stroke-[3]" />
-                          <span>{isCompleted ? 'Conquered' : '+1 Check-In'}</span>
-                        </motion.button>
+                          <span>{isCompleted ? 'Completed' : '+1 Check-In'}</span>
+                        </GlassButton>
                       </div>
                     </div>
                   );
@@ -467,8 +482,11 @@ export const HabitsView: React.FC = () => {
                 return (
                   <div
                     key={habit.id}
-                    onClick={() => openEditHabitModal(habit)}
-                    className={`solid-card p-4 sm:p-4.5 rounded-2xl border transition-all flex flex-col gap-3 cursor-pointer hover:border-white/20 ${
+                    onClick={() => {
+                      feedback.playClick();
+                      setInspectedHabitId(habit.id);
+                    }}
+                    className={`solid-card p-4 sm:p-4.5 rounded-2xl border transition-colors flex flex-col gap-3 cursor-pointer hover:border-white/20 ${
                       isCompleted ? 'border-emerald-500/30' : ''
                     }`}
                     style={{
@@ -603,18 +621,19 @@ export const HabitsView: React.FC = () => {
                     {/* Bottom Row: Stepper Controls & Quick Check-in Button */}
                     <div className="flex items-center justify-between pt-1">
                       {/* Tactile Micro-Stepper */}
-                      <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/8 shadow-inner">
-                        <button
-                          type="button"
+                      <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-2xl border border-white/8 shadow-inner">
+                        <GlassButton
+                          size="icon"
+                          variant="subtle"
                           onClick={(e) => {
                             e.stopPropagation();
                             decrementHabit(habit.id);
                           }}
                           disabled={count <= 0}
-                          className="w-7.5 h-7.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-20 text-zinc-300 flex items-center justify-center pressable cursor-pointer transition-colors"
+                          className="w-7.5 h-7.5 rounded-xl disabled:opacity-25"
                         >
                           <Minus className="w-3 h-3 stroke-[2.5]" />
-                        </button>
+                        </GlassButton>
 
                         <div className="px-2 min-w-16 text-center">
                           <span className="font-mono text-xs font-bold text-white tabular-nums">
@@ -626,40 +645,36 @@ export const HabitsView: React.FC = () => {
                           </span>
                         </div>
 
-                        <button
-                          type="button"
+                        <GlassButton
+                          size="icon"
+                          variant="subtle"
                           onClick={(e) => {
                             e.stopPropagation();
                             incrementHabit(habit.id, e);
                           }}
-                          className="w-7.5 h-7.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white flex items-center justify-center pressable cursor-pointer transition-colors"
+                          className="w-7.5 h-7.5 rounded-xl"
                         >
                           <Plus className="w-3 h-3 stroke-[2.5]" />
-                        </button>
+                        </GlassButton>
                       </div>
 
                       {/* Check-In / Completed Action */}
-                      <motion.button
-                        whileHover={{ scale: 1.03 }}
-                        whileTap={{ scale: 0.97 }}
-                        type="button"
+                      <GlassButton
+                        size="sm"
+                        variant={isCompleted ? 'subtle' : 'prominent'}
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleHabit(habit.id, e);
                         }}
-                        className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold pressable transition-colors border cursor-pointer ${
+                        className={
                           isCompleted
-                            ? 'shadow-md border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
-                            : 'hover:border-white/20 text-white'
-                        }`}
-                        style={{
-                          backgroundColor: isCompleted ? undefined : 'var(--bg-subtle)',
-                          borderColor: isCompleted ? undefined : 'var(--border-card)',
-                        }}
+                            ? 'h-8 px-3 rounded-full border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            : 'h-8 px-3.5 rounded-full'
+                        }
                       >
                         <Check className="w-3 h-3 stroke-[2.5]" />
                         <span>{isCompleted ? 'Completed' : 'Check In'}</span>
-                      </motion.button>
+                      </GlassButton>
                     </div>
                   </div>
                 );
@@ -668,6 +683,18 @@ export const HabitsView: React.FC = () => {
           )}
         </AnimatePresence>
       )}
+
+      {/* Per-Habit Analytics & History Sheet */}
+      <HabitAnalyticsSheet
+        habit={inspectedHabit}
+        habitLogs={habitLogs}
+        onClose={() => setInspectedHabitId(null)}
+        onEdit={(h) => openEditHabitModal(h)}
+        onDelete={(h) => handleDeleteHabit(h.id, h.name)}
+        onIncrement={(id, e) => incrementHabit(id, e)}
+        onDecrement={(id) => decrementHabit(id)}
+        onToggle={(id, e) => toggleHabit(id, e)}
+      />
     </div>
   );
 };

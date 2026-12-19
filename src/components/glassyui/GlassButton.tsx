@@ -17,7 +17,7 @@ const BUTTON_VARIANTS: Record<'subtle' | 'standard' | 'prominent', string> = {
   standard:
     'glass-expo-interactive text-white border-white/16',
   prominent:
-    'glass-expo-accent text-white font-bold border-white/30',
+    'glass-expo-accent font-bold border-white/25',
 };
 
 const BUTTON_SIZES: Record<'sm' | 'md' | 'icon', string> = {

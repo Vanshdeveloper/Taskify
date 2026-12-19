@@ -16,14 +16,24 @@ import {
   Volume2,
   VolumeX,
   Moon,
+  Shield,
+  PanelTop,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar } from '@capacitor/status-bar';
 import { useFocusTimer } from '../../hooks/useFocusTimer';
+import { focusTimerStore } from '../../utils/focusTimer';
+import { sanitizeBlockedApps } from '../../utils/focusShield';
+import { buildCircularWavyProgressPath, shouldStartAutoDimTimer } from '../../utils/wavyRing';
 import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
-import { APPLE_SPRINGS } from '../../utils/motion';
-import { TaskifyNativeWidget } from '../../utils/widgetSync';
+import { APPLE_SPRINGS, SIGNATURE_TRANSITIONS } from '../../utils/motion';
+import {
+  TaskifyNativeWidget,
+  requestAddQuickSettingsTileSafe,
+  syncNativeTimer,
+} from '../../utils/widgetSync';
+import { GlassButton } from '../glassyui/GlassButton';
 
 interface PomodoroPresetOption {
   id: string;
@@ -56,35 +66,61 @@ interface PomodoroFullscreenModalProps {
 }
 
 export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = ({ isOpen, onClose }) => {
-  const {
-    status,
-    mode,
-    formattedTime,
-    progress,
-    remainingSeconds,
-    isMuted,
-    start,
-    pause,
-    resume,
-    reset,
-    setCustomDuration,
-    toggleMute,
-  } = useFocusTimer();
+    const {
+      status,
+      mode,
+      durationSeconds,
+      formattedTime,
+      progress,
+      remainingSeconds,
+      activeTaskId,
+      isMuted,
+      start,
+      pause,
+      resume,
+      reset,
+      setCustomDuration,
+      toggleMute,
+    } = useFocusTimer();
 
-  const { settings, updateSettings } = useApp();
+  const { settings, updateSettings, tasks, openFocusShield } = useApp();
+  const shieldAppsCount = useMemo(
+    () => sanitizeBlockedApps(settings.focusBlockedApps).length,
+    [settings.focusBlockedApps]
+  );
+  const isShieldArmed = Boolean(settings.focusLockEnabled) && shieldAppsCount > 0;
+  const boundTask = useMemo(
+    () => (activeTaskId ? tasks.find((t) => t.id === activeTaskId) ?? null : null),
+    [activeTaskId, tasks]
+  );
   const [localEdgeProgress, setLocalEdgeProgress] = useState<boolean | null>(null);
   const isEdgeProgressOn = localEdgeProgress !== null ? localEdgeProgress : (settings.focusEdgeProgress !== false);
+  const [localAutoDim, setLocalAutoDim] = useState<boolean | null>(null);
+  const isAutoDimOn = localAutoDim !== null ? localAutoDim : (settings.focusAutoDim !== false);
 
   useEffect(() => {
     setLocalEdgeProgress(null);
   }, [settings.focusEdgeProgress]);
 
+  useEffect(() => {
+    setLocalAutoDim(null);
+  }, [settings.focusAutoDim]);
+
   const [isDimmed, setIsDimmed] = useState(false);
-  const [selectedPresetSeconds, setSelectedPresetSeconds] = useState<number>(25 * 60);
+  const [selectedPresetSeconds, setSelectedPresetSeconds] = useState<number>(
+    () => durationSeconds || 25 * 60
+  );
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [customMinutes, setCustomMinutes] = useState(25);
-  const [customSecondsInput, setCustomSecondsInput] = useState(0);
+  const [customMinutes, setCustomMinutes] = useState(() => Math.floor((durationSeconds || 25 * 60) / 60));
+  const [customSecondsInput, setCustomSecondsInput] = useState(() => (durationSeconds || 25 * 60) % 60);
+  const [quickTileNotice, setQuickTileNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (durationSeconds > 0) {
+      setSelectedPresetSeconds(durationSeconds);
+    }
+  }, [durationSeconds]);
 
   const isCustomSelected = !POMODORO_PRESETS.some((p) => p.seconds === selectedPresetSeconds);
   const [isDesktop, setIsDesktop] = useState(() => {
@@ -114,19 +150,19 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     return () => window.removeEventListener('resize', updateSize);
   }, []);
 
-  // Reset inactivity timer (Auto-dims into pitch-black OLED mode after 5s when running)
+  // Reset inactivity timer (Auto-dims into pitch-black OLED mode after 5s when running and enabled)
   const resetInactivityTimer = useCallback(() => {
     setIsDimmed(false);
     if (inactivityTimerRef.current) {
       clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
     }
-    // Auto-dim into pitch-black mode after 5 seconds of inactivity when timer is actively running
-    if (status === 'running') {
+    if (shouldStartAutoDimTimer(status, isAutoDimOn)) {
       inactivityTimerRef.current = setTimeout(() => {
         setIsDimmed(true);
       }, 5000);
     }
-  }, [status]);
+  }, [status, isAutoDimOn]);
 
   const handleSelectPresetSeconds = useCallback((secs: number) => {
     feedback.playClick();
@@ -219,11 +255,10 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     };
   }, [isOpen, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
 
-  // Mobile Native Immersive Mode & Status Bar Removal
+  // Mobile Native Immersive Mode: stay steadily immersive while modal is open
+  // so pressing Start / Pause / Reset / Auto-Dim never shifts safe-area heights or realigns UI.
   useEffect(() => {
     if (!isOpen || isDesktop) return;
-
-    const shouldHideBars = isDimmed || status === 'running';
 
     const setImmersive = async (active: boolean) => {
       if (isImmersiveActiveRef.current === active) return;
@@ -246,8 +281,20 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       }
     };
 
-    setImmersive(shouldHideBars);
-  }, [isOpen, isDimmed, status, isDesktop]);
+    void setImmersive(true);
+  }, [isOpen, isDesktop]);
+
+  // Restore system bars cleanly whenever modal closes or unmounts
+  useEffect(() => {
+    if (isOpen) return;
+    if (isImmersiveActiveRef.current && Capacitor.isNativePlatform()) {
+      isImmersiveActiveRef.current = false;
+      StatusBar.show().catch(() => {});
+      if (typeof TaskifyNativeWidget.setImmersiveMode === 'function') {
+        TaskifyNativeWidget.setImmersiveMode({ enabled: false }).catch(() => {});
+      }
+    }
+  }, [isOpen]);
 
   // Restore system bars on unmount / modal close
   useEffect(() => {
@@ -347,10 +394,39 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
   const progressRatio = Math.max(0, Math.min(1, progress));
   const strokeDashoffset = perimeter * (1 - progressRatio);
 
-  // Desktop Precision circular dial math
-  const dialRadius = 96;
-  const dialCircumference = 2 * Math.PI * dialRadius;
-  const dialOffset = dialCircumference * (1 - progressRatio);
+  // Minimal Circular Wavy Timer geometry (computed strictly when progress changes)
+  const desktopDialSize = 248;
+  const desktopDialRadius = 104;
+  const mobileDialSize = 276;
+  const mobileDialRadius = 116;
+
+  const desktopWavyPath = useMemo(
+    () =>
+      buildCircularWavyProgressPath({
+        cx: desktopDialSize / 2,
+        cy: desktopDialSize / 2,
+        radius: desktopDialRadius,
+        progress: progressRatio,
+        amplitude: 3.4,
+        waveCount: 16,
+        samples: 160,
+      }),
+    [progressRatio]
+  );
+
+  const mobileWavyPath = useMemo(
+    () =>
+      buildCircularWavyProgressPath({
+        cx: mobileDialSize / 2,
+        cy: mobileDialSize / 2,
+        radius: mobileDialRadius,
+        progress: progressRatio,
+        amplitude: 3.8,
+        waveCount: 16,
+        samples: 160,
+      }),
+    [progressRatio]
+  );
 
   const handleToggleTimer = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -362,6 +438,15 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     } else {
       start();
     }
+    const afterSnap = focusTimerStore.getSnapshot();
+    void syncNativeTimer(
+      afterSnap.status === 'running',
+      afterSnap.remainingSeconds,
+      afterSnap.durationSeconds,
+      Math.round(afterSnap.durationSeconds / 60),
+      afterSnap.mode,
+      boundTask?.title ?? null
+    );
     resetInactivityTimer();
   };
 
@@ -389,7 +474,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     <AnimatePresence>
       {isSettingsOpen && (
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none touch-manipulation"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/85 select-none touch-manipulation"
           onClick={(e) => {
             e.stopPropagation();
             feedback.playClick();
@@ -449,13 +534,14 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                 role="switch"
                 aria-checked={isEdgeProgressOn}
                 onClick={(e) => handleToggleEdgeProgress(e)}
-                className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center shrink-0 ${
-                  isEdgeProgressOn ? 'bg-[#F26A36] justify-end' : 'bg-zinc-700 justify-start'
+                className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                  isEdgeProgressOn ? 'bg-[#F26A36]' : 'bg-zinc-700'
                 }`}
               >
                 <motion.div
-                  layout
-                  transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                  initial={false}
+                  animate={{ x: isEdgeProgressOn ? 20 : 0 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
                   className="w-5 h-5 rounded-full bg-white shadow-md"
                 />
               </button>
@@ -580,30 +666,99 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                   feedback.playClick();
                   toggleMute();
                 }}
-                className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center shrink-0 ${
-                  !isMuted ? 'bg-[#F26A36] justify-end' : 'bg-zinc-700 justify-start'
+                className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                  !isMuted ? 'bg-[#F26A36]' : 'bg-zinc-700'
                 }`}
               >
                 <motion.div
-                  layout
-                  transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                  initial={false}
+                  animate={{ x: !isMuted ? 20 : 0 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
                   className="w-5 h-5 rounded-full bg-white shadow-md"
                 />
               </button>
             </div>
 
-            {/* Section 5: OLED Pitch-Black Auto-Dim Hint */}
-            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/8 flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-zinc-800 border border-white/10 flex items-center justify-center shrink-0 text-zinc-400">
-                <Moon className="w-4 h-4" />
+            {/* Section 5: 5-Second OLED Auto Screen-Off Toggle */}
+            <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/8 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-zinc-800 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
+                  <Moon className="w-4 h-4" />
+                </div>
+                <div className="flex flex-col text-left min-w-0">
+                  <span className="text-xs font-semibold text-zinc-200">5s Auto Screen-Off</span>
+                  <span className="text-[10px] text-zinc-500 leading-tight">
+                    Turn screen pitch-black after 5s while timer runs. Tap to wake.
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-col text-left">
-                <span className="text-xs font-semibold text-zinc-200">5-Second OLED Auto-Dim</span>
-                <span className="text-[10px] text-zinc-500 leading-tight">
-                  Display switches to pitch-black power saver after 5s when timer runs. Tap screen to wake.
-                </span>
-              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isAutoDimOn}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  const nextVal = !isAutoDimOn;
+                  setLocalAutoDim(nextVal);
+                  feedback.playClick();
+                  await updateSettings({ focusAutoDim: nextVal });
+                }}
+                className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                  isAutoDimOn ? 'bg-[#F26A36]' : 'bg-zinc-700'
+                }`}
+              >
+                <motion.div
+                  initial={false}
+                  animate={{ x: isAutoDimOn ? 20 : 0 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
+                  className="w-5 h-5 rounded-full bg-white shadow-md"
+                />
+              </button>
             </div>
+
+            {/* Section 6: Android Control Center Focus Tile Pin */}
+            {Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && (
+              <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/8 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center shrink-0 text-orange-400">
+                      <PanelTop className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold text-white block">Control Center Quick Tile</span>
+                      <span className="text-[10px] text-zinc-400 block truncate">
+                        Start Focus Time from Android Quick Settings
+                      </span>
+                    </div>
+                  </div>
+                  <GlassButton
+                    size="sm"
+                    variant="prominent"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      feedback.playClick();
+                      const res = await requestAddQuickSettingsTileSafe();
+                      if (res.status === 'added') {
+                        setQuickTileNotice('Focus Time tile added to Quick Settings.');
+                      } else if (res.status === 'already_added') {
+                        setQuickTileNotice('Focus Time tile is already pinned.');
+                      } else if (!res.supported) {
+                        setQuickTileNotice('Swipe down Quick Settings twice -> Edit -> drag "Focus Time".');
+                      } else {
+                        setQuickTileNotice('Pin cancelled — you can add "Focus Time" in Quick Settings edit mode.');
+                      }
+                    }}
+                    className="h-8 px-3 rounded-full text-[11px] shrink-0"
+                  >
+                    Pin Tile
+                  </GlassButton>
+                </div>
+                {quickTileNotice && (
+                  <p className="text-[10px] font-mono text-zinc-300 leading-relaxed">{quickTileNotice}</p>
+                )}
+              </div>
+            )}
 
             {/* Done Button */}
             <button
@@ -631,20 +786,19 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     <AnimatePresence>
       {isCustomModalOpen && (
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none touch-manipulation"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 select-none touch-manipulation"
           onClick={(e) => {
             e.stopPropagation();
             setIsCustomModalOpen(false);
           }}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={SIGNATURE_TRANSITIONS.sheet}
             className="w-full max-w-sm rounded-3xl bg-zinc-900 border border-white/15 p-5 shadow-2xl flex flex-col gap-4 text-left relative z-10"
             onClick={(e) => e.stopPropagation()}
-            style={{ willChange: 'transform, opacity', transform: 'translateZ(0)' }}
           >
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center gap-2">
@@ -752,11 +906,11 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     return createPortal(
       <AnimatePresence>
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-4 select-none touch-manipulation"
+          className="fixed inset-0 z-[90] flex flex-col items-center justify-center p-4 select-none touch-manipulation"
           style={{
-            backgroundColor: isDimmed ? '#000000' : 'rgba(0, 0, 0, 0.65)',
-            backdropFilter: isDimmed ? 'none' : 'blur(24px) saturate(180%)',
-            WebkitBackdropFilter: isDimmed ? 'none' : 'blur(24px) saturate(180%)',
+            backgroundColor: isDimmed ? '#000000' : 'rgba(0, 0, 0, 0.86)',
+            backdropFilter: isDimmed ? 'none' : 'blur(var(--lg-blur, 18px)) saturate(180%)',
+            WebkitBackdropFilter: isDimmed ? 'none' : 'blur(var(--lg-blur, 18px)) saturate(180%)',
             transition: 'background-color 0.45s ease',
             cursor: isDimmed ? 'pointer' : 'default',
           }}
@@ -824,7 +978,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
             onClick={(e) => e.stopPropagation()}
           >
             {/* Clean Header: Session Status Pill, Settings Button, Close Button */}
-            <div className="w-full flex items-center justify-between mb-5">
+            <div className="w-full flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 px-3 py-1 rounded-full glass-expo-pill text-xs font-semibold text-zinc-300">
                 <span
                   className={`w-2 h-2 rounded-full bg-[#F26A36] ${
@@ -841,77 +995,110 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <GlassButton
+                  size="sm"
+                  variant={isShieldArmed ? 'prominent' : 'subtle'}
+                  onClick={() => {
+                    feedback.playClick();
+                    openFocusShield();
+                  }}
+                  className="h-8 px-2.5 rounded-full text-[11px]"
+                  title="Configure App Shield"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{shieldAppsCount > 0 ? `Shield (${shieldAppsCount})` : 'Shield'}</span>
+                </GlassButton>
+
+                <GlassButton
+                  size="icon"
+                  variant="subtle"
                   onClick={() => {
                     feedback.playClick();
                     setIsSettingsOpen(true);
                   }}
-                  className={`w-8 h-8 rounded-full glass-expo-interactive flex items-center justify-center cursor-pointer transition-colors ${
-                    isSettingsOpen
-                      ? 'text-orange-400 border-orange-500/40 bg-orange-500/20'
-                      : 'text-zinc-400 hover:text-white'
+                  className={`w-8 h-8 ${
+                    isSettingsOpen ? 'text-orange-400 border-orange-500/40 bg-orange-500/20' : ''
                   }`}
                   title="Timer & Display Settings"
                 >
                   <Settings className="w-3.5 h-3.5" />
-                </button>
+                </GlassButton>
 
-                <button
-                  type="button"
+                <GlassButton
+                  size="icon"
+                  variant="subtle"
                   onClick={() => {
                     feedback.playClick();
                     onClose();
                   }}
-                  className="w-8 h-8 rounded-full glass-expo-interactive flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
+                  className="w-8 h-8"
                   aria-label="Close Focus Dialog"
                   title="Close to Background (Esc)"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </GlassButton>
               </div>
             </div>
 
-            {/* Precision Circular Dial */}
-            <div className="relative w-[230px] h-[230px] flex items-center justify-center my-2">
-              <svg className="w-[230px] h-[230px] -rotate-90">
-                {/* Track Circle */}
-                <circle
-                  cx="115"
-                  cy="115"
-                  r={dialRadius}
-                  fill="none"
-                  stroke="rgba(255, 255, 255, 0.08)"
-                  strokeWidth="10"
-                />
-                {/* Progress Circle with Glow */}
-                <circle
-                  cx="115"
-                  cy="115"
-                  r={dialRadius}
-                  fill="none"
-                  stroke="#F26A36"
-                  strokeWidth="10"
-                  strokeDasharray={dialCircumference}
-                  strokeDashoffset={dialOffset}
-                  strokeLinecap="round"
-                  style={{
-                    filter: 'drop-shadow(0 0 10px rgba(242, 106, 54, 0.65))',
-                    transition: 'stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1)',
+            {boundTask && (
+              <div className="mb-3 px-3 py-1 rounded-full bg-orange-500/12 border border-orange-500/25 flex items-center gap-2 max-w-full">
+                <span className="text-[11px] font-semibold text-orange-200 truncate max-w-[240px]">
+                  {boundTask.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    feedback.playClick();
+                    focusTimerStore.unbindTask();
                   }}
+                  className="text-orange-300/70 hover:text-white cursor-pointer"
+                  title="Clear linked task"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {/* Minimal Circular Wavy Timer Dial */}
+            <div className="relative w-[248px] h-[248px] flex items-center justify-center my-3">
+              <svg
+                width={desktopDialSize}
+                height={desktopDialSize}
+                viewBox={`0 0 ${desktopDialSize} ${desktopDialSize}`}
+                className="w-[248px] h-[248px]"
+                aria-hidden="true"
+              >
+                <circle
+                  cx={desktopDialSize / 2}
+                  cy={desktopDialSize / 2}
+                  r={desktopDialRadius}
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.09)"
+                  strokeWidth="4"
                 />
+                {desktopWavyPath && (
+                  <path
+                    d={desktopWavyPath}
+                    fill="none"
+                    stroke="#F26A36"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
               </svg>
 
-              {/* Dial Interior Content: Bell + Time + Mode */}
+              {/* Dial Interior Content: Finish Time, iOS Numerals & Mode */}
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <div className="flex items-center gap-1.5 text-zinc-400 text-xs font-semibold mb-1">
-                  <Bell className="w-3.5 h-3.5 fill-current text-zinc-400" />
-                  <span className="tabular-nums font-mono">{finishTimeStr}</span>
+                <div className="flex items-center gap-1.5 text-zinc-400 text-xs font-medium mb-1.5">
+                  <Bell className="w-3 h-3 fill-current text-zinc-500" />
+                  <span className="tabular-nums font-sans">{finishTimeStr}</span>
                 </div>
 
                 <span
-                  className="font-mono text-5xl font-black text-white tabular-nums tracking-[-0.04em] leading-none"
+                  className="font-sans text-5xl font-light text-white tabular-nums tracking-[-0.045em] leading-none"
                   style={{
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif',
                     fontFeatureSettings: '"tnum"',
                     fontVariantNumeric: 'tabular-nums',
                   }}
@@ -919,8 +1106,8 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                   {formattedTime}
                 </span>
 
-                <span className="text-[11px] font-bold tracking-widest text-orange-400/90 uppercase mt-2">
-                  {mode === 'focus' ? 'Focus Session' : 'Short Break'}
+                <span className="text-[11px] font-medium tracking-[0.16em] text-zinc-500 uppercase mt-2.5">
+                  {mode === 'focus' ? 'Focus' : mode === 'shortBreak' ? 'Short Break' : 'Long Break'}
                 </span>
               </div>
             </div>
@@ -1023,7 +1210,9 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
 
             {/* Tactile Inactivity Hint */}
             <p className="text-[10px] text-zinc-600 font-medium tracking-wide mt-3 text-center">
-              Turns off screen in 5s • Move mouse or tap to wake
+              {isAutoDimOn
+                ? 'Turns off screen in 5s • Move mouse or tap to wake'
+                : 'Screen stays on while timer runs'}
             </p>
           </motion.div>
         </div>
@@ -1040,11 +1229,11 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
   return createPortal(
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-50 overflow-hidden flex flex-col items-center justify-between select-none touch-manipulation cursor-pointer"
+        className="fixed inset-0 z-[90] overflow-hidden flex flex-col items-center justify-between select-none touch-manipulation cursor-pointer"
         style={{
           backgroundColor: '#000000', // Pure OLED Pitch Black (pixels 100% off)
-          paddingTop: isDimmed ? '0px' : 'calc(env(safe-area-inset-top, 0px) + 16px)',
-          paddingBottom: isDimmed ? '0px' : 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
         }}
         onClick={() => {
           // Single tap wakes up UI if dimmed, or resets inactivity timer
@@ -1110,105 +1299,146 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                variant={isShieldArmed ? 'prominent' : 'subtle'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  feedback.playClick();
+                  openFocusShield();
+                }}
+                className="h-8 px-2.5 rounded-full text-[11px]"
+                title="Configure App Shield"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>{shieldAppsCount > 0 ? `Shield (${shieldAppsCount})` : 'Shield'}</span>
+              </GlassButton>
+
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={(e) => {
                   e.stopPropagation();
                   feedback.playClick();
                   setIsSettingsOpen(true);
                 }}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center pressable active:scale-95 cursor-pointer transition-colors ${
-                  isSettingsOpen
-                    ? 'bg-orange-500/20 text-orange-400 border-orange-500/40'
-                    : 'bg-zinc-900 border-white/10 text-zinc-400 hover:text-white'
+                className={`w-8 h-8 ${
+                  isSettingsOpen ? 'text-orange-400 border-orange-500/40 bg-orange-500/20' : ''
                 }`}
                 title="Timer & Display Settings"
               >
                 <Settings className="w-3.5 h-3.5" />
-              </button>
+              </GlassButton>
 
-              <button
-                type="button"
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={(e) => {
                   e.stopPropagation();
                   feedback.playClick();
                   onClose();
                 }}
-                className="w-8 h-8 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white pressable active:scale-95 cursor-pointer"
+                className="w-8 h-8"
                 aria-label="Close Fullscreen Timer"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </GlassButton>
             </div>
           </div>
 
           {/* Top Pill Capsule: Compact Pill */}
-          <div className="flex items-center gap-4 px-4 py-2 rounded-full bg-[#111113] border border-white/10 shadow-lg mb-4">
-            {/* Mini Progress Ring */}
-            <div className="relative w-6 h-6 flex items-center justify-center">
-              <svg className="w-6 h-6 -rotate-90">
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  stroke="rgba(242, 106, 54, 0.2)"
-                  strokeWidth="2.5"
-                  fill="none"
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  stroke="#F26A36"
-                  strokeWidth="2.5"
-                  strokeDasharray={2 * Math.PI * 9}
-                  strokeDashoffset={2 * Math.PI * 9 * (1 - progressRatio)}
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </svg>
-            </div>
-            <span className="font-mono text-sm font-bold text-orange-400 tabular-nums">
-              {formattedTime}
-            </span>
-          </div>
-
-          {/* Center Dynamic Island / Live Activity Card (Image Reference Replica) */}
-          <div className="relative w-full rounded-[2.5rem] bg-black p-6 sm:p-7 border border-white/10 shadow-2xl flex flex-col items-center justify-center overflow-hidden">
-            {/* Glowing Orange Perimeter Arc matching Reference Photo */}
-            <svg
-              className="absolute inset-0 w-full h-full pointer-events-none"
-              style={{ filter: 'drop-shadow(0 0 5px rgba(242, 106, 54, 0.6))' }}
+          {boundTask && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mb-2 px-3 py-1 rounded-full bg-orange-500/15 border border-orange-500/25 flex items-center gap-1.5 max-w-full"
             >
-              <rect
-                x="4"
-                y="4"
-                width="calc(100% - 8px)"
-                height="calc(100% - 8px)"
-                rx="36"
-                ry="36"
-                fill="none"
-                stroke="#F26A36"
-                strokeWidth="3.5"
-                strokeDasharray="180 80 500 80"
-                strokeLinecap="round"
-              />
-            </svg>
+              <span className="text-[11px] font-semibold text-orange-200 truncate max-w-[220px]">
+                {boundTask.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  feedback.playClick();
+                  focusTimerStore.unbindTask();
+                }}
+                className="text-orange-300/75 hover:text-white cursor-pointer"
+                aria-label="Clear linked task"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          {/* Centerpiece Minimal Circular Wavy Timer */}
+          <div className="flex flex-col items-center justify-center my-auto w-full">
+            <div className="relative w-[276px] h-[276px] flex items-center justify-center">
+              <svg
+                width={mobileDialSize}
+                height={mobileDialSize}
+                viewBox={`0 0 ${mobileDialSize} ${mobileDialSize}`}
+                className="w-[276px] h-[276px]"
+                aria-hidden="true"
+              >
+                <circle
+                  cx={mobileDialSize / 2}
+                  cy={mobileDialSize / 2}
+                  r={mobileDialRadius}
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.09)"
+                  strokeWidth="4"
+                />
+                {mobileWavyPath && (
+                  <path
+                    d={mobileWavyPath}
+                    fill="none"
+                    stroke="#F26A36"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </svg>
 
-            {/* Bell Icon + Expected Finish Time */}
-            <div className="flex items-center gap-1.5 text-zinc-400 text-xs font-semibold mb-2">
-              <Bell className="w-3.5 h-3.5 fill-current text-zinc-400" />
-              <span className="tabular-nums font-mono">{finishTimeStr}</span>
+              {/* Calm Open Dial Center */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <div className="flex items-center gap-1.5 text-zinc-500 text-xs font-medium mb-2">
+                  <Bell className="w-3 h-3 fill-current text-zinc-500" />
+                  <span className="tabular-nums font-sans">{finishTimeStr}</span>
+                </div>
+
+                <span
+                  className="font-sans text-6xl font-light text-white tabular-nums tracking-[-0.045em] leading-none"
+                  style={{
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif',
+                    fontFeatureSettings: '"tnum"',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {formattedTime}
+                </span>
+
+                <span className="text-[11px] font-medium tracking-[0.18em] text-zinc-500 uppercase mt-3">
+                  {mode === 'focus' ? 'Focus' : mode === 'shortBreak' ? 'Short Break' : 'Long Break'}
+                </span>
+              </div>
             </div>
 
-            {/* Interactive Control Row: Pause || , 13:12 Timer , Cancel ✕ */}
-            <div className="w-full flex items-center justify-between px-2 sm:px-4 py-2">
-              {/* Left Play / Pause Circular Button */}
+            {/* Clean Minimalist Circular Controls */}
+            <div className="flex items-center justify-center gap-6 mt-9">
+              <button
+                type="button"
+                onClick={handleReset}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="w-13 h-13 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-zinc-300 pressable active:scale-95 transition-transform cursor-pointer"
+                aria-label="Reset Timer"
+              >
+                <RotateCcw className="w-5 h-5" />
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleTimer}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#242426] hover:bg-[#2C2C2E] border border-white/10 flex items-center justify-center text-white pressable shadow-lg active:scale-90 transition-transform cursor-pointer"
+                className="w-16 h-16 rounded-full bg-[#F26A36] hover:bg-[#ff7944] text-white flex items-center justify-center pressable active:scale-95 transition-transform cursor-pointer shadow-[0_6px_22px_rgba(242,106,54,0.38)]"
                 aria-label={status === 'running' ? 'Pause Timer' : 'Start Timer'}
               >
                 {status === 'running' ? (
@@ -1216,33 +1446,6 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                 ) : (
                   <Play className="w-7 h-7 fill-white stroke-none ml-0.5" />
                 )}
-              </button>
-
-              {/* Center Hero Countdown & Subtitle */}
-              <div className="flex flex-col items-center">
-                <span
-                  className="font-mono text-5xl sm:text-6xl font-black text-white tabular-nums tracking-[-0.04em] leading-none"
-                  style={{
-                    fontFeatureSettings: '"tnum"',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {formattedTime}
-                </span>
-                <span className="text-zinc-400 text-xs font-semibold tracking-wide uppercase mt-1.5">
-                  Timer
-                </span>
-              </div>
-
-              {/* Right Cancel / Reset Circular Button */}
-              <button
-                type="button"
-                onClick={handleReset}
-                onPointerDown={(e) => e.stopPropagation()}
-                className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#3B1416] hover:bg-[#4A191C] border border-red-500/20 flex items-center justify-center text-red-500 pressable shadow-lg active:scale-90 transition-transform cursor-pointer"
-                aria-label="Reset Timer"
-              >
-                <X className="w-7 h-7 stroke-[3]" />
               </button>
             </div>
           </div>
@@ -1293,7 +1496,9 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
 
           {/* Tactile Inactivity Hint */}
           <p className="text-[10px] text-zinc-600 font-medium tracking-wide pb-1">
-            Turns off screen in 5s • Tap anywhere to wake
+            {isAutoDimOn
+              ? 'Turns off screen in 5s • Tap anywhere to wake'
+              : 'Screen stays on while timer runs'}
           </p>
         </motion.div>
       </div>

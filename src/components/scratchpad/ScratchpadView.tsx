@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FLUID_SPRINGS } from '../../utils/motion';
+import { FLUID_SPRINGS, SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import {
   Plus,
   Search,
@@ -40,6 +40,7 @@ import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
 import { sanitizeNoteHtml } from '../../utils/sanitizeHtml';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
+import { MicroScrollIndicator } from '../ui/MicroScrollIndicator';
 
 const NOTE_COLORS = [
   { label: 'Terracotta', value: '#f26a36' },
@@ -233,6 +234,8 @@ export const ScratchpadView: React.FC = () => {
   const undoRedoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTitleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const editorScrollRef = useRef<HTMLDivElement | null>(null);
+  const notesListScrollRef = useRef<HTMLDivElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
 
   // Robust In-Memory Undo & Redo History Stacks
@@ -976,22 +979,36 @@ export const ScratchpadView: React.FC = () => {
     }
 
     return (
-      <div className={`flex-1 flex flex-col h-full overflow-hidden ${
-        paperTheme === 'light'
-          ? 'notepad-paper-light bg-[#fcfbf9] text-zinc-900'
-          : isMobileMode
-          ? 'bg-black text-white'
-          : 'bg-transparent text-white'
-      }`}>
+      <div
+        data-no-swipe="true"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerMove={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+        onPointerCancel={(e) => e.stopPropagation()}
+        className={`no-tab-swipe flex-1 flex flex-col h-full overflow-hidden ${
+          paperTheme === 'light'
+            ? 'notepad-paper-light bg-[#fcfbf9] text-zinc-900'
+            : 'bg-transparent text-white'
+        }`}
+        style={
+          paperTheme === 'dark' && isMobileMode
+            ? { backgroundColor: 'var(--bg-canvas)' }
+            : undefined
+        }
+      >
         {/* Editor Top Bar: Back (Mobile), Autosave Pill, Tools */}
         <div
           className={`px-3 sm:px-4 py-2.5 flex items-center justify-between border-b gap-2 shrink-0 select-none min-w-0 ${
             paperTheme === 'light'
               ? 'bg-[#f4f3f0] border-zinc-300/80 text-zinc-900'
-              : 'bg-black/40 border-white/8 text-white'
+              : 'border-white/8 text-white'
           }`}
           style={{
             paddingTop: isMobileMode ? 'max(var(--sat, 0px), 12px)' : undefined,
+            backgroundColor:
+              paperTheme === 'dark'
+                ? 'color-mix(in srgb, var(--bg-card) 85%, transparent)'
+                : undefined,
           }}
         >
           {/* Left: Mobile Back Button + Save Status */}
@@ -1360,12 +1377,14 @@ export const ScratchpadView: React.FC = () => {
         </div>
 
         {/* Scrollable Document Canvas (Title + Body + Study Deck) */}
-        <div
-          className={`flex-1 overflow-y-auto px-6 sm:px-10 py-6 sm:py-8 flex flex-col gap-4 ${
-            paperTheme === 'light' ? 'bg-[#fcfbf9]' : ''
-          }`}
-          onClick={closeAllTrays}
-        >
+        <div className="relative flex-1 min-h-0 flex">
+          <div
+            ref={editorScrollRef}
+            className={`flex-1 overflow-y-auto micro-scrollbar px-6 sm:px-10 py-6 sm:py-8 flex flex-col gap-4 ${
+              paperTheme === 'light' ? 'bg-[#fcfbf9]' : ''
+            }`}
+            onClick={closeAllTrays}
+          >
           {/* Note Title Input */}
           <input
             id="note-title-input"
@@ -1392,7 +1411,9 @@ export const ScratchpadView: React.FC = () => {
             onKeyDown={handleEditorKeyDown}
             onBlur={flushSaveNow}
             data-placeholder="Start typing your note... Notes autosave continuously as you write."
-            className={`w-full flex-1 bg-transparent text-base sm:text-lg leading-relaxed font-body focus:outline-none min-h-[260px] pb-24 rich-note-editor ${
+            className={`w-full shrink-0 bg-transparent text-base sm:text-lg leading-relaxed font-body focus:outline-none min-h-[220px] rich-note-editor ${
+              editIsTwoSided ? 'pb-4' : 'pb-24'
+            } ${
               paperTheme === 'light' ? 'text-zinc-900 placeholder-zinc-400' : 'text-zinc-100 placeholder-zinc-500'
             }`}
             style={{
@@ -1404,19 +1425,28 @@ export const ScratchpadView: React.FC = () => {
           {/* Hybrid Study / Flashcard Flip Side Drawer */}
           {editIsTwoSided && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className={`rounded-2xl p-4 border flex flex-col gap-2 mt-4 ${
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={SIGNATURE_TRANSITIONS.overlay}
+              className={`shrink-0 relative z-10 rounded-2xl p-4 border flex flex-col gap-3 mt-4 mb-16 sm:mb-8 shadow-lg ${
                 paperTheme === 'light'
-                  ? 'border-zinc-300 bg-zinc-100/90 text-zinc-900 shadow-sm'
-                  : 'border-white/10 bg-white/[0.03] text-white'
+                  ? 'border-zinc-300 bg-[#f0eee9] text-zinc-900 shadow-sm'
+                  : 'text-white'
               }`}
+              style={
+                paperTheme === 'dark'
+                  ? {
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-card, rgba(255, 255, 255, 0.14))',
+                    }
+                  : undefined
+              }
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <RotateCw className="w-4 h-4 text-amber-500" />
-                  <span className={`text-xs font-bold uppercase tracking-wider ${
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <RotateCw className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span className={`text-xs font-bold uppercase tracking-wider leading-tight ${
                     paperTheme === 'light' ? 'text-zinc-900' : 'text-white'
                   }`}>
                     Flashcard Flip Side (Answer / Back of Card)
@@ -1431,9 +1461,10 @@ export const ScratchpadView: React.FC = () => {
                     const idx = filteredNotes.findIndex((n) => n.id === activeNoteId);
                     setPresentingIndex(idx >= 0 ? idx : 0);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white shadow-md pressable cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] shadow-md pressable cursor-pointer whitespace-nowrap shrink-0"
+                  style={{ color: 'var(--accent-foreground, #ffffff)' }}
                 >
-                  <Play className="w-3 h-3 fill-current" />
+                  <Play className="w-3 h-3 fill-current shrink-0" />
                   <span>Present Deck</span>
                 </button>
               </div>
@@ -1455,6 +1486,12 @@ export const ScratchpadView: React.FC = () => {
               />
             </motion.div>
           )}
+          </div>
+          <MicroScrollIndicator
+            scrollRef={editorScrollRef}
+            depsKey={`${activeNoteId ?? ''}:${editContent.length}:${String(editIsTwoSided)}`}
+            lightSurface={paperTheme === 'light'}
+          />
         </div>
 
         {/* Editor Footer: Word Count, Stats & Last Saved Info */}
@@ -1462,10 +1499,14 @@ export const ScratchpadView: React.FC = () => {
           className={`px-5 py-2.5 border-t flex items-center justify-between text-[11px] font-mono shrink-0 ${
             paperTheme === 'light'
               ? 'bg-[#f4f3f0] border-zinc-300/80 text-zinc-700'
-              : 'bg-black/40 border-white/8 text-zinc-500'
+              : 'border-white/8 text-zinc-500'
           }`}
           style={{
             paddingBottom: isMobileMode ? 'max(var(--sab, 0px), 12px)' : undefined,
+            backgroundColor:
+              paperTheme === 'dark'
+                ? 'color-mix(in srgb, var(--bg-card) 85%, transparent)'
+                : undefined,
           }}
         >
           <div className="flex items-center gap-3">
@@ -1509,7 +1550,7 @@ export const ScratchpadView: React.FC = () => {
               className="flex items-center gap-1.5 h-9 px-3.5 rounded-full font-bold text-xs pressable shadow-sm transition-all cursor-pointer"
               style={{
                 backgroundColor: 'var(--accent-primary)',
-                color: '#ffffff',
+                color: 'var(--accent-foreground, #ffffff)',
               }}
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -1522,16 +1563,21 @@ export const ScratchpadView: React.FC = () => {
       {/* ========================================================
           NOTEPAD SPLIT / MASTER-DETAIL CONTAINER
           ======================================================== */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row rounded-3xl overflow-hidden border border-white/10 shadow-2xl bg-black/40 backdrop-blur-xl">
+      <div
+        className="flex-1 min-h-0 flex flex-col md:flex-row rounded-3xl overflow-hidden border shadow-2xl glassy-ios-surface"
+        style={{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card, rgba(255, 255, 255, 0.1))',
+        }}
+      >
         {/* ========================================================
             LEFT PANE: NOTES MASTER LIST & SIDEBAR
             (Hidden on mobile when editor drill-down is open)
             ======================================================== */}
         <div
-          className={`w-full md:w-80 lg:w-96 flex flex-col border-b md:border-b-0 md:border-r border-white/10 transition-all duration-300 ${
+          className={`w-full md:w-80 lg:w-96 flex-1 min-h-0 md:flex-none flex-col border-b md:border-b-0 md:border-r border-white/10 transition-all duration-300 ${
             isMobileEditorOpen ? 'hidden md:flex' : 'flex'
           }`}
-          style={{ backgroundColor: 'var(--bg-canvas)' }}
         >
           {/* Sidebar Header: Title, Note Count, Select & New Note Buttons */}
           <div className="p-4 sm:p-5 flex items-center justify-between border-b border-white/8 gap-2">
@@ -1568,8 +1614,8 @@ export const ScratchpadView: React.FC = () => {
                 whileTap={{ scale: 0.96 }}
                 type="button"
                 onClick={handleCreateNewNote}
-                className="flex items-center gap-1.5 h-8 px-3 rounded-full font-bold text-xs pressable shadow-md transition-all cursor-pointer text-white"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="flex items-center gap-1.5 h-8 px-3 rounded-full font-bold text-xs pressable shadow-md transition-all cursor-pointer"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 title="Create new note"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -1605,8 +1651,9 @@ export const ScratchpadView: React.FC = () => {
                     setSelectedCategory(cat);
                   }}
                   className={`px-3 py-1 rounded-full text-xs font-semibold capitalize whitespace-nowrap transition-colors relative cursor-pointer ${
-                    isSelected ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                    isSelected ? '' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
+                  style={isSelected ? { color: 'var(--accent-foreground, #ffffff)' } : undefined}
                 >
                   {isSelected && (
                     <motion.div
@@ -1622,8 +1669,9 @@ export const ScratchpadView: React.FC = () => {
             })}
           </div>
 
-          {/* Scrollable Master List of Notes (With Generous Bottom Space) */}
-          <div className="flex-1 overflow-y-auto no-scrollbar p-3 space-y-1 pb-24">
+          {/* Scrollable Master List of Notes (With Micro-Width Scroll Indicator) */}
+          <div className="relative flex-1 min-h-0 flex">
+            <div ref={notesListScrollRef} className="flex-1 overflow-y-auto micro-scrollbar p-3 space-y-1 pb-24">
             {filteredNotes.length === 0 ? (
               <div className="py-16 px-4 text-center flex flex-col items-center justify-center">
                 <FileText className="w-8 h-8 stroke-[1.5] text-zinc-600 mb-2" />
@@ -1672,9 +1720,10 @@ export const ScratchpadView: React.FC = () => {
                             <div
                               className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
                                 isChecked
-                                  ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white shadow-sm'
+                                  ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] shadow-sm'
                                   : 'border-white/30 bg-white/5'
                               }`}
+                              style={isChecked ? { color: 'var(--accent-foreground, #ffffff)' } : undefined}
                             >
                               {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
                             </div>
@@ -1750,9 +1799,10 @@ export const ScratchpadView: React.FC = () => {
                             <div
                               className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
                                 isChecked
-                                  ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white shadow-sm'
+                                  ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] shadow-sm'
                                   : 'border-white/30 bg-white/5'
                               }`}
+                              style={isChecked ? { color: 'var(--accent-foreground, #ffffff)' } : undefined}
                             >
                               {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
                             </div>
@@ -1794,6 +1844,11 @@ export const ScratchpadView: React.FC = () => {
                 )}
               </>
             )}
+            </div>
+            <MicroScrollIndicator
+              scrollRef={notesListScrollRef}
+              depsKey={`${filteredNotes.length}:${selectedCategory}:${searchQuery}`}
+            />
           </div>
 
           {/* Multi-Select Desktop Docked Batch Action Bar (In Sidebar Footer) */}
@@ -1837,9 +1892,16 @@ export const ScratchpadView: React.FC = () => {
             RIGHT PANE: NOTEPAD EDITOR CANVAS (DESKTOP)
             ======================================================== */}
         {!isMobile && !isDesktopFullscreen && (
-          <div className={`hidden md:flex md:flex-1 md:flex-col md:overflow-hidden md:relative ${
-            paperTheme === 'light' ? 'md:bg-[#fcfbf9]' : 'md:bg-zinc-950/60'
-          }`}>
+          <div
+            className={`hidden md:flex md:flex-1 md:flex-col md:overflow-hidden md:relative ${
+              paperTheme === 'light' ? 'md:bg-[#fcfbf9]' : ''
+            }`}
+            style={
+              paperTheme === 'dark'
+                ? { backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)' }
+                : undefined
+            }
+          >
             {renderEditor(false)}
           </div>
         )}
@@ -1852,13 +1914,23 @@ export const ScratchpadView: React.FC = () => {
       {isDesktopFullscreen && typeof document !== 'undefined' &&
         createPortal(
           <motion.div
+            data-no-swipe="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onPointerCancel={(e) => e.stopPropagation()}
             initial={{ opacity: 0, scale: 0.99 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.99 }}
             transition={FLUID_SPRINGS.modal}
-            className={`fixed inset-0 z-[120] w-screen h-screen overflow-hidden flex flex-col ${
-              paperTheme === 'light' ? 'bg-[#fcfbf9] text-zinc-900' : 'bg-zinc-950 text-white'
+            className={`no-tab-swipe fixed inset-0 z-[120] w-screen h-screen overflow-hidden flex flex-col ${
+              paperTheme === 'light' ? 'bg-[#fcfbf9] text-zinc-900' : 'text-white'
             }`}
+            style={
+              paperTheme === 'dark'
+                ? { backgroundColor: 'var(--bg-canvas)' }
+                : undefined
+            }
           >
             {renderEditor(false)}
           </motion.div>,
@@ -1872,11 +1944,17 @@ export const ScratchpadView: React.FC = () => {
       {isMobile && isMobileEditorOpen && typeof document !== 'undefined' &&
         createPortal(
           <motion.div
+            data-no-swipe="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onPointerCancel={(e) => e.stopPropagation()}
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 15 }}
             transition={FLUID_SPRINGS.sheet}
-            className="fixed inset-0 z-[100] w-screen h-screen bg-black overflow-hidden flex flex-col"
+            className="no-tab-swipe fixed inset-0 z-[100] w-screen h-screen overflow-hidden flex flex-col"
+            style={{ backgroundColor: paperTheme === 'light' ? '#fcfbf9' : 'var(--bg-canvas)' }}
           >
             {renderEditor(true)}
           </motion.div>,
@@ -1890,26 +1968,32 @@ export const ScratchpadView: React.FC = () => {
         createPortal(
           <AnimatePresence>
             {activePresentedCard && (
-              <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 select-none modal-backdrop">
+              <div
+                data-no-swipe="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerMove={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                onPointerCancel={(e) => e.stopPropagation()}
+                className="no-tab-swipe fixed inset-0 z-[200] flex items-center justify-center p-4 select-none modal-backdrop"
+              >
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
+                  transition={SIGNATURE_TRANSITIONS.overlay}
                   onClick={() => setPresentingIndex(null)}
-                  className="fixed inset-0 bg-black/80 backdrop-blur-md"
-                  style={{ willChange: 'opacity' }}
+                  className="fixed inset-0 bg-black/85"
                 />
 
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.9, y: 20 }}
-                  transition={FLUID_SPRINGS.modal}
+                  exit={{ opacity: 0, scale: 0.94, y: 12 }}
+                  transition={SIGNATURE_TRANSITIONS.sheet}
                   className="relative z-10 w-full max-w-lg aspect-[4/3] rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-2xl border border-white/20"
                   style={{
                     backgroundColor: activePresentedCard.color || '#f26a36',
                     color: '#ffffff',
-                    willChange: 'transform, opacity',
                   }}
                 >
                   {/* Top Bar: Counter & Close */}
@@ -1974,7 +2058,7 @@ export const ScratchpadView: React.FC = () => {
                         className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold pressable transition-all cursor-pointer shadow-md"
                         style={{
                           backgroundColor: 'var(--accent-primary)',
-                          color: '#ffffff',
+                          color: 'var(--accent-foreground, #ffffff)',
                         }}
                         title="Flip Card (Space)"
                       >
@@ -2016,7 +2100,7 @@ export const ScratchpadView: React.FC = () => {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 80, opacity: 0 }}
             transition={FLUID_SPRINGS.sheet}
-            className="fixed bottom-0 left-0 right-0 z-[120] px-4 py-3 pb-[max(var(--sab,0px),16px)] bg-zinc-900/95 backdrop-blur-2xl border-t border-white/12 shadow-[0_-8px_30px_rgba(0,0,0,0.8)] flex items-center justify-between gap-3 select-none"
+            className="fixed bottom-0 left-0 right-0 z-[120] px-4 py-3 pb-[max(var(--sab,0px),16px)] bg-zinc-900/98 border-t border-white/12 shadow-[0_-8px_30px_rgba(0,0,0,0.8)] flex items-center justify-between gap-3 select-none"
           >
             <button
               type="button"
@@ -2064,7 +2148,7 @@ export const ScratchpadView: React.FC = () => {
             <div className="fixed inset-0 z-[99998]" onClick={closeAllTrays} />
             <div
               style={{ top: `${trayAnchor.top}px`, left: `${trayAnchor.left}px` }}
-              className={`fixed z-[99999] rounded-xl border shadow-2xl p-1.5 flex flex-col gap-0.5 min-w-[130px] backdrop-blur-2xl animate-in fade-in duration-150 ${
+              className={`fixed z-[99999] rounded-xl border shadow-2xl p-1.5 flex flex-col gap-0.5 min-w-[130px] animate-in fade-in duration-150 ${
                 paperTheme === 'light'
                   ? 'bg-white/95 border-zinc-300 text-zinc-900 shadow-[0_12px_32px_rgba(0,0,0,0.18)]'
                   : 'bg-zinc-900/95 border-white/15 text-white shadow-[0_12px_32px_rgba(0,0,0,0.6)]'
@@ -2099,7 +2183,7 @@ export const ScratchpadView: React.FC = () => {
             <div className="fixed inset-0 z-[99998]" onClick={closeAllTrays} />
             <div
               style={{ top: `${trayAnchor.top}px`, left: `${trayAnchor.left}px` }}
-              className={`fixed z-[99999] rounded-xl border shadow-2xl p-2 flex items-center gap-1.5 backdrop-blur-2xl animate-in fade-in duration-150 ${
+              className={`fixed z-[99999] rounded-xl border shadow-2xl p-2 flex items-center gap-1.5 animate-in fade-in duration-150 ${
                 paperTheme === 'light'
                   ? 'bg-white/95 border-zinc-300 shadow-[0_12px_32px_rgba(0,0,0,0.18)]'
                   : 'bg-zinc-900/95 border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.6)]'
@@ -2129,7 +2213,7 @@ export const ScratchpadView: React.FC = () => {
             <div className="fixed inset-0 z-[99998]" onClick={closeAllTrays} />
             <div
               style={{ top: `${trayAnchor.top}px`, left: `${trayAnchor.left}px` }}
-              className={`fixed z-[99999] rounded-xl border shadow-2xl p-2 flex items-center gap-1.5 backdrop-blur-2xl animate-in fade-in duration-150 ${
+              className={`fixed z-[99999] rounded-xl border shadow-2xl p-2 flex items-center gap-1.5 animate-in fade-in duration-150 ${
                 paperTheme === 'light'
                   ? 'bg-white/95 border-zinc-300 shadow-[0_12px_32px_rgba(0,0,0,0.18)]'
                   : 'bg-zinc-900/95 border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.6)]'

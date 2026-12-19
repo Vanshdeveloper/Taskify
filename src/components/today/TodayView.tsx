@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle2,
@@ -12,10 +12,12 @@ import {
   Search,
   Check,
   ListChecks,
+  Timer,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { formatDateRelative } from '../../db';
 import { useTodayString } from '../../hooks/useTodayString';
+import { useFocusTimer } from '../../hooks/useFocusTimer';
 import { calculateSubtaskProgress } from '../../utils/subtaskUtils';
 import { CalendarStrip } from '../ui/CalendarStrip';
 import { DotProgressMatrix } from '../ui/DotProgressMatrix';
@@ -26,26 +28,71 @@ import { SectionHeader } from '../ui/SectionHeader';
 import { SPRING_LIQUID } from '../../utils/motion';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { ScrollableCardStack } from '../ui/smooth/ScrollableCardStack';
+import { GlassButton } from '../glassyui/GlassButton';
+import type { Task } from '../../types';
 
 interface TodayViewProps {
   onOpenSearch?: () => void;
 }
 
+const FocusTimeBentoTile: React.FC<{ onOpen: () => void }> = React.memo(({ onOpen }) => {
+  const { status, formattedTime } = useFocusTimer();
+  const isRunning = status === 'running';
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="solid-card px-4 py-3 flex items-center justify-between gap-3 w-full text-left pressable cursor-pointer border"
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: isRunning ? 'color-mix(in srgb, var(--accent-primary) 45%, transparent)' : 'var(--border-card)',
+      }}
+      aria-label="Start Focus Time"
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--accent-primary) 16%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--accent-primary) 32%, transparent)',
+            color: 'var(--accent-primary)',
+          }}
+        >
+          <Timer className="w-4 h-4" />
+        </div>
+        <div className="min-w-0">
+          <span className="font-display text-xs font-bold text-white block truncate">Focus Time</span>
+          <span className="font-mono text-[11px] text-zinc-400 tabular-nums block truncate">
+            {isRunning ? `${formattedTime} running` : `${formattedTime} • Tap to start`}
+          </span>
+        </div>
+      </div>
+
+      <span
+        className="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0"
+        style={{
+          backgroundColor: 'var(--accent-primary)',
+          color: 'var(--accent-foreground, #ffffff)',
+        }}
+      >
+        {isRunning ? 'Active' : 'Start'}
+      </span>
+    </button>
+  );
+});
+
 export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
+  const { tasks, toggleTask, habits, habitLogs, financeStats, deleteTask } = useAppData();
+  const { settings } = useAppSettings();
   const {
-    tasks,
-    toggleTask,
     openEditTaskModal,
-    habits,
-    habitLogs,
-    financeStats,
-    settings,
     setActiveTab,
     openStreaks,
     requestDelete,
-    deleteTask,
     setIsQuickCaptureOpen,
-  } = useApp();
+    openPomodoro,
+  } = useAppNavigation();
 
   const todayStr = useTodayString();
   const prevTodayRef = useRef(todayStr);
@@ -97,6 +144,97 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
     });
   };
 
+  const getTaskCardKey = useCallback((task: Task) => task.id, []);
+
+  const renderTaskStackCard = useCallback(
+    (task: Task) => (
+      <div
+        className="solid-card p-5 sm:p-6 shadow-md relative overflow-hidden flex flex-col justify-between flex-1 h-full border"
+        style={{
+          backgroundColor: 'var(--bg-card)',
+          borderColor: 'var(--border-card)',
+        }}
+      >
+        {/* Top Row: User Avatar, Category & Time Pill */}
+        <div className="flex items-center justify-between shrink-0 gap-2">
+          <div className="flex items-center gap-2">
+            <div
+              className="w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold shadow-sm"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--accent-foreground, #ffffff)',
+              }}
+            >
+              {settings.userName.charAt(0) || 'U'}
+            </div>
+            <span className="text-xs font-mono font-bold text-zinc-400">
+              {task.category}
+            </span>
+          </div>
+
+          <div
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span>{task.dueTime ? task.dueTime : '02:00 PM'}</span>
+          </div>
+        </div>
+
+        {/* Title & Priority Badge */}
+        <div className="my-3 flex-1 min-h-0 flex flex-col justify-center">
+          <span
+            className="inline-block self-start px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5 shadow-sm"
+            style={{
+              backgroundColor: 'var(--accent-primary)',
+              color: 'var(--accent-foreground, #ffffff)',
+            }}
+          >
+            {task.priority}
+          </span>
+          <h3 className="font-display text-xl sm:text-2xl font-black tracking-tight leading-snug text-white line-clamp-2 break-words">
+            {task.title}
+          </h3>
+          {task.description && (
+            <p className="text-xs text-zinc-400 mt-1 line-clamp-1">
+              {task.description}
+            </p>
+          )}
+        </div>
+
+        {/* Bottom Row: Interactive Swipe-to-Complete Slider + Edit */}
+        <div className="flex items-center gap-2.5 shrink-0 pt-1">
+          <div className="flex-1 min-w-0">
+            <SwipeToComplete
+              key={task.id}
+              isCompleted={task.status === 'completed'}
+              onComplete={() => toggleTask(task.id)}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => openEditTaskModal(task)}
+            className="w-11 h-11 rounded-full flex items-center justify-center pressable shrink-0 border cursor-pointer"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              color: 'var(--text-primary)',
+              borderColor: 'var(--border-card)',
+            }}
+            title="Edit Objective"
+          >
+            <Edit3 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    ),
+    [settings.userName, toggleTask, openEditTaskModal]
+  );
+
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full pb-28 sm:pb-20 md:pb-12 select-none relative z-10">
       {/* 1. Standardized Section Header */}
@@ -105,34 +243,26 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
         subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
         actions={
           <>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.97 }}
+            <GlassButton
+              size="icon"
+              variant="standard"
               onClick={onOpenSearch || (() => setActiveTab('tasks'))}
-              className="w-9 h-9 rounded-full flex items-center justify-center pressable border transition-colors cursor-pointer glass-expo-interactive"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-card)',
-                color: 'var(--text-secondary)',
-              }}
               title="Universal Search & Command (Cmd+K)"
+              aria-label="Universal Search"
             >
               <Search className="w-3.5 h-3.5" />
-            </motion.button>
+            </GlassButton>
 
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.97 }}
+            <GlassButton
+              size="icon"
+              variant="prominent"
               onClick={() => setIsQuickCaptureOpen(true)}
-              className="w-9 h-9 rounded-full flex items-center justify-center shadow-md pressable cursor-pointer font-bold"
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: '#ffffff',
-              }}
+              className="hidden sm:inline-flex rounded-full"
               title="Quick Capture (+)"
+              aria-label="Quick Capture"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-            </motion.button>
+            </GlassButton>
           </>
         }
       />
@@ -153,97 +283,13 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
           {dateTasks.length > 0 ? (
             <ScrollableCardStack
               items={dateTasks}
-              getKey={(task) => task.id}
+              getKey={getTaskCardKey}
               resetKey={selectedDate}
-              minHeight={dateTasks.length > 1 ? 236 : 270}
-              frameOffset={-12}
-              scaleFactor={0.045}
+              minHeight={dateTasks.length > 1 ? 268 : 276}
+              frameOffset={-10}
+              scaleFactor={0.04}
               visibleDepth={3}
-              renderCard={(task) => (
-                <div
-                  className="solid-card p-5 sm:p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between flex-1 h-full border"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-card)',
-                  }}
-                >
-                  {/* Top Row: User Avatar, Category & Time Pill */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold shadow-sm"
-                        style={{
-                          backgroundColor: 'var(--accent-primary)',
-                          borderColor: 'var(--border-subtle)',
-                          color: '#ffffff',
-                        }}
-                      >
-                        {settings.userName.charAt(0) || 'U'}
-                      </div>
-                      <span className="text-xs font-mono font-bold text-zinc-400">
-                        {task.category}
-                      </span>
-                    </div>
-
-                    <div
-                      className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border"
-                      style={{
-                        backgroundColor: 'var(--bg-subtle)',
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-                      <span>{task.dueTime ? task.dueTime : '02:00 PM'}</span>
-                    </div>
-                  </div>
-
-                  {/* Title & Priority Badge */}
-                  <div className="my-4">
-                    <span
-                      className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 shadow-sm"
-                      style={{
-                        backgroundColor: 'var(--accent-primary)',
-                        color: '#ffffff',
-                      }}
-                    >
-                      {task.priority}
-                    </span>
-                    <h3 className="font-display text-xl sm:text-2xl font-black tracking-tight leading-snug text-white">
-                      {task.title}
-                    </h3>
-                    {task.description && (
-                      <p className="text-xs text-zinc-400 mt-1 line-clamp-1">
-                        {task.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Bottom Row: Interactive Swipe-to-Complete Slider */}
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1">
-                      <SwipeToComplete
-                        key={task.id}
-                        isCompleted={task.status === 'completed'}
-                        onComplete={() => toggleTask(task.id)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openEditTaskModal(task)}
-                      className="w-11 h-11 rounded-full flex items-center justify-center shadow-lg pressable shrink-0 border cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--accent-highlight)',
-                        color: '#160f0d',
-                        borderColor: 'var(--border-card)',
-                      }}
-                      title="Edit Objective"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              renderCard={renderTaskStackCard}
             />
           ) : (
             <div
@@ -266,6 +312,9 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
             label="today's tasks goal"
             dotColor="var(--accent-primary)"
           />
+
+          {/* Quick Focus Time Start Tile */}
+          <FocusTimeBentoTile onOpen={openPomodoro} />
 
           {/* Safe Spend & Daily Habit Streaks Side-by-Side in 2-column grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 min-w-0">
@@ -308,7 +357,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
             >
               <div className="flex items-center justify-between text-xs text-zinc-400 gap-1 min-w-0">
                 <span className="font-display font-medium text-zinc-300 truncate">Habit Streaks</span>
-                <Flame className="w-3.5 h-3.5 shrink-0 animate-pulse text-amber-500" />
+                <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" />
               </div>
               <div className="mt-2 flex flex-col font-mono tabular-nums min-w-0">
                 <span className="font-display text-2xl sm:text-3xl font-bold truncate block" style={{ color: 'var(--accent-secondary)' }}>
@@ -327,23 +376,28 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
 
       {/* 4. Creative Task Management Block (Capped at 3 tasks, with "View all" redirection) */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <h3 className="font-display text-base font-bold text-white tracking-tight">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <h3 className="font-display text-[15px] sm:text-base font-bold text-white tracking-tight whitespace-nowrap truncate">
               Task Management
             </h3>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/[0.04] text-zinc-400 font-mono border border-white/6">
-              Showing {displayedTasks.length} of {dateTasks.length}
+            <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-full bg-white/[0.04] text-zinc-400 font-mono border border-white/6 whitespace-nowrap shrink-0">
+              <span className="sm:hidden">
+                {displayedTasks.length}/{dateTasks.length}
+              </span>
+              <span className="hidden sm:inline">
+                Showing {displayedTasks.length} of {dateTasks.length}
+              </span>
             </span>
           </div>
 
           <button
             type="button"
             onClick={() => setActiveTab('tasks')}
-            className="text-xs text-zinc-400 hover:text-white font-medium flex items-center gap-1 pressable"
+            className="text-xs text-zinc-400 hover:text-white font-medium flex items-center gap-1 pressable whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>View all</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
+            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
 
@@ -468,27 +522,20 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                         </span>
                       </div>
 
-                      <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.97 }}
-                        type="button"
+                      <GlassButton
+                        size="sm"
+                        variant={isDone ? 'subtle' : 'standard'}
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleTask(task.id, e);
                         }}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-[11px] pressable transition-colors border cursor-pointer ${
-                          isDone
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                            : 'hover:border-white/25 text-white'
+                        className={`h-8 px-3 rounded-full text-[11px] font-bold ${
+                          isDone ? 'bg-emerald-500/18 text-emerald-300 border-emerald-500/35' : ''
                         }`}
-                        style={{
-                          backgroundColor: isDone ? undefined : 'var(--bg-subtle)',
-                          borderColor: isDone ? undefined : 'var(--border-card)',
-                        }}
                       >
                         <Check className="w-3 h-3 stroke-[2.5]" />
                         <span>{isDone ? 'Done' : 'Mark Done'}</span>
-                      </motion.button>
+                      </GlassButton>
                     </div>
                   </motion.div>
                 );

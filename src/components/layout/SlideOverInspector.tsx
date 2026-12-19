@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import {
   X,
   Palette,
@@ -22,8 +23,10 @@ import {
   DollarSign,
   ChevronRight,
   RefreshCw,
+  Shield,
+  Moon,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
@@ -36,8 +39,8 @@ import {
   useAppUpdater,
   formatDownloadSize,
 } from '../../utils/updater';
-import { APPLE_SPRINGS } from '../../utils/motion';
 import type { NavbarHeight } from '../../types';
+import { GlassButton } from '../glassyui/GlassButton';
 
 interface SlideOverInspectorProps {
   isOpen: boolean;
@@ -54,9 +57,12 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
     exportDataAsJson,
     importDataFromJson,
     resetToDefaults,
+  } = useAppSettings();
+  const {
     openExecutiveDashboard,
+    openFocusShield,
     requestDelete,
-  } = useApp();
+  } = useAppNavigation();
 
   const [userNameInput, setUserNameInput] = useState(settings.userName);
   const [currencyInput, setCurrencyInput] = useState(settings.currency);
@@ -182,9 +188,12 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
   const [updateStatusNotice, setUpdateStatusNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    // Defer update network check until after the sheet slide animation settles (~260ms)
+    const timer = setTimeout(() => {
       checkUpdatesFromStore().catch(() => {});
-    }
+    }, 260);
+    return () => clearTimeout(timer);
   }, [isOpen, checkUpdatesFromStore]);
 
   const handleManualCheckUpdates = async () => {
@@ -216,34 +225,34 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end select-none">
-          {/* Frosted Glass Backdrop Scrim */}
+        <div className="fixed inset-0 z-[75] flex justify-end select-none">
+          {/* Lightweight Compositor Dimming Scrim */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.22 }}
+            transition={SIGNATURE_TRANSITIONS.overlay}
             onClick={onClose}
-            className="fixed inset-0 bg-black/70 backdrop-blur-md"
+            className="fixed inset-0 bg-black/75"
           />
 
-          {/* Slide-over Apple Settings Sheet */}
+          {/* Slide-over iOS Settings Sheet */}
           <motion.aside
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={APPLE_SPRINGS.sheet}
-            className="relative w-full sm:max-w-md md:max-w-lg lg:max-w-xl h-full z-10 flex flex-col shadow-2xl border-l border-white/10 backdrop-blur-2xl overflow-hidden"
+            transition={SIGNATURE_TRANSITIONS.sheet}
+            className="relative w-full sm:max-w-md md:max-w-lg lg:max-w-xl h-full z-10 flex flex-col shadow-2xl border-l border-white/12 overflow-hidden"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 94%, transparent)',
-              transform: 'translateZ(0)',
+              backgroundColor: 'var(--bg-canvas)',
             }}
           >
-            {/* Apple Settings Navigation Header */}
+            {/* Opaque Header (matches Navbar safe area cleanly) */}
             <div
-              className="sticky top-0 z-20 w-full px-5 sm:px-7 py-3.5 flex items-center justify-between border-b border-white/8 shrink-0 bg-black/30 backdrop-blur-xl"
+              className="sticky top-0 z-20 w-full min-h-[60px] px-5 sm:px-7 py-3 flex items-center justify-between border-b border-white/8 shrink-0"
               style={{
-                paddingTop: 'max(var(--sat, 0px), 0.85rem)',
+                backgroundColor: 'var(--bg-canvas)',
+                paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.35rem)',
               }}
             >
               <div className="flex items-center gap-2.5">
@@ -257,24 +266,23 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                 </div>
               </div>
 
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 transition-colors cursor-pointer border border-white/8"
+                className="w-8 h-8"
                 aria-label="Close Settings"
                 title="Close Settings (ESC)"
               >
                 <X className="w-4 h-4" />
-              </motion.button>
+              </GlassButton>
             </div>
 
             {/* Apple Settings Inset Grouped Scroll Body */}
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 flex flex-col gap-6 no-scrollbar pb-[max(var(--sab,0px),2.5rem)]">
               {/* Apple User Monogram Profile Card */}
-              <div className="p-4 rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl flex items-center gap-3.5 shadow-md">
-                <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[var(--accent-primary)] to-amber-400 flex items-center justify-center text-white font-black text-lg shadow-lg">
+              <div className="p-4 rounded-2xl glassy-ios-surface border flex items-center gap-3.5 shadow-md">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[var(--accent-primary)] to-amber-400 flex items-center justify-center font-black text-lg shadow-lg" style={{ color: 'var(--accent-foreground, #ffffff)' }}>
                   {userNameInput.charAt(0).toUpperCase() || 'A'}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -301,7 +309,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Workspace & Preferences
                 </span>
 
-                <div className="rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
                   {/* Name Row */}
                   <div className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -317,7 +325,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         value={userNameInput}
                         onChange={(e) => setUserNameInput(e.target.value)}
                         onBlur={handleSaveWorkspace}
-                        className="w-28 sm:w-36 h-7 px-2.5 rounded-lg bg-white/5 border border-white/8 text-xs font-medium text-white text-right focus:outline-none focus:border-white/20"
+                        className="w-36 sm:w-44 h-8 px-2.5 rounded-lg solid-input text-xs font-medium text-white text-right focus:outline-none"
                       />
                     </form>
                   </div>
@@ -331,7 +339,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       <span className="text-xs font-semibold text-white">Currency Symbol</span>
                     </div>
 
-                    <div className="w-28 sm:w-36">
+                    <div className="w-36 sm:w-44 shrink-0">
                       <CustomSelect
                         value={currencyInput}
                         onChange={handleCurrencyChange}
@@ -357,7 +365,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       value={budgetInput}
                       onChange={(e) => setBudgetInput(e.target.value)}
                       onBlur={handleSaveWorkspace}
-                      className="w-28 sm:w-36 h-7 px-2.5 rounded-lg bg-white/5 border border-white/8 text-xs font-mono text-white text-right focus:outline-none focus:border-white/20"
+                      className="w-36 sm:w-44 h-8 px-2.5 rounded-lg solid-input text-xs font-mono text-white text-right focus:outline-none"
                     />
                   </div>
 
@@ -385,6 +393,36 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </div>
                   </div>
+
+                  {/* Focus Shield App Blocker Row */}
+                  <div
+                    onClick={() => {
+                      feedback.playClick();
+                      openFocusShield();
+                    }}
+                    className="p-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/25 flex items-center justify-center text-orange-400 shrink-0">
+                        <Shield className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-white">Focus Shield</span>
+                        <span className="text-[10px] text-zinc-400">
+                          {settings.focusLockEnabled
+                            ? `${settings.focusBlockedApps?.length || 0} ${
+                                (settings.focusBlockedApps?.length || 0) === 1 ? 'app' : 'apps'
+                              } armed during Focus`
+                            : 'Pause distracting apps during Focus'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-zinc-400 text-xs font-semibold">
+                      <span>Setup</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -396,7 +434,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Appearance & Atmosphere
                 </span>
 
-                <div className="rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
                   {/* Themes Studio */}
                   <div className="p-3.5">
                     <div className="flex items-center gap-2 mb-2">
@@ -452,7 +490,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Sound & Haptics
                 </span>
 
-                <div className="rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
                   {/* Haptic Vibration Row */}
                   <div className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -475,13 +513,14 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         if (nextVal) feedback.playClick();
                         await updateSettings({ hapticFeedback: nextVal });
                       }}
-                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center shrink-0 ${
-                        settings.hapticFeedback !== false ? 'bg-[var(--accent-primary)] justify-end' : 'bg-zinc-700 justify-start'
+                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                        settings.hapticFeedback !== false ? 'bg-[var(--accent-primary)]' : 'bg-zinc-700'
                       }`}
                     >
                       <motion.div
-                        layout
-                        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                        initial={false}
+                        animate={{ x: settings.hapticFeedback !== false ? 20 : 0 }}
+                        transition={SIGNATURE_TRANSITIONS.micro}
                         className="w-5 h-5 rounded-full bg-white shadow-md"
                       />
                     </button>
@@ -592,13 +631,48 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         feedback.playClick();
                         await updateSettings({ focusEdgeProgress: nextVal });
                       }}
-                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center shrink-0 ${
-                        settings.focusEdgeProgress !== false ? 'bg-[#F26A36] justify-end' : 'bg-zinc-700 justify-start'
+                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                        settings.focusEdgeProgress !== false ? 'bg-[#F26A36]' : 'bg-zinc-700'
                       }`}
                     >
                       <motion.div
-                        layout
-                        transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                        initial={false}
+                        animate={{ x: settings.focusEdgeProgress !== false ? 20 : 0 }}
+                        transition={SIGNATURE_TRANSITIONS.micro}
+                        className="w-5 h-5 rounded-full bg-white shadow-md"
+                      />
+                    </button>
+                  </div>
+
+                  {/* 5s Auto Screen-Off */}
+                  <div className="p-3.5 flex items-center justify-between gap-3 border-t border-white/[0.06]">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
+                        <Moon className="w-4 h-4" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-white">5s Auto Screen-Off</span>
+                        <span className="text-[10px] text-zinc-400">Dim timer pitch-black after 5s idle</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.focusAutoDim !== false}
+                      onClick={async () => {
+                        const nextVal = !(settings.focusAutoDim !== false);
+                        feedback.playClick();
+                        await updateSettings({ focusAutoDim: nextVal });
+                      }}
+                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                        settings.focusAutoDim !== false ? 'bg-[#F26A36]' : 'bg-zinc-700'
+                      }`}
+                    >
+                      <motion.div
+                        initial={false}
+                        animate={{ x: settings.focusAutoDim !== false ? 20 : 0 }}
+                        transition={SIGNATURE_TRANSITIONS.micro}
                         className="w-5 h-5 rounded-full bg-white shadow-md"
                       />
                     </button>
@@ -614,7 +688,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Data Sovereignty & Backup
                 </span>
 
-                <div className="rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
                   {importStatus && (
                     <div className="p-3 bg-white/5 text-xs text-white text-center font-mono">
                       {importStatus}
@@ -686,7 +760,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Software Updates
                 </span>
 
-                <div className="rounded-2xl bg-zinc-900/60 border border-white/8 backdrop-blur-xl overflow-hidden p-3.5 flex flex-col gap-3 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden p-3.5 flex flex-col gap-3 shadow-lg">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <div
@@ -779,8 +853,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <button
                           type="button"
                           onClick={relaunchInstaller}
-                          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-white font-bold text-xs pressable shadow-lg transition-all cursor-pointer w-full"
-                          style={{ backgroundColor: 'var(--accent-primary)' }}
+                          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer w-full"
+                          style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Install Update (v{updateResult?.latestVersion || APP_VERSION})</span>
@@ -808,8 +882,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                           <button
                             type="button"
                             onClick={handleDownloadUpdate}
-                            className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-white font-bold text-xs pressable shadow-lg transition-all cursor-pointer"
-                            style={{ backgroundColor: 'var(--accent-primary)' }}
+                            className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer"
+                            style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Download Update (v{updateResult.latestVersion})</span>
@@ -829,7 +903,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
               {/* ========================================================
                   SECTION 7: ABOUT & SPECS
                   ======================================================== */}
-              <div className="rounded-2xl bg-zinc-900/40 border border-white/6 p-4 flex flex-col gap-2.5 text-center text-xs text-zinc-500 font-mono">
+              <div className="rounded-2xl glassy-ios-surface border p-4 flex flex-col gap-2.5 text-center text-xs text-zinc-400 font-mono">
                 <div className="flex items-center justify-center gap-4 text-zinc-400">
                   <span className="flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5" /> Capacitor Mobile

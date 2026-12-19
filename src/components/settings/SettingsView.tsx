@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import {
   ShieldCheck,
   Download,
@@ -18,8 +19,11 @@ import {
   DollarSign,
   Sparkles,
   SlidersHorizontal,
+  Shield,
+  Moon,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { GlassButton } from '../glassyui/GlassButton';
 import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
@@ -43,6 +47,7 @@ export const SettingsView: React.FC = () => {
     importDataFromJson,
     resetToDefaults,
     openExecutiveDashboard,
+    openFocusShield,
     requestDelete,
   } = useApp();
 
@@ -311,8 +316,8 @@ export const SettingsView: React.FC = () => {
           <div className="flex items-center justify-end pt-1">
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl text-white font-bold text-xs pressable shadow-md transition-all cursor-pointer"
-              style={{ backgroundColor: 'var(--accent-primary)' }}
+              className="px-4 py-2 rounded-xl font-bold text-xs pressable shadow-md transition-all cursor-pointer"
+              style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
             >
               Save Profile Changes
             </button>
@@ -355,8 +360,8 @@ export const SettingsView: React.FC = () => {
 
         <button
           type="button"
-          className="px-3.5 py-2 rounded-xl text-xs font-bold text-white pressable shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer"
-          style={{ backgroundColor: 'var(--accent-primary)' }}
+          className="px-3.5 py-2 rounded-xl text-xs font-bold pressable shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer"
+          style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
           onClick={(e) => {
             e.stopPropagation();
             feedback.playClick();
@@ -366,6 +371,55 @@ export const SettingsView: React.FC = () => {
           <span>Open</span>
           <ArrowUpRight className="w-3.5 h-3.5" />
         </button>
+      </div>
+
+      {/* 3b. Focus Shield & App Blocker Quick Launch */}
+      <div
+        className="solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-xl flex items-center justify-between gap-4 border cursor-pointer hover:border-white/20 transition-all group"
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
+        onClick={() => {
+          feedback.playClick();
+          openFocusShield();
+        }}
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shadow-md border shrink-0 transition-transform group-hover:scale-105"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--accent-primary) 15%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--accent-primary) 30%, transparent)',
+              color: 'var(--accent-primary)',
+            }}
+          >
+            <Shield className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-display text-sm font-bold text-white tracking-tight flex items-center gap-2">
+              <span>Focus Shield</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/6 text-zinc-400">
+                {settings.focusLockEnabled
+                  ? `${settings.focusBlockedApps?.length || 0} Apps`
+                  : 'Off'}
+              </span>
+            </h3>
+            <p className="text-xs text-zinc-400 mt-0.5 truncate">
+              Lock distracting apps automatically during Focus sessions & Control Center.
+            </p>
+          </div>
+        </div>
+
+        <GlassButton
+          size="sm"
+          variant="prominent"
+          className="rounded-xl px-3.5 h-9 text-xs shrink-0"
+          onClick={(e) => {
+            e.stopPropagation();
+            feedback.playClick();
+            openFocusShield();
+          }}
+        >
+          <span>Configure</span>
+        </GlassButton>
       </div>
 
       {/* 4. Atmosphere & Theme Studio */}
@@ -456,18 +510,19 @@ export const SettingsView: React.FC = () => {
               }
               await updateSettings({ hapticFeedback: nextVal });
             }}
-            className={`w-12 h-7 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 border flex items-center ${
+            className={`w-12 h-7 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 border flex items-center justify-start ${
               settings.hapticFeedback !== false
-                ? 'justify-end border-transparent'
-                : 'justify-start bg-white/10 border-white/10'
+                ? 'border-transparent'
+                : 'bg-white/10 border-white/10'
             }`}
             style={{
               backgroundColor: settings.hapticFeedback !== false ? 'var(--accent-primary)' : undefined,
             }}
           >
             <motion.div
-              layout
-              transition={{ type: 'spring', damping: 25, stiffness: 450 }}
+              initial={false}
+              animate={{ x: settings.hapticFeedback !== false ? 22 : 0 }}
+              transition={SIGNATURE_TRANSITIONS.micro}
               className="w-5 h-5 rounded-full bg-white shadow-md"
             />
           </button>
@@ -516,7 +571,7 @@ export const SettingsView: React.FC = () => {
                   }}
                   className={`px-3 py-2 rounded-xl text-xs font-medium border text-center transition-all pressable cursor-pointer truncate ${
                     isSelected
-                      ? 'text-white shadow-sm font-bold'
+                      ? 'shadow-sm font-bold'
                       : 'text-zinc-400 hover:text-white border-white/6 hover:bg-white/[0.04]'
                   }`}
                   style={{
@@ -524,6 +579,7 @@ export const SettingsView: React.FC = () => {
                       ? 'var(--accent-primary)'
                       : 'color-mix(in srgb, var(--bg-card) 60%, transparent)',
                     borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-card)',
+                    color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
                   {sound.label}
@@ -628,15 +684,54 @@ export const SettingsView: React.FC = () => {
               feedback.playClick();
               await updateSettings({ focusEdgeProgress: nextVal });
             }}
-            className={`w-12 h-7 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 border flex items-center ${
+            className={`w-12 h-7 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 border flex items-center justify-start ${
               settings.focusEdgeProgress !== false
-                ? 'justify-end border-transparent bg-[#f26a36]'
-                : 'justify-start bg-white/10 border-white/10'
+                ? 'border-transparent bg-[#f26a36]'
+                : 'bg-white/10 border-white/10'
             }`}
           >
             <motion.div
-              layout
-              transition={{ type: 'spring', damping: 25, stiffness: 450 }}
+              initial={false}
+              animate={{ x: settings.focusEdgeProgress !== false ? 22 : 0 }}
+              transition={SIGNATURE_TRANSITIONS.micro}
+              className="w-5 h-5 rounded-full bg-white shadow-md"
+            />
+          </button>
+        </div>
+
+        {/* Auto-Screen-Off After 5s Toggle */}
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-zinc-800/80 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
+              <Moon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-white">5s Auto Screen-Off</div>
+              <p className="text-[11px] text-zinc-400 leading-snug">
+                Turn the timer display pitch-black after 5 seconds while running. Tap to wake.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.focusAutoDim !== false}
+            onClick={async () => {
+              const nextVal = !(settings.focusAutoDim !== false);
+              feedback.playClick();
+              await updateSettings({ focusAutoDim: nextVal });
+            }}
+            className={`w-12 h-7 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 border flex items-center justify-start ${
+              settings.focusAutoDim !== false
+                ? 'border-transparent bg-[#f26a36]'
+                : 'bg-white/10 border-white/10'
+            }`}
+          >
+            <motion.div
+              initial={false}
+              animate={{ x: settings.focusAutoDim !== false ? 22 : 0 }}
+              transition={SIGNATURE_TRANSITIONS.micro}
               className="w-5 h-5 rounded-full bg-white shadow-md"
             />
           </button>
@@ -968,8 +1063,8 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={relaunchInstaller}
-                className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-white font-bold text-xs pressable shadow-lg transition-all cursor-pointer shrink-0"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer shrink-0"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Install Update (v{updateResult?.latestVersion || APP_VERSION})</span>
@@ -1006,8 +1101,8 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleDownloadUpdate}
-                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-white font-bold text-xs pressable shadow-lg transition-all cursor-pointer shrink-0"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download Update (v{updateResult.latestVersion})</span>

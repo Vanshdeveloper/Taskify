@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, Bell } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { getTodayString } from '../../db';
 import type { Priority, ReminderPreset, Subtask } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -14,67 +14,88 @@ import { calculateTaskReminderTime, requestNotificationPermission } from '../../
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const dismissActiveKeyboard = () => {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+};
+
 export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
-  const { addTask, updateTask, editingTask, tasks } = useApp();
+  const handleClose = useCallback(() => {
+    dismissActiveKeyboard();
+    onClose();
+  }, [onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <GlassSheet
+          onClose={handleClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
+          <TaskModalContent onClose={handleClose} />
+        </GlassSheet>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addTask, updateTask, tasks } = useAppData();
+  const { editingTask } = useAppNavigation();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const today = getTodayString();
 
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [dueDate, setDueDate] = useState(today);
-  const [dueTime, setDueTime] = useState('');
-  const [priority, setPriority] = useState<Priority>('medium');
-  const [category, setCategory] = useState('Work');
-  const [subtasks, setSubtasks] = useState<Subtask[]>([]);
+  const [title, setTitle] = useState(() => editingTask?.title ?? '');
+  const [description, setDescription] = useState(() => editingTask?.description || '');
+  const [dueDate, setDueDate] = useState(() => editingTask?.dueDate ?? today);
+  const [dueTime, setDueTime] = useState(() => editingTask?.dueTime || '');
+  const [priority, setPriority] = useState<Priority>(() => editingTask?.priority ?? 'medium');
+  const [category, setCategory] = useState(() => editingTask?.category ?? 'Work');
+  const [subtasks, setSubtasks] = useState<Subtask[]>(() => (editingTask?.subtasks ? [...editingTask.subtasks] : []));
 
   // Reminder states
-  const [reminderEnabled, setReminderEnabled] = useState(false);
-  const [reminderPreset, setReminderPreset] = useState<ReminderPreset>('at_due');
-  const [reminderTime, setReminderTime] = useState('');
+  const [reminderEnabled, setReminderEnabled] = useState(() => !!editingTask?.reminderEnabled);
+  const [reminderPreset, setReminderPreset] = useState<ReminderPreset>(() => editingTask?.reminderPreset || 'at_due');
+  const [reminderTime, setReminderTime] = useState(() => editingTask?.reminderTime || '');
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Sync state when editingTask or isOpen changes
+  // Sync if editingTask updates while open (ignore clearing on close to prevent exit flicker)
   useEffect(() => {
-    if (isOpen && editingTask) {
-      setTitle(editingTask.title);
-      setDescription(editingTask.description || '');
-      setDueDate(editingTask.dueDate);
-      setDueTime(editingTask.dueTime || '');
-      setPriority(editingTask.priority);
-      setCategory(editingTask.category);
-      setReminderEnabled(!!editingTask.reminderEnabled);
-      setReminderPreset(editingTask.reminderPreset || 'at_due');
-      setReminderTime(editingTask.reminderTime || '');
-      setSubtasks(editingTask.subtasks ? [...editingTask.subtasks] : []);
-      setValidationError(null);
-    } else if (isOpen && !editingTask) {
-      setTitle('');
-      setDescription('');
-      setDueDate(getTodayString());
-      setDueTime('');
-      setPriority('medium');
-      setCategory('Work');
-      setReminderEnabled(false);
-      setReminderPreset('at_due');
-      setReminderTime('');
-      setSubtasks([]);
-      setValidationError(null);
-    }
-  }, [isOpen, editingTask]);
+    if (!editingTask) return;
+    setTitle(editingTask.title);
+    setDescription(editingTask.description || '');
+    setDueDate(editingTask.dueDate);
+    setDueTime(editingTask.dueTime || '');
+    setPriority(editingTask.priority);
+    setCategory(editingTask.category);
+    setReminderEnabled(!!editingTask.reminderEnabled);
+    setReminderPreset(editingTask.reminderPreset || 'at_due');
+    setReminderTime(editingTask.reminderTime || '');
+    setSubtasks(editingTask.subtasks ? [...editingTask.subtasks] : []);
+    setValidationError(null);
+  }, [editingTask]);
 
   useEffect(() => {
-    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    if (!isDesktopPointerEnvironment()) return;
     const timer = setTimeout(() => {
       titleInputRef.current?.focus();
     }, 70);
     return () => clearTimeout(timer);
-  }, [isOpen]);
+  }, []);
 
   const handleDueTimeChange = (nextTime: string) => {
     setDueTime(nextTime);
@@ -118,6 +139,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
       return;
     }
 
+    dismissActiveKeyboard();
+
     const computedReminderTime = reminderEnabled
       ? calculateTaskReminderTime(dueTime, reminderPreset, reminderTime)
       : undefined;
@@ -157,21 +180,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
     setDueTime('');
     setReminderEnabled(false);
     setReminderTime('');
-    setSubtasks([]);
     setValidationError(null);
     onClose();
   };
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <GlassSheet
-          onClose={onClose}
-          maxWidthClass="max-w-lg"
-          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
-        >
+  return (
+    <>
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -273,11 +287,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
                         onClick={() => setPriority(p)}
                         className={`flex-1 h-full rounded-lg capitalize text-[11px] font-bold transition-colors cursor-pointer ${
                           priority === p
-                            ? 'text-white'
+                            ? ''
                             : 'text-zinc-500 hover:text-zinc-300'
                         }`}
                         style={{
                           backgroundColor: priority === p ? 'var(--accent-primary)' : 'transparent',
+                          color: priority === p ? 'var(--accent-foreground, #ffffff)' : undefined,
                         }}
                       >
                         {p}
@@ -309,19 +324,19 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
                     }`}
                   >
                     <motion.div
-                      layout
                       className="w-5 h-5 rounded-full bg-white shadow-md"
                       animate={{ x: reminderEnabled ? 20 : 0 }}
-                      transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+                      transition={SIGNATURE_TRANSITIONS.micro}
                     />
                   </button>
                 </div>
 
                 {reminderEnabled && (
                   <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={SIGNATURE_TRANSITIONS.overlay}
                     className="flex flex-col gap-2.5 pt-1 hairline-t"
                   >
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -381,8 +396,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
 
                 <button
                   type="submit"
-                  className="h-9 px-4 rounded-xl text-white font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="h-9 px-4 rounded-xl font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   {editingTask ? (
                     <>
@@ -398,9 +413,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </div>
             </form>
-        </GlassSheet>
-      )}
-    </AnimatePresence>,
-    document.body
+    </>
   );
 };

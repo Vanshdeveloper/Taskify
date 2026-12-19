@@ -38,4 +38,7 @@
     <string name="widget_medium_desc">"Interactive scrollable list of today\'s tasks with instant Apple Glass check-offs."</string>
     <string name="widget_small_name">"Scrollable Day Feed"</string>
     <string name="widget_small_desc">"Date briefing with scrollable Y-axis feed of all your tasks and routines."</string>
+
+    <!-- Focus Time Control Center Quick Settings Tile -->
+    <string name="qs_focus_tile_label">Focus Time</string>
 </resources>

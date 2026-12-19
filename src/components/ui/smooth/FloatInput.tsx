@@ -52,7 +52,8 @@ export const FloatInput: React.FC<FloatInputProps> = ({
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.8, opacity: 0 }}
             type="submit"
-            className="w-6 h-6 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-6 h-6 rounded-lg bg-[var(--accent-primary)] flex items-center justify-center shrink-0 cursor-pointer"
+            style={{ color: 'var(--accent-foreground, #ffffff)' }}
           >
             <ArrowRight className="w-3.5 h-3.5" />
           </motion.button>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="taskify_notif_text_primary">#FAFAFC</color>
+    <color name="taskify_notif_text_secondary">#A1A1AA</color>
+    <color name="taskify_notif_accent">#FB923C</color>
+    <color name="taskify_notif_track">#29FFFFFF</color>
+</resources>

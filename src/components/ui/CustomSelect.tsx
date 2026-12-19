@@ -187,7 +187,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                   y: coords.placement === 'up' ? 4 : -4,
                 }}
                 transition={APPLE_SPRINGS.snappy}
-                className="fixed z-[99999] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 flex flex-col gap-0.5 max-h-60 overflow-y-auto no-scrollbar border border-white/12 backdrop-blur-2xl bg-zinc-900/95"
+                className="fixed z-[99999] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 flex flex-col gap-0.5 max-h-60 overflow-y-auto no-scrollbar border border-white/12 bg-zinc-900/98"
                 style={{
                   top: coords.top !== undefined ? `${coords.top}px` : undefined,
                   bottom: coords.bottom !== undefined ? `${coords.bottom}px` : undefined,
@@ -207,9 +207,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       onClick={() => handleSelect(opt.value)}
                       className={`w-full px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-between text-left pressable transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[var(--accent-primary)] text-white font-bold shadow-sm'
+                          ? 'bg-[var(--accent-primary)] font-bold shadow-sm'
                           : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
                       }`}
+                      style={isSelected ? { color: 'var(--accent-foreground, #ffffff)' } : undefined}
                     >
                       <span className="truncate">{opt.label}</span>
                       {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />}

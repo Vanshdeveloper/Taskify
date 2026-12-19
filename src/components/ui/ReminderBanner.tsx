@@ -49,7 +49,7 @@ export const ReminderBanner: React.FC = () => {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: -90, opacity: 0, scale: 0.94 }}
             transition={{ type: 'spring', damping: 28, stiffness: 420 }}
-            className="pointer-events-auto w-full max-w-md rounded-[22px] p-3.5 sm:p-4 shadow-2xl border flex flex-col gap-2 relative overflow-hidden backdrop-blur-2xl cursor-grab active:cursor-grabbing"
+            className="pointer-events-auto w-full max-w-md rounded-[22px] p-3.5 sm:p-4 shadow-2xl border flex flex-col gap-2 relative overflow-hidden glass-expo cursor-grab active:cursor-grabbing"
             style={{
               backgroundColor: 'rgba(28, 20, 18, 0.88)',
               borderColor: 'rgba(255, 255, 255, 0.14)',
@@ -112,8 +112,8 @@ export const ReminderBanner: React.FC = () => {
                 onClick={() => {
                   completeReminderAlert(activeReminderAlert);
                 }}
-                className="px-3.5 py-1.5 rounded-full font-bold text-xs flex items-center gap-1.5 pressable shadow-md text-white cursor-pointer shrink-0 border border-white/15"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="px-3.5 py-1.5 rounded-full font-bold text-xs flex items-center gap-1.5 pressable shadow-md cursor-pointer shrink-0 border border-white/15"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>

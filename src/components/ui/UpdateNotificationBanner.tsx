@@ -112,7 +112,7 @@ export const UpdateNotificationBanner: React.FC = () => {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: -90, opacity: 0, scale: 0.94 }}
             transition={{ type: 'spring', damping: 28, stiffness: 420 }}
-            className="pointer-events-auto w-full max-w-md rounded-[22px] p-3.5 sm:p-4 shadow-2xl border flex flex-col gap-2.5 relative overflow-hidden backdrop-blur-2xl"
+            className="pointer-events-auto w-full max-w-md rounded-[22px] p-3.5 sm:p-4 shadow-2xl border flex flex-col gap-2.5 relative overflow-hidden glass-expo"
             style={{
               backgroundColor: 'rgba(28, 20, 18, 0.92)',
               borderColor: 'color-mix(in srgb, var(--accent-primary) 35%, rgba(255, 255, 255, 0.15))',
@@ -203,8 +203,8 @@ export const UpdateNotificationBanner: React.FC = () => {
                 <button
                   type="button"
                   onClick={relaunchInstaller}
-                  className="flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl text-white font-bold text-xs pressable shadow-md shrink-0 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl font-bold text-xs pressable shadow-md shrink-0 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Install Now</span>
@@ -228,8 +228,8 @@ export const UpdateNotificationBanner: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="flex-1 flex items-center justify-center gap-2 py-2 px-3.5 rounded-xl text-white font-bold text-xs pressable shadow-md transition-all cursor-pointer"
-                    style={{ backgroundColor: 'var(--accent-primary)' }}
+                    className="flex-1 flex items-center justify-center gap-2 py-2 px-3.5 rounded-xl font-bold text-xs pressable shadow-md transition-all cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>{updaterStatus === 'error' ? 'Retry Update' : 'Update Now'}</span>

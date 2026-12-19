@@ -164,7 +164,7 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={handleSkip}
-          className="fixed inset-0 bg-black/80 backdrop-blur-xl"
+          className="fixed inset-0 bg-black/82"
           style={{ willChange: 'opacity' }}
         />
 
@@ -177,10 +177,10 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
           className="relative z-10 w-full max-w-lg rounded-3xl p-6 sm:p-8 bg-zinc-950/95 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
           style={{ willChange: 'transform, opacity' }}
         >
-          {/* Ambient Corner Glow Accent */}
+          {/* Ambient Corner Glow Accent (Zero-blur CSS radial gradient for low-end frame pacing) */}
           <div
-            className="absolute -top-24 -right-24 w-60 h-60 rounded-full blur-3xl pointer-events-none opacity-25 transition-colors duration-500"
-            style={{ backgroundColor: step.accentColor }}
+            className="absolute -top-24 -right-24 w-64 h-64 rounded-full pointer-events-none opacity-35 transition-opacity duration-300"
+            style={{ background: `radial-gradient(circle, ${step.accentColor}40 0%, transparent 70%)` }}
           />
 
           {/* Top Bar: Progress Pills & Close */}
@@ -300,7 +300,7 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold pressable transition-all cursor-pointer shadow-md"
                 style={{
                   backgroundColor: isLast ? '#10b981' : 'var(--accent-primary)',
-                  color: '#ffffff',
+                  color: isLast ? '#ffffff' : 'var(--accent-foreground, #ffffff)',
                 }}
               >
                 <span>{isLast ? 'Get Started' : 'Continue'}</span>

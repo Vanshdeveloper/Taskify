@@ -9,6 +9,7 @@ interface NavbarProps {
   onOpenStreaks: () => void;
   streakCount: number;
   hideBrand?: boolean;
+  hideChrome?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -16,6 +17,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenStreaks,
   streakCount,
   hideBrand = false,
+  hideChrome = false,
 }) => {
   const { settings } = useAppSettings();
   const { openPomodoro } = useAppNavigation();
@@ -58,12 +60,16 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-30 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04] transition-all duration-200 relative"
+      aria-hidden={hideChrome}
+      className="sticky top-0 z-30 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04]"
       style={{
         ...glassStyle,
         minHeight: heightConfig.minHeight,
         paddingTop: `calc(max(var(--sat, 0px), 0.25rem) + ${heightConfig.paddingY})`,
         paddingBottom: heightConfig.paddingY,
+        opacity: hideChrome ? 0 : 1,
+        visibility: hideChrome ? 'hidden' : 'visible',
+        pointerEvents: hideChrome ? 'none' : 'auto',
       }}
     >
       {/* Scroll-edge gradient fade mask replacing rigid 1px border */}
@@ -79,8 +85,12 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Brand Title: Taskify + centered dot dynamically colored with active theme */}
         <div
           id="navbar-brand-target"
-          className="flex items-center gap-1.5 transition-opacity duration-150 select-none"
-          style={{ opacity: hideBrand ? 0 : 1 }}
+          aria-hidden={hideBrand}
+          className="flex items-center gap-1.5 select-none"
+          style={{
+            opacity: hideBrand ? 0 : 1,
+            visibility: hideBrand ? 'hidden' : 'visible',
+          }}
         >
           <span className="font-display font-black text-lg sm:text-xl text-white tracking-[-0.04em] leading-none">
             Taskify

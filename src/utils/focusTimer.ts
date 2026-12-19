@@ -6,6 +6,12 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { syncNativeTimer } from './widgetSync';
+import type { FocusLockTransition } from './focusShield';
+
+export interface FocusShieldLockHooks {
+  startFocusLock?: (transition: FocusLockTransition) => void;
+  stopFocusLock?: (transition: FocusLockTransition) => void;
+}
 
 export type FocusMode = 'focus' | 'shortBreak' | 'longBreak';
 export type FocusTimerStatus = 'idle' | 'running' | 'paused' | 'completed';
@@ -151,6 +157,20 @@ async function cancelTimerNotification() {
   } catch {}
 }
 
+const FOCUS_TIMER_STORAGE_KEY = 'taskify_focus_timer_state_v1';
+
+interface PersistedFocusTimerState {
+  mode: FocusMode;
+  status: FocusTimerStatus;
+  durationSeconds: number;
+  accumulatedMs: number;
+  startedAt: number | null;
+  completedSessions: number;
+  activeTaskId: string | null;
+  isMuted: boolean;
+  customDurations: Record<FocusMode, number | null>;
+}
+
 /**
  * Observable Store / State Machine for Focus / Pomodoro Sessions
  */
@@ -174,16 +194,156 @@ export class FocusTimerStore {
   private listeners = new Set<(snapshot: FocusTimerSnapshot, event?: string, payload?: any) => void>();
   private intervalId: any = null;
   private cachedSnapshot: FocusTimerSnapshot | null = null;
+  private focusLockHooks: FocusShieldLockHooks = {};
+  private persistToStorage: boolean;
   private customDurations: Record<FocusMode, number | null> = {
     focus: null,
     shortBreak: null,
     longBreak: null,
   };
 
-  constructor(config: Partial<FocusTimerConfig> = {}) {
+  constructor(config: Partial<FocusTimerConfig> = {}, persistToStorage = false) {
     this.config = { ...DEFAULT_FOCUS_CONFIG, ...config };
     this.durationSeconds = this.config.focusDuration;
+    this.persistToStorage = persistToStorage;
+    if (this.persistToStorage) {
+      this.restoreFromStorage();
+    }
   }
+
+  private saveToStorage() {
+    if (!this.persistToStorage || typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
+    try {
+      const payload: PersistedFocusTimerState = {
+        mode: this.mode,
+        status: this.status,
+        durationSeconds: this.durationSeconds,
+        accumulatedMs: this.accumulatedMs,
+        startedAt: this.startedAt,
+        completedSessions: this.completedSessions,
+        activeTaskId: this.activeTaskId,
+        isMuted: this.isMuted,
+        customDurations: this.customDurations,
+      };
+      window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore private mode / quota limits
+    }
+  }
+
+  public restoreFromStorage(now = Date.now()): boolean {
+    if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as Partial<PersistedFocusTimerState>;
+      if (parsed.customDurations) {
+        this.customDurations = {
+          focus: typeof parsed.customDurations.focus === 'number' && parsed.customDurations.focus >= 10 ? parsed.customDurations.focus : null,
+          shortBreak: typeof parsed.customDurations.shortBreak === 'number' && parsed.customDurations.shortBreak >= 10 ? parsed.customDurations.shortBreak : null,
+          longBreak: typeof parsed.customDurations.longBreak === 'number' && parsed.customDurations.longBreak >= 10 ? parsed.customDurations.longBreak : null,
+        };
+      }
+      if (parsed.mode === 'focus' || parsed.mode === 'shortBreak' || parsed.mode === 'longBreak') {
+        this.mode = parsed.mode;
+      }
+      if (typeof parsed.durationSeconds === 'number' && parsed.durationSeconds >= 10) {
+        this.durationSeconds = parsed.durationSeconds;
+      }
+      if (typeof parsed.accumulatedMs === 'number' && parsed.accumulatedMs >= 0) {
+        this.accumulatedMs = parsed.accumulatedMs;
+      }
+      this.startedAt = typeof parsed.startedAt === 'number' ? parsed.startedAt : null;
+      if (typeof parsed.completedSessions === 'number' && parsed.completedSessions >= 0) {
+        this.completedSessions = parsed.completedSessions;
+      }
+      this.activeTaskId = typeof parsed.activeTaskId === 'string' ? parsed.activeTaskId : null;
+      this.isMuted = Boolean(parsed.isMuted);
+
+      if (parsed.status === 'running' && this.startedAt) {
+        const calc = calculateDriftFreeTimer({
+          startedAt: this.startedAt,
+          accumulatedMs: this.accumulatedMs,
+          durationMs: this.durationSeconds * 1000,
+          currentTime: now,
+          status: 'running',
+        });
+        if (calc.isCompleted) {
+          this.status = 'idle';
+          this.startedAt = null;
+          this.accumulatedMs = 0;
+        } else {
+          this.status = 'running';
+          this.startTicker();
+        }
+      } else if (parsed.status === 'paused') {
+        this.status = 'paused';
+      } else {
+        this.status = 'idle';
+        this.accumulatedMs = 0;
+        this.startedAt = null;
+      }
+      this.cachedSnapshot = this.getState(now);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Synchronize store silently from Android Quick Tile / Widget state without wiping native end_time.
+   */
+  public syncFromExternalNative = (params: {
+    running: boolean;
+    mode?: FocusMode;
+    durationMs: number;
+    remainingMs: number;
+    now?: number;
+  }): FocusTimerSnapshot => {
+    const now = params.now ?? Date.now();
+    const totalSecs = Math.max(10, Math.round(params.durationMs / 1000));
+    const remMs = Math.max(0, Math.min(totalSecs * 1000, params.remainingMs));
+
+    if (params.mode === 'focus' || params.mode === 'shortBreak' || params.mode === 'longBreak') {
+      this.mode = params.mode;
+    }
+    this.durationSeconds = totalSecs;
+    this.customDurations[this.mode] = totalSecs;
+
+    if (params.running && remMs > 0) {
+      this.accumulatedMs = Math.max(0, totalSecs * 1000 - remMs);
+      this.startedAt = now;
+      this.status = 'running';
+      this.startTicker();
+      scheduleTimerNotification(Math.ceil(remMs / 1000), this.mode);
+    } else if (!params.running && this.status === 'running') {
+      if (remMs <= 0 || remMs >= totalSecs * 1000) {
+        this.status = 'idle';
+        this.accumulatedMs = 0;
+        this.startedAt = null;
+      } else {
+        this.status = 'paused';
+        this.accumulatedMs = Math.max(0, totalSecs * 1000 - remMs);
+        this.startedAt = null;
+      }
+      cancelTimerNotification();
+      this.stopTicker();
+    } else if (!params.running && remMs > 0 && remMs < totalSecs * 1000) {
+      this.status = 'paused';
+      this.accumulatedMs = Math.max(0, totalSecs * 1000 - remMs);
+      this.startedAt = null;
+    } else {
+      this.status = 'idle';
+      this.accumulatedMs = 0;
+      this.startedAt = null;
+    }
+
+    const snap = this.getState(now);
+    this.saveToStorage();
+    this.emitLockTransition(this.status === 'running' && this.mode === 'focus', snap);
+    this.notify();
+    return snap;
+  };
 
   public getDurationForMode(mode: FocusMode): number {
     switch (mode) {
@@ -266,7 +426,8 @@ export class FocusTimerStore {
     this.startTicker();
     const state = this.getState(now);
     scheduleTimerNotification(state.remainingSeconds, this.mode);
-    syncNativeTimer(true, state.remainingSeconds, this.durationSeconds);
+    syncNativeTimer(true, state.remainingSeconds, this.durationSeconds, undefined, this.mode);
+    this.emitLockTransition(this.mode === 'focus', state);
     this.notify();
     return state;
   };
@@ -282,7 +443,8 @@ export class FocusTimerStore {
     cancelTimerNotification();
     this.stopTicker();
     const state = this.getState(now);
-    syncNativeTimer(false, state.remainingSeconds, this.durationSeconds);
+    syncNativeTimer(false, state.remainingSeconds, this.durationSeconds, undefined, this.mode);
+    this.emitLockTransition(false, state);
     this.notify();
     return state;
   };
@@ -298,9 +460,11 @@ export class FocusTimerStore {
     this.startedAt = null;
     this.durationSeconds = this.customDurations[this.mode] ?? this.getDurationForMode(this.mode);
     this.stopTicker();
-    syncNativeTimer(false, this.durationSeconds, this.durationSeconds);
+    syncNativeTimer(false, this.durationSeconds, this.durationSeconds, undefined, this.mode);
+    const state = this.getState(now);
+    this.emitLockTransition(false, state);
     this.notify();
-    return this.getState(now);
+    return state;
   };
 
   public switchMode = (newMode: FocusMode, now = Date.now()): FocusTimerSnapshot => {
@@ -312,9 +476,11 @@ export class FocusTimerStore {
     this.startedAt = null;
     this.durationSeconds = this.customDurations[newMode] ?? this.getDurationForMode(newMode);
     this.stopTicker();
-    syncNativeTimer(false, this.durationSeconds, this.durationSeconds);
+    syncNativeTimer(false, this.durationSeconds, this.durationSeconds, undefined, newMode);
+    const state = this.getState(now);
+    this.emitLockTransition(false, state);
     this.notify();
-    return this.getState(now);
+    return state;
   };
 
   public setCustomDuration = (seconds: number, now = Date.now()): FocusTimerSnapshot => {
@@ -326,10 +492,35 @@ export class FocusTimerStore {
     this.startedAt = null;
     this.durationSeconds = validatedSeconds;
     this.stopTicker();
-    syncNativeTimer(false, validatedSeconds, validatedSeconds);
+    syncNativeTimer(false, validatedSeconds, validatedSeconds, undefined, this.mode);
+    const state = this.getState(now);
+    this.emitLockTransition(false, state);
     this.notify();
-    return this.getState(now);
+    return state;
   };
+
+  public setFocusLockHooks = (hooks: FocusShieldLockHooks) => {
+    this.focusLockHooks = hooks;
+  };
+
+  private emitLockTransition(active: boolean, state: FocusTimerSnapshot) {
+    const payload: FocusLockTransition = {
+      active,
+      mode: state.mode,
+      status: state.status,
+      remainingMs: state.remainingMs,
+      durationMs: state.durationSeconds * 1000,
+    };
+    try {
+      if (active) {
+        this.focusLockHooks.startFocusLock?.(payload);
+      } else {
+        this.focusLockHooks.stopFocusLock?.(payload);
+      }
+    } catch {
+      // Isolate hook errors
+    }
+  }
 
   public bindTask = (taskId: string | null) => {
     this.activeTaskId = taskId || null;
@@ -381,7 +572,9 @@ export class FocusTimerStore {
       this.accumulatedMs = this.durationSeconds * 1000;
       cancelTimerNotification();
       this.stopTicker();
-      syncNativeTimer(false, 0, this.durationSeconds);
+      syncNativeTimer(false, 0, this.durationSeconds, undefined, this.mode);
+      const finishedState = this.getState(now);
+      this.emitLockTransition(false, finishedState);
 
       const completedRecord = {
         mode: this.mode,
@@ -415,6 +608,7 @@ export class FocusTimerStore {
 
   private notify(event?: string, payload?: any) {
     this.cachedSnapshot = this.getState();
+    this.saveToStorage();
     const snapshot = this.cachedSnapshot;
     this.listeners.forEach((listener) => {
       try {
@@ -428,4 +622,4 @@ export class FocusTimerStore {
 
 export const PomodoroStateMachine = FocusTimerStore;
 
-export const focusTimerStore = new FocusTimerStore();
+export const focusTimerStore = new FocusTimerStore({}, true);

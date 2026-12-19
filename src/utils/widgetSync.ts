@@ -15,6 +15,20 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CapgoWidgetKit } from '@capgo/capacitor-widget-kit';
 import type { Task, Habit, HabitLog, Transaction } from '../types';
 import { formatLocalDate, getTodayString } from '../db';
+import { sanitizeBlockedApps, type FocusShieldStatePayload } from './focusShield';
+
+export interface InstalledAppInfo {
+  packageName: string;
+  label: string;
+  iconBase64?: string;
+  category?: string;
+}
+
+export interface FocusPermissionStatus {
+  usageAccess: boolean;
+  overlay: boolean;
+  notifications: boolean;
+}
 
 export interface NativeWidgetAction {
   action: string;
@@ -35,7 +49,30 @@ export interface NativeWidgetBridge {
     durationMs: number;
     remainingMs: number;
     presetMinutes?: number;
+    mode?: 'focus' | 'shortBreak' | 'longBreak';
+    boundTaskTitle?: string | null;
   }): Promise<{ success: boolean }>;
+  getInstalledApps?(): Promise<{ apps: InstalledAppInfo[] }>;
+  syncFocusShieldConfig?(options: {
+    enabled: boolean;
+    blockedApps: string[];
+    strictMode: boolean;
+    tileAutoStartTimer?: boolean;
+    active?: boolean;
+    remainingMs?: number;
+    durationMs?: number;
+    boundTaskTitle?: string | null;
+  }): Promise<{ success: boolean }>;
+  getNativeTimerState?(): Promise<{
+    running: boolean;
+    mode: 'focus' | 'shortBreak' | 'longBreak';
+    durationMs: number;
+    remainingMs: number;
+    totalDurationSec: number;
+  }>;
+  getFocusPermissionStatus?(): Promise<FocusPermissionStatus>;
+  openFocusPermissionSettings?(options: { permission: 'usage' | 'overlay' }): Promise<{ success: boolean }>;
+  requestAddQuickSettingsTile?(): Promise<{ supported: boolean; status: string }>;
   consumePendingWidgetActions?(): Promise<{
     actions: NativeWidgetAction[];
   }>;
@@ -43,6 +80,11 @@ export interface NativeWidgetBridge {
   clearPendingWidgetActions(): Promise<{ success: boolean }>;
   getLaunchQuickAction(): Promise<{ action: string | null }>;
   setImmersiveMode(options: { enabled: boolean }): Promise<{ success: boolean }>;
+  triggerHaptic?(options: {
+    type: 'click' | 'success';
+    pulseMs: number;
+    intensity: number;
+  }): Promise<{ success: boolean }>;
   downloadAndInstallUpdate?(options: {
     url: string;
     version?: string;
@@ -510,7 +552,9 @@ export async function syncNativeTimer(
   running: boolean,
   remainingSeconds: number,
   durationSeconds: number,
-  presetMinutes?: number
+  presetMinutes?: number,
+  mode: 'focus' | 'shortBreak' | 'longBreak' = 'focus',
+  boundTaskTitle?: string | null
 ): Promise<void> {
   if (Capacitor.isPluginAvailable('TaskifyNativeWidget') && typeof TaskifyNativeWidget.syncTimerState === 'function') {
     try {
@@ -519,11 +563,149 @@ export async function syncNativeTimer(
         durationMs: durationSeconds * 1000,
         remainingMs: remainingSeconds * 1000,
         presetMinutes: presetMinutes ?? Math.round(durationSeconds / 60),
+        mode,
+        boundTaskTitle: boundTaskTitle ?? null,
       });
     } catch (e) {
       console.warn('[TaskifyNativeWidget] syncTimerState error:', e);
     }
   }
+}
+
+/**
+ * Push Focus Shield lock configuration and live timer lock state to Android / Electron layers.
+ */
+export async function syncFocusShieldState(payload: FocusShieldStatePayload): Promise<void> {
+  const sanitizedApps = sanitizeBlockedApps(payload.blockedApps);
+
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.syncFocusShieldConfig === 'function'
+  ) {
+    try {
+      await TaskifyNativeWidget.syncFocusShieldConfig({
+        enabled: payload.enabled,
+        blockedApps: sanitizedApps,
+        strictMode: payload.strictMode,
+        tileAutoStartTimer: payload.tileAutoStartTimer,
+        active: payload.active,
+        remainingMs: payload.remainingMs,
+        durationMs: payload.durationMs,
+        boundTaskTitle: payload.boundTaskTitle ?? null,
+      });
+    } catch (err) {
+      console.warn('[FocusShield] Native Android sync warning:', err);
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.electronAPI?.syncFocusShield) {
+    try {
+      await window.electronAPI.syncFocusShield({
+        active: payload.active,
+        enabled: payload.enabled,
+        strictMode: payload.strictMode,
+        blockedApps: sanitizedApps,
+        remainingMs: payload.remainingMs,
+        boundTaskTitle: payload.boundTaskTitle ?? null,
+      });
+    } catch (err) {
+      console.warn('[FocusShield] Electron sync warning:', err);
+    }
+  }
+}
+
+export async function getFocusInstalledApps(): Promise<InstalledAppInfo[]> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.getInstalledApps === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.getInstalledApps();
+      return (res?.apps || []).filter((a) => a && a.packageName && a.label);
+    } catch (err) {
+      console.warn('[FocusShield] getInstalledApps failed:', err);
+      return [];
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.electronAPI?.getInstalledDesktopApps) {
+    try {
+      const res = await window.electronAPI.getInstalledDesktopApps();
+      return (res?.apps || []).map((app) => ({
+        packageName: app.id,
+        label: app.label,
+        category: app.category,
+      }));
+    } catch (err) {
+      console.warn('[FocusShield] getInstalledDesktopApps failed:', err);
+      return [];
+    }
+  }
+
+  return [];
+}
+
+export async function getNativeTimerStateSafe(): Promise<{
+  running: boolean;
+  mode: 'focus' | 'shortBreak' | 'longBreak';
+  durationMs: number;
+  remainingMs: number;
+  totalDurationSec: number;
+} | null> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.getNativeTimerState === 'function'
+  ) {
+    try {
+      return await TaskifyNativeWidget.getNativeTimerState();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function getFocusPermissionStatusSafe(): Promise<FocusPermissionStatus> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.getFocusPermissionStatus === 'function'
+  ) {
+    try {
+      return await TaskifyNativeWidget.getFocusPermissionStatus();
+    } catch {
+      return { usageAccess: false, overlay: false, notifications: false };
+    }
+  }
+  return { usageAccess: true, overlay: true, notifications: true };
+}
+
+export async function openFocusPermissionSettingsSafe(permission: 'usage' | 'overlay'): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.openFocusPermissionSettings === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.openFocusPermissionSettings({ permission });
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function requestAddQuickSettingsTileSafe(): Promise<{ supported: boolean; status: string }> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.requestAddQuickSettingsTile === 'function'
+  ) {
+    try {
+      return await TaskifyNativeWidget.requestAddQuickSettingsTile();
+    } catch {
+      return { supported: false, status: 'error' };
+    }
+  }
+  return { supported: false, status: 'unavailable' };
 }
 
 /**
@@ -570,6 +752,8 @@ export async function pollWidgetEvents(handlers: WidgetEventHandlers): Promise<v
             await handlers.onTimerAction('preset', (act as any).minutes);
           } else if (act.action === 'timer-complete' && handlers.onTimerAction) {
             await handlers.onTimerAction('complete');
+          } else if (act.action === 'focus-shield-toggle' && handlers.onQuickAction) {
+            await handlers.onQuickAction('focus_shield');
           }
         }
       }

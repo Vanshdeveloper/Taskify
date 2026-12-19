@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF09090B"
+    android:clickable="true"
+    android:focusable="true"
+    android:paddingStart="28dp"
+    android:paddingEnd="28dp"
+    android:paddingTop="40dp"
+    android:paddingBottom="36dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- Quiet iOS-style Paused App Indicator -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/taskify_shield_btn_subtle"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="13dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="6dp">
+
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:alpha="0.78"
+                android:contentDescription="Focus Shield icon"
+                android:src="@drawable/ic_qs_focus_shield" />
+
+            <TextView
+                android:id="@+id/shield_blocked_app_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Distraction paused"
+                android:textColor="#D4D4D8"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Minimal iOS Lock Screen Tabular Countdown -->
+        <TextView
+            android:id="@+id/shield_countdown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:fontFamily="sans-serif-light"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.045"
+            android:text="25:00"
+            android:textColor="#FFFAFAFC"
+            android:textSize="78sp" />
+
+        <!-- Slim Hairline Focus Progress Track -->
+        <ProgressBar
+            android:id="@+id/shield_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="136dp"
+            android:layout_height="3dp"
+            android:layout_marginTop="16dp"
+            android:indeterminate="false"
+            android:max="1000"
+            android:progress="0"
+            android:progressDrawable="@drawable/taskify_shield_progress" />
+
+        <!-- Quiet Bound Task Label (Shown only when a task is bound) -->
+        <TextView
+            android:id="@+id/shield_bound_task"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/taskify_shield_btn_subtle"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:paddingStart="14dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="6dp"
+            android:text="Deep Work"
+            android:textColor="#D4D4D8"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <!-- Minimal Capsule Actions -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="52dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/btn_shield_open_taskify"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/taskify_shield_btn_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxWidth="340dp"
+                android:text="Back to Taskify"
+                android:textColor="#FF09090B"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btn_shield_return_home"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/taskify_shield_btn_subtle"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxWidth="340dp"
+                android:text="Return Home"
+                android:textColor="#FFE4E4E7"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_shield_end_focus"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginTop="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="End Focus Session"
+                android:textColor="#8E8E93"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/shield_strict_notice"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="Strict Mode · Unlocks at 00:00"
+                android:textColor="#71717A"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Plus, Check, DollarSign } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { getTodayString } from '../../db';
 import type { TransactionType, PaymentMethod } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -17,47 +17,72 @@ interface FinanceModalProps {
   onClose: () => void;
 }
 
+const dismissActiveKeyboard = () => {
+  if (typeof document === 'undefined') return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && typeof activeEl.blur === 'function') {
+    activeEl.blur();
+  }
+};
+
 export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) => {
-  const { addTransaction, updateTransaction, editingTransaction, settings } = useApp();
+  const handleClose = useCallback(() => {
+    dismissActiveKeyboard();
+    onClose();
+  }, [onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <GlassSheet
+          onClose={handleClose}
+          maxWidthClass="max-w-lg"
+          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+        >
+          <FinanceModalContent onClose={handleClose} />
+        </GlassSheet>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
+const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { addTransaction, updateTransaction } = useAppData();
+  const { editingTransaction } = useAppNavigation();
+  const { settings } = useAppSettings();
   const amountInputRef = useRef<HTMLInputElement>(null);
   const today = getTodayString();
 
-  const [txType, setTxType] = useState<TransactionType>('expense');
-  const [amount, setAmount] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Food & Dining');
-  const [date, setDate] = useState(today);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [txType, setTxType] = useState<TransactionType>(() => editingTransaction?.type ?? 'expense');
+  const [amount, setAmount] = useState(() => (editingTransaction ? String(editingTransaction.amount) : ''));
+  const [description, setDescription] = useState(() => editingTransaction?.description || '');
+  const [category, setCategory] = useState(() => editingTransaction?.category ?? 'Food & Dining');
+  const [date, setDate] = useState(() => editingTransaction?.date ?? today);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => editingTransaction?.paymentMethod || 'card');
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Sync state when editingTransaction or isOpen changes
+  // Sync if editingTransaction updates while open (ignore clearing on close to prevent exit flicker)
   useEffect(() => {
-    if (isOpen && editingTransaction) {
-      setTxType(editingTransaction.type);
-      setAmount(String(editingTransaction.amount));
-      setDescription(editingTransaction.description || '');
-      setCategory(editingTransaction.category);
-      setDate(editingTransaction.date);
-      setPaymentMethod(editingTransaction.paymentMethod || 'card');
-      setValidationError(null);
-    } else if (isOpen && !editingTransaction) {
-      setTxType('expense');
-      setAmount('');
-      setDescription('');
-      setCategory('Food & Dining');
-      setDate(getTodayString());
-      setPaymentMethod('card');
-      setValidationError(null);
-    }
-  }, [isOpen, editingTransaction]);
+    if (!editingTransaction) return;
+    setTxType(editingTransaction.type);
+    setAmount(String(editingTransaction.amount));
+    setDescription(editingTransaction.description || '');
+    setCategory(editingTransaction.category);
+    setDate(editingTransaction.date);
+    setPaymentMethod(editingTransaction.paymentMethod || 'card');
+    setValidationError(null);
+  }, [editingTransaction]);
 
   useEffect(() => {
-    if (!isOpen || !isDesktopPointerEnvironment()) return;
+    if (!isDesktopPointerEnvironment()) return;
     const timer = setTimeout(() => {
       amountInputRef.current?.focus();
     }, 70);
     return () => clearTimeout(timer);
-  }, [isOpen]);
+  }, []);
 
   const expenseCategories = [
     'Food & Dining',
@@ -90,6 +115,8 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
       return;
     }
 
+    dismissActiveKeyboard();
+
     if (editingTransaction) {
       await updateTransaction(editingTransaction.id, {
         type: txType,
@@ -112,21 +139,12 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
 
     feedback.playSuccessChime();
     setAmount('');
-    setDescription('');
     setValidationError(null);
     onClose();
   };
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <GlassSheet
-          onClose={onClose}
-          maxWidthClass="max-w-lg"
-          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
-        >
+  return (
+    <>
             {/* Header */}
             <div className="flex items-center justify-between pb-2 hairline-b">
               <div className="flex items-center gap-2">
@@ -155,12 +173,12 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
                   }}
                   className={`px-3.5 py-1 text-xs font-bold rounded-lg pressable transition-all ${
                     txType === 'expense'
-                      ? 'segmented-thumb-active text-white'
+                      ? 'segmented-thumb-active'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
                     backgroundColor: txType === 'expense' ? 'var(--accent-primary)' : undefined,
-                    color: txType === 'expense' ? '#ffffff' : undefined,
+                    color: txType === 'expense' ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
                   Expense Outflow
@@ -277,8 +295,8 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
 
                 <button
                   type="submit"
-                  className="h-9 px-4 rounded-xl text-white font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-primary)' }}
+                  className="h-9 px-4 rounded-xl font-semibold text-xs pressable shadow-md flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   {editingTransaction ? (
                     <>
@@ -294,9 +312,6 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
                 </button>
               </div>
             </form>
-        </GlassSheet>
-      )}
-    </AnimatePresence>,
-    document.body
+    </>
   );
 };

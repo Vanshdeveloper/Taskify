@@ -15,7 +15,7 @@ import {
   LayoutGrid,
   List,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { getTodayString } from '../../db';
 import { SPRING_PILL } from '../../utils/motion';
 import { getRandomDeletePrompt } from '../../utils/genz';
@@ -25,6 +25,7 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
+import { GlassButton } from '../glassyui/GlassButton';
 
 function getAmountTypographyClass(amountStr: string): string {
   const len = amountStr.length;
@@ -48,12 +49,13 @@ export const FinanceView: React.FC = () => {
     transactions,
     deleteTransaction,
     financeStats,
-    settings,
-    updateSettings,
+  } = useAppData();
+  const { settings, updateSettings } = useAppSettings();
+  const {
     requestDelete,
     openFinanceModal,
     openEditFinanceModal,
-  } = useApp();
+  } = useAppNavigation();
 
   const today = getTodayString();
 
@@ -160,17 +162,15 @@ export const FinanceView: React.FC = () => {
         title="Finances"
         subtitle="Daily allowance and monthly budget."
         actions={
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.97 }}
+          <GlassButton
+            size="sm"
+            variant="prominent"
             onClick={openFinanceModal}
-            className="flex items-center gap-1.5 h-9 px-3.5 rounded-full font-bold text-xs pressable shadow-sm transition-all cursor-pointer"
-            style={{ backgroundColor: 'var(--accent-primary)', color: '#fff' }}
+            className="h-9 px-4 rounded-full"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>New Record</span>
-          </motion.button>
+          </GlassButton>
         }
       />
 
@@ -321,8 +321,8 @@ export const FinanceView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveBudget}
-                className="px-3 py-1 rounded-lg text-white text-xs font-bold pressable"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="px-3 py-1 rounded-lg text-xs font-bold pressable"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
               >
                 Save
               </button>
@@ -386,8 +386,11 @@ export const FinanceView: React.FC = () => {
                 data-no-swipe="true"
                 onClick={() => setFilterType(tab.id)}
                 className={`relative px-3.5 py-1.5 text-xs font-bold rounded-xl pressable whitespace-nowrap transition-colors ${
-                  isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  isActive ? '' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
+                style={{
+                  color: isActive ? 'var(--accent-foreground, #ffffff)' : undefined,
+                }}
               >
                 {isActive && (
                   <motion.div
@@ -439,8 +442,9 @@ export const FinanceView: React.FC = () => {
               type="button"
               onClick={() => setViewMode('cards')}
               className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                viewMode === 'cards' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                viewMode === 'cards' ? '' : 'text-zinc-400 hover:text-zinc-200'
               }`}
+              style={{ color: viewMode === 'cards' ? 'var(--accent-foreground, #ffffff)' : undefined }}
               title="Card View"
             >
               {viewMode === 'cards' && (
@@ -457,8 +461,9 @@ export const FinanceView: React.FC = () => {
               type="button"
               onClick={() => setViewMode('compact')}
               className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
-                viewMode === 'compact' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                viewMode === 'compact' ? '' : 'text-zinc-400 hover:text-zinc-200'
               }`}
+              style={{ color: viewMode === 'compact' ? 'var(--accent-foreground, #ffffff)' : undefined }}
               title="Compact List View"
             >
               {viewMode === 'compact' && (

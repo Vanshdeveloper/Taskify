@@ -169,7 +169,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: dropUp ? 4 : -4 }}
             transition={{ type: 'spring', damping: 25, stiffness: 400 }}
-            className={`absolute z-50 w-[min(300px,calc(100vw-2.5rem))] sm:w-[295px] rounded-2xl shadow-2xl p-3 flex flex-col gap-2.5 border backdrop-blur-2xl ${
+            className={`absolute z-50 w-[min(300px,calc(100vw-2.5rem))] sm:w-[295px] rounded-2xl shadow-2xl p-3 flex flex-col gap-2.5 border ${
               dropUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             } ${
               alignRight
@@ -202,12 +202,13 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                     }}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-mono shrink-0 pressable transition-all border ${
                       isSelected
-                        ? 'text-white font-bold'
+                        ? 'font-bold'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border-white/5'
                     }`}
                     style={{
                       backgroundColor: isSelected ? 'var(--accent-primary)' : 'var(--bg-subtle)',
                       borderColor: isSelected ? 'var(--accent-primary)' : undefined,
+                      color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                     }}
                   >
                     {p.label}
@@ -243,10 +244,11 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                         setSelectedAmPm(period);
                       }}
                       className={`px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                        active ? 'text-white shadow-sm' : 'text-zinc-400 hover:text-white'
+                        active ? 'shadow-sm' : 'text-zinc-400 hover:text-white'
                       }`}
                       style={{
                         backgroundColor: active ? 'var(--accent-primary)' : 'transparent',
+                        color: active ? 'var(--accent-foreground, #ffffff)' : undefined,
                       }}
                     >
                       {period}
@@ -276,11 +278,12 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                         }}
                         className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-all pressable flex items-center justify-center cursor-pointer ${
                           isSelected
-                            ? 'text-white font-bold'
+                            ? 'font-bold'
                             : 'text-zinc-400 hover:text-white hover:bg-white/10'
                         }`}
                         style={{
                           backgroundColor: isSelected ? 'var(--accent-primary)' : 'var(--bg-subtle)',
+                          color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                         }}
                       >
                         {h}
@@ -308,11 +311,12 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                         }}
                         className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-all pressable flex items-center justify-center cursor-pointer ${
                           isSelected
-                            ? 'text-white font-bold'
+                            ? 'font-bold'
                             : 'text-zinc-400 hover:text-white hover:bg-white/10'
                         }`}
                         style={{
                           backgroundColor: isSelected ? 'var(--accent-primary)' : 'var(--bg-subtle)',
+                          color: isSelected ? 'var(--accent-foreground, #ffffff)' : undefined,
                         }}
                       >
                         {String(m).padStart(2, '0')}
@@ -336,8 +340,8 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
               <button
                 type="button"
                 onClick={handleApply}
-                className="flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-bold text-white shadow-md pressable transition-all cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
+                className="flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-bold shadow-md pressable transition-all cursor-pointer"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Set Time</span>
