@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -24,6 +25,7 @@ import type { InitialMergeStrategy, SyncPeerPlatform } from './types';
 
 interface PairingSheetProps {
   onClose: () => void;
+  zIndexClass?: string;
 }
 
 type SheetTab = 'host' | 'join';
@@ -46,7 +48,7 @@ function formatRelativeTime(timestamp?: number | null): string {
   return new Date(timestamp).toLocaleDateString();
 }
 
-export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
+export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose, zIndexClass = 'z-[90]' }) => {
   const sync = useDeviceSync();
   const [tab, setTab] = useState<SheetTab>('host');
   const [codeInput, setCodeInput] = useState('');
@@ -185,13 +187,13 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
-  return (
-    <GlassSheet onClose={onClose} maxWidthClass="max-w-lg">
+  const sheetContent = (
+    <GlassSheet onClose={onClose} maxWidthClass="max-w-lg" zIndexClass={zIndexClass}>
       <div className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] flex items-center justify-center shrink-0">
               <Wifi className="w-5 h-5" />
             </div>
             <div>
@@ -214,8 +216,8 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
         </div>
 
         {/* Auto-reconnect guarantee */}
-        <div className="rounded-2xl bg-[var(--accent)]/10 border border-[var(--accent)]/20 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
-          <ShieldCheck className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+        <div className="rounded-2xl bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/20 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
+          <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
           <span>
             Pair once with a <strong className="text-[var(--text-primary)]">6-digit code</strong>.
             After that, paired devices reconnect and sync automatically whenever they are back together.
@@ -238,14 +240,14 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
         {sync.peers.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-tertiary)]">
+              <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 Paired ({sync.peers.length})
               </span>
               <button
                 type="button"
                 onClick={handleSyncNow}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:opacity-80 active:scale-95 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-primary)] hover:opacity-80 active:scale-95 transition disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${sync.state === 'syncing' ? 'animate-spin' : ''}`} />
                 Sync now
@@ -265,7 +267,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
                       <p className="text-sm font-medium text-[var(--text-primary)] truncate">
                         {peer.name}
                       </p>
-                      <p className="text-[11px] text-[var(--text-tertiary)]">
+                      <p className="text-[11px] text-[var(--text-secondary)]">
                         {formatRelativeTime(peer.lastSyncedAt ?? peer.lastSeenAt)}
                       </p>
                     </div>
@@ -274,7 +276,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
                     type="button"
                     onClick={() => void deviceSyncEngine.unpairPeer(peer.id)}
                     aria-label={`Unpair ${peer.name}`}
-                    className="p-2 rounded-xl text-[var(--text-tertiary)] hover:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition"
+                    className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -327,7 +329,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
                   <div className="text-4xl font-bold tracking-[0.22em] font-mono text-[var(--text-primary)] select-all py-1">
                     {formatSixDigitCode(sync.activePairingCode)}
                   </div>
-                  <p className="text-[11px] text-[var(--text-tertiary)]">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     Expires in {formatCountdown(remainingSec)} · invalid immediately after linking
                   </p>
                   <div className="flex items-center justify-center gap-2 pt-1">
@@ -371,7 +373,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
               className="rounded-2xl bg-black/20 border border-white/10 p-4 space-y-3"
             >
               <div>
-                <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-tertiary)] mb-1.5">
+                <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)] mb-1.5">
                   One-time 6-digit code
                 </label>
                 <input
@@ -382,18 +384,18 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
                   placeholder="123 456"
                   value={codeInput}
                   onChange={(e) => setCodeInput(normalizeSixDigitCode(e.target.value))}
-                  className="w-full rounded-xl bg-white/8 border border-white/12 px-3.5 py-2.5 text-center text-2xl font-mono tracking-[0.25em] text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none focus:border-[var(--accent)]/60"
+                  className="w-full rounded-xl bg-white/8 border border-white/12 px-3.5 py-2.5 text-center text-2xl font-mono tracking-[0.25em] text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none focus:border-[var(--accent-primary)]/60"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-tertiary)] mb-1.5">
+                <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-secondary)] mb-1.5">
                   First-time merge
                 </label>
                 <select
                   value={mergeStrategy}
                   onChange={(e) => setMergeStrategy(e.target.value as InitialMergeStrategy)}
-                  className="w-full rounded-xl bg-white/8 border border-white/12 px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]/60"
+                  className="w-full rounded-xl bg-white/8 border border-white/12 px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]/60"
                 >
                   <option value="merge">Merge both devices (recommended)</option>
                   <option value="keep-local">Keep this device and push to other</option>
@@ -420,7 +422,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
           <button
             type="button"
             onClick={() => setShowAdvancedLan((v) => !v)}
-            className="text-[11px] font-medium text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] transition"
+            className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-secondary)] transition"
           >
             {showAdvancedLan ? 'Hide local network address' : 'Advanced: Direct local LAN address (ws://)'}
           </button>
@@ -431,7 +433,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
                 placeholder="ws://192.168.1.42:8765"
                 value={endpointInput}
                 onChange={(e) => setEndpointInput(e.target.value)}
-                className="flex-1 rounded-xl bg-white/8 border border-white/12 px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-white/30 focus:outline-none focus:border-[var(--accent)]/60"
+                className="flex-1 rounded-xl bg-white/8 border border-white/12 px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-white/30 focus:outline-none focus:border-[var(--accent-primary)]/60"
               />
               <GlassButton
                 variant="standard"
@@ -450,7 +452,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
         {/* Offline Encrypted Snapshot Transfer */}
         {sync.isPaired && (
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-[var(--text-tertiary)]">
+            <span className="text-[11px] text-[var(--text-secondary)]">
               Offline encrypted transfer
             </span>
             <div className="flex items-center gap-2">
@@ -479,4 +481,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({ onClose }) => {
       </div>
     </GlassSheet>
   );
+
+  if (typeof document === 'undefined') return sheetContent;
+  return createPortal(sheetContent, document.body);
 };

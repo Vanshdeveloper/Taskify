@@ -25,7 +25,9 @@ import {
   RefreshCw,
   Shield,
   Moon,
+  Wifi,
 } from 'lucide-react';
+import { PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
@@ -70,6 +72,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
   const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isPairingSheetOpen, setIsPairingSheetOpen] = useState(false);
+  const deviceSync = useDeviceSync();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,8 +226,10 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
 
   if (typeof document === 'undefined') return null;
 
-  return createPortal(
-    <AnimatePresence>
+  return (
+    <>
+      {createPortal(
+        <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-[75] flex justify-end select-none">
           {/* Lightweight Compositor Dimming Scrim */}
@@ -695,6 +701,31 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                     </div>
                   )}
 
+                  {/* Connected Devices (Local Sync) Row */}
+                  <div
+                    onClick={() => {
+                      feedback.playClick();
+                      setIsPairingSheetOpen(true);
+                    }}
+                    className="p-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/25 flex items-center justify-center text-[var(--accent-primary)] shrink-0">
+                        <Wifi className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-semibold text-white">Connected Devices (Local Sync)</span>
+                        <span className="text-[10px] text-zinc-400 truncate">
+                          {deviceSync.isPaired
+                            ? `${deviceSync.peers.length} paired device${deviceSync.peers.length === 1 ? '' : 's'} · auto-reconnects locally`
+                            : 'Pair once with a 6-digit code · zero hosting'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                  </div>
+
                   {/* Export Backup Row */}
                   <div
                     onClick={handleExportBackup}
@@ -921,7 +952,12 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
           </motion.aside>
         </div>
       )}
-    </AnimatePresence>,
-    document.body
+        </AnimatePresence>,
+        document.body
+      )}
+      {isPairingSheetOpen && (
+        <PairingSheet onClose={() => setIsPairingSheetOpen(false)} zIndexClass="z-[90]" />
+      )}
+    </>
   );
 };
