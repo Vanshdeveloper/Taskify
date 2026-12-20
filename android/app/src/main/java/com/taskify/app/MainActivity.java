@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
@@ -14,6 +15,10 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // Enable Chrome remote inspection and wireless debugging
         WebView.setWebContentsDebuggingEnabled(true);
+        // Allow local LAN ws:// connections from https://localhost for Device Sync
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
         handleIntent(getIntent());
     }
 

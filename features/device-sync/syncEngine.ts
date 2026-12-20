@@ -220,58 +220,95 @@ export class DeviceSyncEngine {
     this.emit();
   }
 
+  private getAdvertisedEndpoint(): string | undefined {
+    if (this.hubDisplayAddress && !this.hubDisplayAddress.startsWith('127.0.0.1')) {
+      return normalizeLanEndpoint(this.hubDisplayAddress);
+    }
+    if (this.localEndpoint && !this.localEndpoint.includes('127.0.0.1')) {
+      return this.localEndpoint;
+    }
+    return this.localEndpoint || undefined;
+  }
+
   async discoverLocalHub(): Promise<string> {
     if (typeof window === 'undefined') return this.localEndpoint;
+
+    const applyHubInfo = async (displayAddr: string, connectUrl: string) => {
+      this.hubDisplayAddress = displayAddr || formatDisplayAddress(connectUrl);
+      if (!this.localEndpoint) {
+        this.localEndpoint = connectUrl;
+        await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+      }
+      if (this.transportActive) {
+        this.transport.lan.setEndpoint(this.localEndpoint);
+      }
+      this.emit();
+      return connectUrl;
+    };
+
+    const host = window.location.hostname || '';
+    const isLocalHost =
+      host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '';
+    const isNative = Capacitor.isNativePlatform();
 
     // 1. Electron desktop app hosts its own built-in LAN sync hub
     try {
       if (window.electronAPI?.getLocalSyncHubInfo) {
         const info = await window.electronAPI.getLocalSyncHubInfo();
         if (info?.wsUrl) {
-          this.hubDisplayAddress = info.displayAddress || formatDisplayAddress(info.wsUrl);
-          if (!this.localEndpoint) {
-            this.localEndpoint = info.wsUrl;
-            await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
-          }
-          if (this.transportActive) {
-            this.transport.lan.setEndpoint(this.localEndpoint);
-          }
-          this.emit();
-          return info.wsUrl;
+          const connectUrl = `ws://127.0.0.1:${info.port || 8765}`;
+          return await applyHubInfo(info.displayAddress || formatDisplayAddress(info.wsUrl), connectUrl);
         }
       }
     } catch {
       // ignore if unavailable
     }
 
-    // 2. Vite dev server exposes /api/sync-info with the PC's Ethernet/Wi-Fi IP
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    // 2. Direct probe of local hub on port 8765 (works even if dev server /api/sync-info is stale)
+    if (!isNative && isLocalHost) {
       try {
-        const res = await fetch('/api/sync-info', { cache: 'no-store' });
-        if (res.ok) {
-          const info = (await res.json()) as { wsUrl?: string; displayAddress?: string };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1_200);
+        const res = await fetch('http://127.0.0.1:8765/info', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          const info = (await res.json()) as { wsUrl?: string; displayAddress?: string; port?: number };
           if (info?.wsUrl) {
-            const host = window.location.hostname;
-            const isLocalBrowser =
-              host === 'localhost' || host === '127.0.0.1' || host === '::1';
-            const resolvedWs = isLocalBrowser
-              ? `ws://127.0.0.1:${info.wsUrl.split(':').pop() || '8765'}`
-              : normalizeLanEndpoint(host);
-            this.hubDisplayAddress = info.displayAddress || formatDisplayAddress(info.wsUrl);
-            if (!this.localEndpoint) {
-              this.localEndpoint = resolvedWs;
-              await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
-            }
-            if (this.transportActive) {
-              this.transport.lan.setEndpoint(this.localEndpoint);
-            }
-            this.emit();
-            return resolvedWs;
+            const connectUrl = `ws://127.0.0.1:${info.port || 8765}`;
+            return await applyHubInfo(info.displayAddress || formatDisplayAddress(info.wsUrl), connectUrl);
           }
         }
       } catch {
-        // Not running under Vite dev server (e.g., Capacitor APK)
+        // No local hub running on 127.0.0.1:8765
       }
+    }
+
+    // 3. Vite dev server /api/sync-info (strictly require JSON content-type)
+    if (!isNative && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      try {
+        const res = await fetch('/api/sync-info', { cache: 'no-store' });
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          const info = (await res.json()) as { wsUrl?: string; displayAddress?: string; port?: number };
+          if (info?.wsUrl) {
+            const port = info.port || info.wsUrl.split(':').pop() || '8765';
+            const connectUrl = isLocalHost
+              ? `ws://127.0.0.1:${port}`
+              : normalizeLanEndpoint(`${host}:${port}`);
+            return await applyHubInfo(info.displayAddress || formatDisplayAddress(info.wsUrl), connectUrl);
+          }
+        }
+      } catch {
+        // Not running under Vite dev server
+      }
+    }
+
+    // 4. Phone / tablet browser loaded directly from a LAN host (e.g. http://192.168.1.15:5173)
+    if (!isNative && !isLocalHost && /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+      const connectUrl = normalizeLanEndpoint(`${host}:8765`);
+      return await applyHubInfo(`${host}:8765`, connectUrl);
     }
 
     return this.localEndpoint;
@@ -315,6 +352,7 @@ export class DeviceSyncEngine {
       await db.syncMeta.put({ key: META_CREDENTIALS, value: this.credentials });
     }
 
+    const advertisedEndpoint = this.getAdvertisedEndpoint();
     const code = generateSixDigitCode();
     const expiresAt = Date.now() + PAIRING_CODE_TTL_MS;
     const offer = await createPairingOfferEnvelope(
@@ -322,7 +360,7 @@ export class DeviceSyncEngine {
       this.credentials.roomId,
       this.credentials.secretKeyBase64,
       this.identity,
-      this.localEndpoint || undefined,
+      advertisedEndpoint,
       PAIRING_CODE_TTL_MS
     );
 
@@ -332,7 +370,8 @@ export class DeviceSyncEngine {
     this.lastError = null;
 
     this.ensureTransportStarted();
-    await this.transport.lan.waitUntilConnected(2_500);
+    await this.transport.lan.waitUntilConnected(3_000);
+    this.lanConnected = this.transport.lan.isConnected();
     this.transport.send({ kind: 'PAIR_OFFER', envelope: offer });
 
     if (this.pairingExpiryTimer) clearTimeout(this.pairingExpiryTimer);
@@ -419,9 +458,14 @@ export class DeviceSyncEngine {
           clearInterval(this.pendingJoin.retryTimer);
           this.pendingJoin = null;
           this.state = this.isPaired() ? 'idle' : 'unpaired';
-          this.lastError = this.localEndpoint
-            ? 'Could not reach that address. Check the IP, keep both devices on the same router, and keep the code screen open.'
-            : 'Enter the address shown on the other device.';
+          const targetAddr = formatDisplayAddress(this.localEndpoint);
+          if (!this.localEndpoint) {
+            this.lastError = 'Enter the device address shown on the other device.';
+          } else if (!this.transport.lan.isConnected()) {
+            this.lastError = `Cannot reach ${targetAddr}. Check same Wi-Fi/router and allow TCP port 8765 in firewall.`;
+          } else {
+            this.lastError = `No response for code ${code.slice(0, 3)} ${code.slice(3)}. Keep Show Code open on the other device.`;
+          }
           if (!this.isPaired()) this.teardownTransport();
           this.emit();
           reject(new Error(this.lastError));
@@ -848,7 +892,7 @@ export class DeviceSyncEngine {
         const accept = await createPairingAcceptEnvelope(
           joinReq.code,
           this.identity,
-          this.localEndpoint || undefined
+          this.getAdvertisedEndpoint()
         );
         this.transport.send({ kind: 'PAIR_ACCEPT', envelope: accept });
 

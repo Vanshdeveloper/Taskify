@@ -109,7 +109,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
     setBusy(true);
     setError(null);
     try {
-      await deviceSyncEngine.startHostingPairing();
+      await deviceSyncEngine.startHostingPairing(displayAddr ? undefined : addressInput);
       feedback.playClick();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create code.');
@@ -342,10 +342,17 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
               </GlassButton>
             )}
 
-            {/* Host LAN address so phone can find PC across Ethernet <-> Wi-Fi */}
+            {/* Shared device address so any phone, tablet, or desktop on the same router can connect */}
             {displayAddr ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-                <span className="text-[11px] text-[var(--text-secondary)]">Address</span>
+                <div className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sync.lanConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                  <span className="text-[11px] text-[var(--text-secondary)]">Device address</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => copyText(displayAddr, 'addr')}
@@ -360,9 +367,18 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
                 </button>
               </div>
             ) : (
-              <p className="text-[11px] text-[var(--text-secondary)] text-center">
-                Open Show Code on your PC to get its address.
-              </p>
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1 px-0.5">
+                  Device address
+                </label>
+                <input
+                  type="text"
+                  placeholder="192.168.1.42:8765"
+                  value={addressInput}
+                  onChange={(e) => setAddressInput(e.target.value)}
+                  className="w-full rounded-xl bg-white/[0.06] border border-white/12 px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none focus:border-[var(--accent-primary)]/60"
+                />
+              </div>
             )}
           </div>
         ) : (
@@ -385,7 +401,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
 
             <div>
               <label className="block text-[11px] text-[var(--text-secondary)] mb-1 px-0.5">
-                PC address
+                Device address
               </label>
               <input
                 type="text"
