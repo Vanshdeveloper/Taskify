@@ -27,7 +27,7 @@ import {
   Moon,
   Wifi,
 } from 'lucide-react';
-import { PairingSheet, useDeviceSync } from '@features/device-sync';
+import { formatDeviceSyncSummary, PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { CustomSelect } from '../ui/CustomSelect';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
@@ -715,10 +715,27 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       </div>
                       <div className="flex flex-col min-w-0">
                         <span className="text-xs font-semibold text-white">Connected Devices</span>
-                        <span className="text-[10px] text-zinc-400 truncate">
-                          {deviceSync.isPaired
-                            ? `${deviceSync.peers.length} connected`
-                            : 'Sync phone, tablet, or PC'}
+                        <span className="text-[10px] text-zinc-400 truncate inline-flex items-center gap-1.5">
+                          {deviceSync.isPaired && (
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                deviceSync.state === 'syncing'
+                                  ? 'bg-sky-400 animate-pulse'
+                                  : deviceSync.onlineCount > 0
+                                    ? 'bg-emerald-400'
+                                    : 'bg-amber-400'
+                              }`}
+                            />
+                          )}
+                          <span>
+                            {formatDeviceSyncSummary({
+                              isPaired: deviceSync.isPaired,
+                              peerCount: deviceSync.peers.length,
+                              onlineCount: deviceSync.onlineCount,
+                              pendingChanges: deviceSync.pendingChanges,
+                              state: deviceSync.state,
+                            })}
+                          </span>
                         </span>
                       </div>
                     </div>

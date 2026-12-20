@@ -260,7 +260,7 @@ export class DirectLanWebSocketTransport implements SyncTransport {
   private scheduleReconnect(): void {
     if (!this.started || !this.endpoint) return;
     this.clearReconnectTimer();
-    const delayMs = Math.min(30_000, 1_000 * Math.pow(2, Math.min(this.attempt, 5)));
+    const delayMs = Math.min(10_000, 1_000 * Math.pow(2, Math.min(this.attempt, 3)));
     this.attempt += 1;
     this.reconnectTimer = setTimeout(() => {
       this.connect();

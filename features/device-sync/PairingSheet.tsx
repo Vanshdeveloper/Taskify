@@ -19,6 +19,7 @@ import { deviceSyncEngine } from './syncEngine';
 import { useDeviceSync } from './useDeviceSync';
 import { formatSixDigitCode, isValidSixDigitCode, normalizeSixDigitCode } from './pairing';
 import { formatDisplayAddress } from './transport';
+import { formatDeviceSyncSummary } from './presence';
 import type { InitialMergeStrategy, SyncPeerPlatform } from './types';
 
 interface PairingSheetProps {
@@ -228,7 +229,13 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                Connected
+                {formatDeviceSyncSummary({
+                  isPaired: sync.isPaired,
+                  peerCount: sync.peers.length,
+                  onlineCount: sync.onlineCount,
+                  pendingChanges: sync.pendingChanges,
+                  state: sync.state,
+                })}
               </span>
               <button
                 type="button"
@@ -244,15 +251,28 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
               {sync.peers.map((peer) => (
                 <div key={peer.id} className="px-3 py-2.5 flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="text-[var(--text-secondary)] shrink-0">
+                    <span className="relative text-[var(--text-secondary)] shrink-0">
                       <PeerIcon platform={peer.platform} />
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[var(--bg-card)] ${
+                          sync.state === 'syncing' && peer.online
+                            ? 'bg-sky-400 animate-pulse'
+                            : peer.online
+                              ? 'bg-emerald-400'
+                              : 'bg-amber-400'
+                        }`}
+                      />
                     </span>
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[var(--text-primary)] truncate">
                         {peer.name}
                       </p>
                       <p className="text-[10px] text-[var(--text-secondary)]">
-                        {formatRelativeTime(peer.lastSyncedAt ?? peer.lastSeenAt)}
+                        {peer.online
+                          ? `Online · ${formatRelativeTime(peer.lastSyncedAt ?? peer.lastSeenAt)}`
+                          : sync.pendingChanges > 0
+                            ? `Offline · ${sync.pendingChanges} waiting`
+                            : `Offline · ${formatRelativeTime(peer.lastSeenAt)}`}
                       </p>
                     </div>
                   </div>

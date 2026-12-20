@@ -32,6 +32,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryItem[] = [
       "features/device-sync/SPEC.md",
       "features/device-sync/types.ts",
       "features/device-sync/merge.ts",
+      "features/device-sync/presence.ts",
       "features/device-sync/crypto.ts",
       "features/device-sync/pairing.ts",
       "features/device-sync/transport.ts",

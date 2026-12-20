@@ -19,6 +19,7 @@ async function loadTsModule(relPath) {
 }
 
 const mergeMod = await loadTsModule('merge.ts');
+const presenceMod = await loadTsModule('presence.ts');
 const cryptoMod = await loadTsModule('crypto.ts');
 const pairingMod = await loadTsModule('pairing.ts');
 
@@ -249,4 +250,97 @@ test('local LAN sync hub relays encrypted packets between two clients on the sam
   } finally {
     hub.stop();
   }
+});
+
+test('presence marks peers offline after timeout and triggers auto-sync on reconnect', () => {
+  const t0 = 100_000;
+  assert.equal(presenceMod.isPeerCurrentlyOnline(undefined, t0), false);
+  assert.equal(
+    presenceMod.isPeerCurrentlyOnline({ lastHeartbeatAt: t0, online: true, lastAutoSyncAt: 0 }, t0 + 10_000),
+    true
+  );
+  assert.equal(
+    presenceMod.isPeerCurrentlyOnline({ lastHeartbeatAt: t0, online: true, lastAutoSyncAt: 0 }, t0 + 17_000),
+    false
+  );
+  assert.equal(
+    presenceMod.isPeerCurrentlyOnline({ lastHeartbeatAt: t0, online: false, lastAutoSyncAt: 0 }, t0 + 1_000),
+    false
+  );
+
+  // Reconnect transition (offline -> online) triggers automatic sync
+  assert.equal(
+    presenceMod.shouldTriggerAutoSync({
+      wasOnline: false,
+      peerPendingChanges: 0,
+      localPendingChanges: 0,
+      lastAutoSyncAt: 0,
+      now: t0,
+    }),
+    true
+  );
+  // Already online with no pending changes does not re-sync unnecessarily
+  assert.equal(
+    presenceMod.shouldTriggerAutoSync({
+      wasOnline: true,
+      peerPendingChanges: 0,
+      localPendingChanges: 0,
+      lastAutoSyncAt: 0,
+      now: t0,
+    }),
+    false
+  );
+  // Already online with pending changes on either device auto-syncs
+  assert.equal(
+    presenceMod.shouldTriggerAutoSync({
+      wasOnline: true,
+      peerPendingChanges: 2,
+      localPendingChanges: 0,
+      lastAutoSyncAt: 0,
+      now: t0,
+    }),
+    true
+  );
+  // Cooldown suppresses duplicate sync bursts
+  assert.equal(
+    presenceMod.shouldTriggerAutoSync({
+      wasOnline: false,
+      peerPendingChanges: 3,
+      localPendingChanges: 3,
+      lastAutoSyncAt: t0 - 500,
+      now: t0,
+    }),
+    false
+  );
+
+  assert.equal(
+    presenceMod.formatDeviceSyncSummary({
+      isPaired: true,
+      peerCount: 1,
+      onlineCount: 0,
+      pendingChanges: 3,
+      state: 'offline',
+    }),
+    'Offline · 3 waiting'
+  );
+  assert.equal(
+    presenceMod.formatDeviceSyncSummary({
+      isPaired: true,
+      peerCount: 2,
+      onlineCount: 1,
+      pendingChanges: 0,
+      state: 'idle',
+    }),
+    '1/2 online'
+  );
+  assert.equal(
+    presenceMod.formatDeviceSyncSummary({
+      isPaired: true,
+      peerCount: 1,
+      onlineCount: 1,
+      pendingChanges: 0,
+      state: 'syncing',
+    }),
+    'Syncing...'
+  );
 });

@@ -23,7 +23,7 @@ import {
   Moon,
   Wifi,
 } from 'lucide-react';
-import { PairingSheet, useDeviceSync } from '@features/device-sync';
+import { formatDeviceSyncSummary, PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useApp } from '../../context/AppContext';
 import { GlassButton } from '../glassyui/GlassButton';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -968,10 +968,27 @@ export const SettingsView: React.FC = () => {
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-white">Connected Devices</p>
-              <p className="text-[11px] text-zinc-400 truncate">
-                {deviceSync.isPaired
-                  ? `${deviceSync.peers.length} connected`
-                  : 'Sync phone, tablet, or PC'}
+              <p className="text-[11px] text-zinc-400 truncate inline-flex items-center gap-1.5">
+                {deviceSync.isPaired && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      deviceSync.state === 'syncing'
+                        ? 'bg-sky-400 animate-pulse'
+                        : deviceSync.onlineCount > 0
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                    }`}
+                  />
+                )}
+                <span>
+                  {formatDeviceSyncSummary({
+                    isPaired: deviceSync.isPaired,
+                    peerCount: deviceSync.peers.length,
+                    onlineCount: deviceSync.onlineCount,
+                    pendingChanges: deviceSync.pendingChanges,
+                    state: deviceSync.state,
+                  })}
+                </span>
               </p>
             </div>
           </div>

@@ -10,6 +10,7 @@ export const FEATURE_META = {
 
 export * from './types';
 export * from './merge';
+export * from './presence';
 export * from './crypto';
 export * from './pairing';
 export * from './transport';

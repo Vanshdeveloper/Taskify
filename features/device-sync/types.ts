@@ -77,6 +77,22 @@ export type SyncWireMessage =
       since: number;
     }
   | {
+      type: 'SYNC_PING';
+      peer: Omit<SyncPeerInfo, 'roomId' | 'pairedAt' | 'trusted'>;
+      since: number;
+      pendingChanges: number;
+    }
+  | {
+      type: 'SYNC_PONG';
+      peer: Omit<SyncPeerInfo, 'roomId' | 'pairedAt' | 'trusted'>;
+      since: number;
+      pendingChanges: number;
+    }
+  | {
+      type: 'SYNC_BYE';
+      peerId: string;
+    }
+  | {
       type: 'SYNC_REQUEST_FULL';
       peerId: string;
     }
@@ -140,10 +156,15 @@ export interface PairingAcceptPayload {
   acceptedAt: number;
 }
 
+export interface SyncPeerStatus extends SyncPeerInfo {
+  online: boolean;
+}
+
 export interface SyncStatusSnapshot {
   state: SyncConnectionState;
   isPaired: boolean;
-  peers: SyncPeerInfo[];
+  peers: SyncPeerStatus[];
+  onlineCount: number;
   pendingChanges: number;
   lastSyncedAt: number | null;
   lastError: string | null;
@@ -188,4 +209,7 @@ export const DEVICE_LOCAL_SETTING_KEYS: ReadonlySet<string> = new Set([
 
 export const PAIRING_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const PRESENCE_PING_INTERVAL_MS = 6_000; // 6s heartbeat
+export const PRESENCE_OFFLINE_TIMEOUT_MS = 16_000; // 16s without heartbeat => offline
+export const AUTO_SYNC_COOLDOWN_MS = 2_000; // avoid duplicate burst when both peers reconnect simultaneously
 export const SYNC_BROADCAST_CHANNEL = 'taskify-local-sync';
