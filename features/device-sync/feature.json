@@ -1,0 +1,26 @@
+{
+  "id": "device-sync",
+  "name": "Device Sync",
+  "status": "ready",
+  "owner": "developer",
+  "target": "all",
+  "enabled": false,
+  "entry": "./device-sync/index.ts",
+  "summary": "Opt-in end-to-end encrypted cross-device sync for tasks, habits, notes, finances, and portable settings.",
+  "createdAt": "2026-12-19",
+  "updatedAt": "2026-12-19",
+  "files": [
+    "features/device-sync/SPEC.md",
+    "features/device-sync/types.ts",
+    "features/device-sync/merge.ts",
+    "features/device-sync/crypto.ts",
+    "features/device-sync/pairing.ts",
+    "features/device-sync/transport.ts",
+    "features/device-sync/syncEngine.ts",
+    "features/device-sync/useDeviceSync.ts",
+    "features/device-sync/PairingSheet.tsx"
+  ],
+  "tests": [
+    "features/device-sync/feature.test.mjs"
+  ]
+}

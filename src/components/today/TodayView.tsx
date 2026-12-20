@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   Trash2,
   Edit3,
-  Search,
   Check,
   ListChecks,
   Timer,
@@ -25,6 +24,7 @@ import { SwipeToComplete } from '../ui/SwipeToComplete';
 import { getCategoryTheme } from '../../utils/category';
 import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
+import { ExpandableSearch } from '../ui/ExpandableSearch';
 import { SPRING_LIQUID } from '../../utils/motion';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { ScrollableCardStack } from '../ui/smooth/ScrollableCardStack';
@@ -243,15 +243,10 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
         subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
         actions={
           <>
-            <GlassButton
-              size="icon"
-              variant="standard"
-              onClick={onOpenSearch || (() => setActiveTab('tasks'))}
-              title="Universal Search & Command (Cmd+K)"
-              aria-label="Universal Search"
-            >
-              <Search className="w-3.5 h-3.5" />
-            </GlassButton>
+            <ExpandableSearch
+              onOpenFullSearch={onOpenSearch || (() => setActiveTab('tasks'))}
+              triggerLabel="Universal Search"
+            />
 
             <GlassButton
               size="icon"

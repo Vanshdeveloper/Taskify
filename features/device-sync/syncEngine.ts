@@ -1,0 +1,1039 @@
+import { Capacitor } from '@capacitor/core';
+import { db } from '../../src/db';
+import { sanitizeNoteHtml } from '../../src/utils/sanitizeHtml';
+import {
+  generateRandomId,
+  generateSecretKeyBase64,
+  generateSixDigitCode,
+  openSyncEnvelope,
+  sealSyncEnvelope,
+  sha256Hex,
+} from './crypto';
+import {
+  countDeltaRecords,
+  createEmptyDeltaBundle,
+  filterPortableSettings,
+  isSyncableSettingKey,
+  mergeRecord,
+  toSyncPayload,
+} from './merge';
+import {
+  computePairTag,
+  createPairingAcceptEnvelope,
+  createPairingOfferEnvelope,
+  isValidSixDigitCode,
+  normalizeSixDigitCode,
+  openPairingAcceptEnvelope,
+  openPairingOfferEnvelope,
+} from './pairing';
+import { CompositeLocalTransport, type TransportPacket } from './transport';
+import {
+  PAIRING_CODE_TTL_MS,
+  type EncryptedEnvelope,
+  type InitialMergeStrategy,
+  type PairingOfferEnvelope,
+  type SyncConnectionState,
+  type SyncCredentials,
+  type SyncDeltaBundle,
+  type SyncEntityTable,
+  type SyncIdentity,
+  type SyncPeerInfo,
+  type SyncPeerPlatform,
+  type SyncStatusSnapshot,
+  type SyncWireMessage,
+} from './types';
+
+const META_IDENTITY = 'identity';
+const META_CREDENTIALS = 'credentials';
+const META_LAST_SYNCED_AT = 'lastSyncedAt';
+const META_LOCAL_ENDPOINT = 'localEndpoint';
+
+const ALL_TABLES: SyncEntityTable[] = [
+  'tasks',
+  'habits',
+  'habitLogs',
+  'transactions',
+  'scratchcards',
+  'settings',
+];
+
+function detectLocalPlatform(): SyncPeerPlatform {
+  if (typeof window !== 'undefined' && window.electronAPI) return 'desktop';
+  if (Capacitor.isNativePlatform()) {
+    const p = Capacitor.getPlatform();
+    if (p === 'ios') return 'ios';
+    if (p === 'android') return 'android';
+  }
+  return 'web';
+}
+
+function defaultDeviceName(platform: SyncPeerPlatform): string {
+  switch (platform) {
+    case 'ios':
+      return 'iPhone / iPad';
+    case 'android':
+      return 'Android Device';
+    case 'desktop':
+      return 'Desktop App';
+    default:
+      return 'Web Browser';
+  }
+}
+
+export class DeviceSyncEngine {
+  private transport = new CompositeLocalTransport();
+  private listeners = new Set<(snapshot: SyncStatusSnapshot) => void>();
+  private initialized = false;
+  private transportActive = false;
+  private offPacket: (() => void) | null = null;
+  private offLanState: (() => void) | null = null;
+  private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pairingExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+  private autoReconnectTimer: ReturnType<typeof setInterval> | null = null;
+
+  private identity: SyncIdentity | null = null;
+  private credentials: SyncCredentials | null = null;
+  private peers: SyncPeerInfo[] = [];
+  private localEndpoint = '';
+  private lastSyncedAt: number | null = null;
+  private pendingChanges = 0;
+  private state: SyncConnectionState = 'unpaired';
+  private lastError: string | null = null;
+
+  // Ephemeral one-time pairing session state (never persisted as trusted)
+  private activePairingCode: string | null = null;
+  private pairingExpiresAt: number | null = null;
+  private activeOfferEnvelope: PairingOfferEnvelope | null = null;
+  private pendingJoin: {
+    code: string;
+    pairTag: string;
+    strategy: InitialMergeStrategy;
+    resolve: (peer: SyncPeerInfo) => void;
+    reject: (err: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  } | null = null;
+
+  private onOnlineBound = () => this.handleNetworkResume();
+  private onVisibilityBound = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      this.handleNetworkResume();
+    }
+  };
+
+  getSnapshot(): SyncStatusSnapshot {
+    return {
+      state: this.state,
+      isPaired: Boolean(this.credentials && this.peers.length > 0),
+      peers: [...this.peers],
+      pendingChanges: this.pendingChanges,
+      lastSyncedAt: this.lastSyncedAt,
+      lastError: this.lastError,
+      activePairingCode: this.activePairingCode,
+      pairingExpiresAt: this.pairingExpiresAt,
+      localEndpoint: this.localEndpoint,
+    };
+  }
+
+  subscribe(listener: (snapshot: SyncStatusSnapshot) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    const snap = this.getSnapshot();
+    this.listeners.forEach((cb) => cb(snap));
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    const [identityRow, credsRow, lastSyncRow, endpointRow, peerRows, outboxCount] =
+      await Promise.all([
+        db.syncMeta.get(META_IDENTITY),
+        db.syncMeta.get(META_CREDENTIALS),
+        db.syncMeta.get(META_LAST_SYNCED_AT),
+        db.syncMeta.get(META_LOCAL_ENDPOINT),
+        db.syncPeers.toArray(),
+        db.syncOutbox.count(),
+      ]);
+
+    if (identityRow?.value) {
+      this.identity = identityRow.value as SyncIdentity;
+    } else {
+      const platform = detectLocalPlatform();
+      this.identity = {
+        deviceId: generateRandomId('dev'),
+        deviceName: defaultDeviceName(platform),
+        platform,
+      };
+      await db.syncMeta.put({ key: META_IDENTITY, value: this.identity });
+    }
+
+    this.credentials = (credsRow?.value as SyncCredentials) || null;
+    this.lastSyncedAt = typeof lastSyncRow?.value === 'number' ? lastSyncRow.value : null;
+    this.localEndpoint = typeof endpointRow?.value === 'string' ? endpointRow.value : '';
+    this.peers = peerRows.filter((p) => p.trusted);
+    this.pendingChanges = outboxCount;
+
+    if (this.credentials && this.peers.length > 0) {
+      this.state = typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle';
+      this.ensureTransportStarted();
+      this.attachResumeListeners();
+      // Automatically reconnect & catch up with previously paired devices
+      void this.syncNow();
+    } else {
+      this.state = 'unpaired';
+    }
+
+    this.emit();
+  }
+
+  getDeviceId(): string | undefined {
+    return this.identity?.deviceId;
+  }
+
+  isPaired(): boolean {
+    return Boolean(this.credentials && this.peers.length > 0);
+  }
+
+  async updateDeviceName(name: string): Promise<void> {
+    await this.init();
+    if (!this.identity) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    this.identity = { ...this.identity, deviceName: trimmed };
+    await db.syncMeta.put({ key: META_IDENTITY, value: this.identity });
+    this.emit();
+  }
+
+  async setLocalEndpoint(endpoint: string): Promise<void> {
+    await this.init();
+    this.localEndpoint = endpoint.trim();
+    await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+    if (this.transportActive) {
+      this.transport.lan.setEndpoint(this.localEndpoint || undefined);
+    }
+    this.emit();
+  }
+
+  /**
+   * Generates a one-time 6-digit pairing code so another local device can link.
+   * The code expires automatically after 5 minutes OR immediately after a peer pairs.
+   */
+  async startHostingPairing(endpointOverride?: string): Promise<string> {
+    await this.init();
+    if (!this.identity) throw new Error('Sync identity unavailable.');
+
+    if (typeof endpointOverride === 'string') {
+      await this.setLocalEndpoint(endpointOverride);
+    }
+
+    if (!this.credentials) {
+      const roomId = generateRandomId('room');
+      const roomIdHash = await sha256Hex(roomId);
+      const secretKeyBase64 = generateSecretKeyBase64();
+      this.credentials = {
+        roomId,
+        roomIdHash,
+        secretKeyBase64,
+        preferredEndpoint: this.localEndpoint || undefined,
+        createdAt: Date.now(),
+      };
+      await db.syncMeta.put({ key: META_CREDENTIALS, value: this.credentials });
+    }
+
+    const code = generateSixDigitCode();
+    const expiresAt = Date.now() + PAIRING_CODE_TTL_MS;
+    const offer = await createPairingOfferEnvelope(
+      code,
+      this.credentials.roomId,
+      this.credentials.secretKeyBase64,
+      this.identity,
+      this.localEndpoint || undefined,
+      PAIRING_CODE_TTL_MS
+    );
+
+    this.activePairingCode = code;
+    this.pairingExpiresAt = expiresAt;
+    this.activeOfferEnvelope = offer;
+    this.lastError = null;
+
+    this.ensureTransportStarted();
+    this.transport.send({ kind: 'PAIR_OFFER', envelope: offer });
+
+    if (this.pairingExpiryTimer) clearTimeout(this.pairingExpiryTimer);
+    this.pairingExpiryTimer = setTimeout(() => {
+      this.cancelPairing();
+    }, PAIRING_CODE_TTL_MS);
+
+    this.emit();
+    return code;
+  }
+
+  cancelPairing(): void {
+    if (this.pairingExpiryTimer) {
+      clearTimeout(this.pairingExpiryTimer);
+      this.pairingExpiryTimer = null;
+    }
+    this.activePairingCode = null;
+    this.pairingExpiresAt = null;
+    this.activeOfferEnvelope = null;
+
+    if (this.pendingJoin) {
+      clearTimeout(this.pendingJoin.timeout);
+      this.pendingJoin.reject(new Error('Pairing cancelled.'));
+      this.pendingJoin = null;
+    }
+
+    if (!this.isPaired()) {
+      this.teardownTransport();
+      this.state = 'unpaired';
+    }
+    this.emit();
+  }
+
+  /**
+   * Pairs this device ONCE using the 6-digit code displayed on another device.
+   * After pairing succeeds, permanent encrypted credentials are saved so both
+   * devices automatically reconnect whenever they come back together.
+   */
+  async joinWithPairingCode(
+    rawCode: string,
+    strategy: InitialMergeStrategy = 'merge',
+    endpointOverride?: string
+  ): Promise<SyncPeerInfo> {
+    await this.init();
+    if (!this.identity) throw new Error('Sync identity unavailable.');
+
+    const code = normalizeSixDigitCode(rawCode);
+    if (!isValidSixDigitCode(code)) {
+      throw new Error('Enter a valid 6-digit pairing code.');
+    }
+
+    if (typeof endpointOverride === 'string') {
+      await this.setLocalEndpoint(endpointOverride);
+    }
+
+    if (this.pendingJoin) {
+      clearTimeout(this.pendingJoin.timeout);
+      this.pendingJoin.reject(new Error('Superseded by a new pairing attempt.'));
+      this.pendingJoin = null;
+    }
+
+    const pairTag = await computePairTag(code);
+    this.ensureTransportStarted();
+    this.lastError = null;
+    this.state = 'connecting';
+    this.emit();
+
+    return new Promise<SyncPeerInfo>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        if (this.pendingJoin && this.pendingJoin.pairTag === pairTag) {
+          this.pendingJoin = null;
+          this.state = this.isPaired() ? 'idle' : 'unpaired';
+          this.lastError = 'No device answered that 6-digit code locally. Make sure the pairing sheet is open on the other device.';
+          if (!this.isPaired()) this.teardownTransport();
+          this.emit();
+          reject(new Error(this.lastError));
+        }
+      }, 12_000);
+
+      this.pendingJoin = { code, pairTag, strategy, resolve, reject, timeout };
+
+      this.transport.send({
+        kind: 'PAIR_QUERY',
+        pairTag,
+        senderId: this.identity!.deviceId,
+      });
+    });
+  }
+
+  /**
+   * Records a local mutation into the persistent outbox ONLY when paired.
+   * Zero cost when no device is paired.
+   */
+  async recordLocalMutation(
+    table: SyncEntityTable,
+    recordId: string,
+    deleted = false
+  ): Promise<void> {
+    if (!this.initialized) {
+      await this.init();
+    }
+    if (!this.isPaired()) return;
+    if (table === 'settings' && !isSyncableSettingKey(recordId)) return;
+
+    const now = Date.now();
+    await db.syncOutbox.add({
+      table,
+      recordId,
+      updatedAt: now,
+      deleted,
+    });
+    this.pendingChanges = await db.syncOutbox.count();
+    this.emit();
+
+    this.schedulePush();
+  }
+
+  /**
+   * Immediately sends an encrypted hello / delta sync to all paired peers.
+   */
+  async syncNow(): Promise<void> {
+    if (!this.initialized) await this.init();
+    if (!this.isPaired() || !this.credentials || !this.identity) return;
+
+    this.ensureTransportStarted();
+    this.state = 'syncing';
+    this.lastError = null;
+    this.emit();
+
+    try {
+      this.transport.lan.triggerReconnect();
+
+      const bundle = await this.buildFullBundle();
+      const cursor = Date.now();
+      await this.sendEncryptedMessage({
+        type: 'SYNC_DELTAS',
+        peer: {
+          id: this.identity.deviceId,
+          name: this.identity.deviceName,
+          platform: this.identity.platform,
+          endpoint: this.localEndpoint || undefined,
+          lastSeenAt: cursor,
+        },
+        bundle,
+        isFullSnapshot: true,
+        cursor,
+      });
+
+      this.lastSyncedAt = cursor;
+      await db.syncMeta.put({ key: META_LAST_SYNCED_AT, value: cursor });
+      await db.syncOutbox.clear();
+      this.pendingChanges = 0;
+      this.state = 'idle';
+      this.emit();
+    } catch (err) {
+      this.state = 'error';
+      this.lastError = err instanceof Error ? err.message : 'Local sync failed.';
+      this.emit();
+    }
+  }
+
+  /**
+   * Unpairs a single trusted device. Local data stays intact.
+   */
+  async unpairPeer(peerId: string): Promise<void> {
+    await this.init();
+    if (this.credentials && this.identity) {
+      try {
+        await this.sendEncryptedMessage({
+          type: 'SYNC_UNPAIR',
+          peerId: this.identity.deviceId,
+        });
+      } catch {
+        // ignore if unreachable
+      }
+    }
+
+    await db.syncPeers.delete(peerId);
+    this.peers = this.peers.filter((p) => p.id !== peerId);
+
+    if (this.peers.length === 0) {
+      await db.syncMeta.delete(META_CREDENTIALS);
+      await db.syncOutbox.clear();
+      this.credentials = null;
+      this.pendingChanges = 0;
+      this.teardownTransport();
+      this.detachResumeListeners();
+      this.state = 'unpaired';
+    }
+    this.emit();
+  }
+
+  /**
+   * Rotates sync keys and removes all paired devices cleanly.
+   */
+  async disconnectAllDevices(): Promise<void> {
+    await this.init();
+    if (this.credentials && this.identity) {
+      try {
+        await this.sendEncryptedMessage({
+          type: 'SYNC_UNPAIR',
+          peerId: this.identity.deviceId,
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    await Promise.all([
+      db.syncPeers.clear(),
+      db.syncMeta.delete(META_CREDENTIALS),
+      db.syncOutbox.clear(),
+    ]);
+
+    this.peers = [];
+    this.credentials = null;
+    this.pendingChanges = 0;
+    this.cancelPairing();
+    this.teardownTransport();
+    this.detachResumeListeners();
+    this.state = 'unpaired';
+    this.emit();
+  }
+
+  /**
+   * Exports an AES-256-GCM encrypted `.taskify-sync` snapshot bundle
+   * for offline manual transfer (AirDrop / Quick Share / USB).
+   */
+  async exportEncryptedSnapshot(): Promise<string> {
+    await this.init();
+    if (!this.credentials || !this.identity) {
+      throw new Error('Pair at least one device first to create an encrypted snapshot.');
+    }
+    const bundle = await this.buildFullBundle();
+    const env = await sealSyncEnvelope(
+      this.credentials.roomIdHash,
+      this.identity.deviceId,
+      this.credentials.secretKeyBase64,
+      {
+        type: 'SYNC_DELTAS',
+        peer: {
+          id: this.identity.deviceId,
+          name: this.identity.deviceName,
+          platform: this.identity.platform,
+          lastSeenAt: Date.now(),
+        },
+        bundle,
+        isFullSnapshot: true,
+        cursor: Date.now(),
+      } satisfies SyncWireMessage
+    );
+    return JSON.stringify(env, null, 2);
+  }
+
+  /**
+   * Imports and merges an encrypted `.taskify-sync` snapshot bundle.
+   */
+  async importEncryptedSnapshot(
+    rawJson: string,
+    strategy: InitialMergeStrategy = 'merge'
+  ): Promise<number> {
+    await this.init();
+    if (!this.credentials) {
+      throw new Error('Pair devices first so this device has the shared encryption key.');
+    }
+    const envelope = JSON.parse(rawJson) as EncryptedEnvelope;
+    const msg = await openSyncEnvelope<SyncWireMessage>(
+      envelope,
+      this.credentials.roomIdHash,
+      this.credentials.secretKeyBase64
+    );
+    if (msg.type !== 'SYNC_DELTAS') {
+      throw new Error('File is not a valid Taskify sync snapshot.');
+    }
+    return this.applyIncomingBundle(msg.bundle, strategy);
+  }
+
+  private ensureTransportStarted(): void {
+    if (this.transportActive) return;
+    this.transportActive = true;
+    this.transport.lan.setEndpoint(this.localEndpoint || undefined);
+    this.offPacket = this.transport.onPacket((packet) => {
+      void this.handlePacket(packet);
+    });
+    this.offLanState = this.transport.lan.onConnectionChange((connected) => {
+      if (connected && this.isPaired()) {
+        this.state = 'idle';
+        void this.sendHello();
+        this.emit();
+      }
+    });
+    this.transport.start();
+
+    // Light local auto-reconnect heartbeat when paired
+    if (!this.autoReconnectTimer && this.isPaired()) {
+      this.autoReconnectTimer = setInterval(() => {
+        if (this.isPaired()) {
+          void this.sendHello();
+        }
+      }, 30_000);
+    }
+  }
+
+  private teardownTransport(): void {
+    if (this.pushTimer) {
+      clearTimeout(this.pushTimer);
+      this.pushTimer = null;
+    }
+    if (this.autoReconnectTimer) {
+      clearInterval(this.autoReconnectTimer);
+      this.autoReconnectTimer = null;
+    }
+    if (this.offPacket) {
+      this.offPacket();
+      this.offPacket = null;
+    }
+    if (this.offLanState) {
+      this.offLanState();
+      this.offLanState = null;
+    }
+    this.transport.stop();
+    this.transportActive = false;
+  }
+
+  private attachResumeListeners(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('online', this.onOnlineBound);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityBound);
+    }
+  }
+
+  private detachResumeListeners(): void {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('online', this.onOnlineBound);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityBound);
+    }
+  }
+
+  private handleNetworkResume(): void {
+    if (!this.isPaired()) return;
+    this.transport.lan.triggerReconnect();
+    void this.sendHello();
+  }
+
+  private schedulePush(): void {
+    if (this.pushTimer) clearTimeout(this.pushTimer);
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = null;
+      void this.pushOutbox();
+    }, 350);
+  }
+
+  private async sendHello(): Promise<void> {
+    if (!this.isPaired() || !this.identity) return;
+    try {
+      await this.sendEncryptedMessage({
+        type: 'SYNC_HELLO',
+        peer: {
+          id: this.identity.deviceId,
+          name: this.identity.deviceName,
+          platform: this.identity.platform,
+          endpoint: this.localEndpoint || undefined,
+          lastSeenAt: Date.now(),
+        },
+        since: this.lastSyncedAt ?? 0,
+      });
+    } catch {
+      // silent retry on next resume/heartbeat
+    }
+  }
+
+  private async pushOutbox(): Promise<void> {
+    if (!this.isPaired() || !this.identity || !this.credentials) return;
+    const queued = await db.syncOutbox.toArray();
+    if (queued.length === 0) return;
+
+    const bundle = createEmptyDeltaBundle();
+    const seen = new Set<string>();
+
+    for (const item of queued) {
+      const key = `${item.table}:${item.recordId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const record = await this.readRecord(item.table, item.recordId);
+      if (record) {
+        bundle[item.table].push(toSyncPayload(item.table, record));
+      }
+    }
+
+    if (countDeltaRecords(bundle) === 0) {
+      await db.syncOutbox.clear();
+      this.pendingChanges = 0;
+      this.emit();
+      return;
+    }
+
+    const cursor = Date.now();
+    await this.sendEncryptedMessage({
+      type: 'SYNC_DELTAS',
+      peer: {
+        id: this.identity.deviceId,
+        name: this.identity.deviceName,
+        platform: this.identity.platform,
+        endpoint: this.localEndpoint || undefined,
+        lastSeenAt: cursor,
+      },
+      bundle,
+      cursor,
+    });
+
+    await db.syncOutbox.clear();
+    this.pendingChanges = 0;
+    this.lastSyncedAt = cursor;
+    await db.syncMeta.put({ key: META_LAST_SYNCED_AT, value: cursor });
+    this.state = 'idle';
+    this.emit();
+  }
+
+  private async sendEncryptedMessage(message: SyncWireMessage): Promise<void> {
+    if (!this.credentials || !this.identity) return;
+    const envelope = await sealSyncEnvelope(
+      this.credentials.roomIdHash,
+      this.identity.deviceId,
+      this.credentials.secretKeyBase64,
+      message
+    );
+    this.transport.send({ kind: 'SYNC_ENVELOPE', envelope });
+  }
+
+  private async handlePacket(packet: TransportPacket): Promise<void> {
+    if (!this.identity) return;
+
+    if (packet.kind === 'PAIR_QUERY') {
+      if (packet.senderId === this.identity.deviceId) return;
+      if (
+        this.activeOfferEnvelope &&
+        this.activePairingCode &&
+        this.activeOfferEnvelope.pairTag === packet.pairTag &&
+        Date.now() <= this.activeOfferEnvelope.expiresAt
+      ) {
+        this.transport.send({ kind: 'PAIR_OFFER', envelope: this.activeOfferEnvelope });
+      }
+      return;
+    }
+
+    if (packet.kind === 'PAIR_OFFER') {
+      if (packet.envelope.senderId === this.identity.deviceId) return;
+      if (!this.pendingJoin || packet.envelope.pairTag !== this.pendingJoin.pairTag) return;
+
+      const joinReq = this.pendingJoin;
+      this.pendingJoin = null;
+      clearTimeout(joinReq.timeout);
+
+      try {
+        const offerPayload = await openPairingOfferEnvelope(joinReq.code, packet.envelope);
+        const roomIdHash = await sha256Hex(offerPayload.roomId);
+
+        this.credentials = {
+          roomId: offerPayload.roomId,
+          roomIdHash,
+          secretKeyBase64: offerPayload.secretKeyBase64,
+          preferredEndpoint: offerPayload.hostPeer.endpoint || this.localEndpoint || undefined,
+          createdAt: Date.now(),
+        };
+        await db.syncMeta.put({ key: META_CREDENTIALS, value: this.credentials });
+
+        const hostPeer: SyncPeerInfo = {
+          id: offerPayload.hostPeer.id,
+          name: offerPayload.hostPeer.name,
+          platform: offerPayload.hostPeer.platform,
+          roomId: offerPayload.roomId,
+          endpoint: offerPayload.hostPeer.endpoint,
+          pairedAt: Date.now(),
+          lastSeenAt: Date.now(),
+          trusted: true,
+        };
+        await db.syncPeers.put(hostPeer);
+        this.peers = await db.syncPeers.toArray();
+
+        if (hostPeer.endpoint && !this.localEndpoint) {
+          this.transport.lan.setEndpoint(hostPeer.endpoint);
+        }
+
+        const accept = await createPairingAcceptEnvelope(
+          joinReq.code,
+          this.identity,
+          this.localEndpoint || undefined
+        );
+        this.transport.send({ kind: 'PAIR_ACCEPT', envelope: accept });
+
+        this.attachResumeListeners();
+        this.state = 'idle';
+        this.lastError = null;
+        this.emit();
+
+        if (joinReq.strategy === 'keep-local') {
+          await this.syncNow();
+        } else {
+          await this.sendEncryptedMessage({
+            type: 'SYNC_REQUEST_FULL',
+            peerId: this.identity.deviceId,
+          });
+          await this.syncNow();
+        }
+
+        joinReq.resolve(hostPeer);
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error('Failed to verify 6-digit code.');
+        this.lastError = error.message;
+        this.state = this.isPaired() ? 'idle' : 'unpaired';
+        this.emit();
+        joinReq.reject(error);
+      }
+      return;
+    }
+
+    if (packet.kind === 'PAIR_ACCEPT') {
+      if (packet.envelope.senderId === this.identity.deviceId) return;
+      if (!this.activePairingCode || !this.activeOfferEnvelope || !this.credentials) return;
+      if (packet.envelope.pairTag !== this.activeOfferEnvelope.pairTag) return;
+
+      try {
+        const acceptPayload = await openPairingAcceptEnvelope(
+          this.activePairingCode,
+          packet.envelope
+        );
+
+        const peer: SyncPeerInfo = {
+          id: acceptPayload.joinerPeer.id,
+          name: acceptPayload.joinerPeer.name,
+          platform: acceptPayload.joinerPeer.platform,
+          roomId: this.credentials.roomId,
+          endpoint: acceptPayload.joinerPeer.endpoint,
+          pairedAt: Date.now(),
+          lastSeenAt: Date.now(),
+          trusted: true,
+        };
+        await db.syncPeers.put(peer);
+        this.peers = await db.syncPeers.toArray();
+
+        // Immediately expire the one-time 6-digit code after successful link
+        if (this.pairingExpiryTimer) {
+          clearTimeout(this.pairingExpiryTimer);
+          this.pairingExpiryTimer = null;
+        }
+        this.activePairingCode = null;
+        this.pairingExpiresAt = null;
+        this.activeOfferEnvelope = null;
+
+        this.attachResumeListeners();
+        this.state = 'idle';
+        this.emit();
+
+        // Trigger initial full sync with the newly paired device
+        await this.syncNow();
+      } catch {
+        // ignore invalid/tampered accept
+      }
+      return;
+    }
+
+    if (packet.kind === 'SYNC_ENVELOPE') {
+      if (!this.credentials) return;
+      if (packet.envelope.senderId === this.identity.deviceId) return;
+      if (packet.envelope.roomIdHash !== this.credentials.roomIdHash) return;
+
+      try {
+        const msg = await openSyncEnvelope<SyncWireMessage>(
+          packet.envelope,
+          this.credentials.roomIdHash,
+          this.credentials.secretKeyBase64
+        );
+        await this.handleSyncMessage(msg);
+      } catch {
+        // ignore undecryptable envelopes (wrong key / tampered)
+      }
+    }
+  }
+
+  private async handleSyncMessage(msg: SyncWireMessage): Promise<void> {
+    if (!this.credentials || !this.identity) return;
+
+    if (msg.type === 'SYNC_UNPAIR') {
+      await db.syncPeers.delete(msg.peerId);
+      this.peers = this.peers.filter((p) => p.id !== msg.peerId);
+      if (this.peers.length === 0) {
+        this.state = 'unpaired';
+      }
+      this.emit();
+      return;
+    }
+
+    if (msg.type === 'SYNC_REQUEST_FULL') {
+      const bundle = await this.buildFullBundle();
+      const cursor = Date.now();
+      await this.sendEncryptedMessage({
+        type: 'SYNC_DELTAS',
+        peer: {
+          id: this.identity.deviceId,
+          name: this.identity.deviceName,
+          platform: this.identity.platform,
+          endpoint: this.localEndpoint || undefined,
+          lastSeenAt: cursor,
+        },
+        bundle,
+        isFullSnapshot: true,
+        cursor,
+      });
+      return;
+    }
+
+    if (msg.type === 'SYNC_HELLO') {
+      await this.upsertPeerPresence(msg.peer);
+      // Respond automatically with any changes since peer's cursor
+      const bundle = await this.buildFullBundle(msg.since);
+      if (countDeltaRecords(bundle) > 0) {
+        const cursor = Date.now();
+        await this.sendEncryptedMessage({
+          type: 'SYNC_DELTAS',
+          peer: {
+            id: this.identity.deviceId,
+            name: this.identity.deviceName,
+            platform: this.identity.platform,
+            endpoint: this.localEndpoint || undefined,
+            lastSeenAt: cursor,
+          },
+          bundle,
+          cursor,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'SYNC_DELTAS') {
+      await this.upsertPeerPresence(msg.peer);
+      await this.applyIncomingBundle(msg.bundle, 'merge');
+      const now = Date.now();
+      this.lastSyncedAt = now;
+      await db.syncMeta.put({ key: META_LAST_SYNCED_AT, value: now });
+
+      await this.sendEncryptedMessage({
+        type: 'SYNC_ACK',
+        peerId: this.identity.deviceId,
+        cursor: now,
+      });
+      this.state = 'idle';
+      this.emit();
+      return;
+    }
+
+    if (msg.type === 'SYNC_ACK') {
+      const existing = this.peers.find((p) => p.id === msg.peerId);
+      if (existing) {
+        const updated = { ...existing, lastSeenAt: Date.now(), lastSyncedAt: msg.cursor };
+        await db.syncPeers.put(updated);
+        this.peers = await db.syncPeers.toArray();
+        this.emit();
+      }
+    }
+  }
+
+  private async upsertPeerPresence(
+    incomingPeer: Omit<SyncPeerInfo, 'roomId' | 'pairedAt' | 'trusted'>
+  ): Promise<void> {
+    if (!this.credentials) return;
+    const existing = await db.syncPeers.get(incomingPeer.id);
+    const updated: SyncPeerInfo = {
+      id: incomingPeer.id,
+      name: incomingPeer.name,
+      platform: incomingPeer.platform,
+      roomId: this.credentials.roomId,
+      endpoint: incomingPeer.endpoint || existing?.endpoint,
+      pairedAt: existing?.pairedAt ?? Date.now(),
+      lastSeenAt: Date.now(),
+      lastSyncedAt: existing?.lastSyncedAt,
+      trusted: true,
+    };
+    await db.syncPeers.put(updated);
+    this.peers = await db.syncPeers.toArray();
+  }
+
+  private async readRecord(table: SyncEntityTable, id: string): Promise<Record<string, any> | undefined> {
+    switch (table) {
+      case 'tasks':
+        return db.tasks.get(id);
+      case 'habits':
+        return db.habits.get(id);
+      case 'habitLogs':
+        return db.habitLogs.get(id);
+      case 'transactions':
+        return db.transactions.get(id);
+      case 'scratchcards':
+        return db.scratchcards.get(id);
+      case 'settings':
+        return db.settings.get(id);
+    }
+  }
+
+  private async buildFullBundle(since = 0): Promise<SyncDeltaBundle> {
+    const [tasks, habits, habitLogs, transactions, scratchcards, settings] = await Promise.all([
+      db.tasks.toArray(),
+      db.habits.toArray(),
+      db.habitLogs.toArray(),
+      db.transactions.toArray(),
+      db.scratchcards.toArray(),
+      db.settings.toArray(),
+    ]);
+
+    const portableSettings = filterPortableSettings(settings);
+    const bundle = createEmptyDeltaBundle();
+
+    const include = (table: SyncEntityTable, rows: Record<string, any>[]) => {
+      for (const row of rows) {
+        const payload = toSyncPayload(table, row);
+        if (since <= 0 || payload.updatedAt > since) {
+          bundle[table].push(payload);
+        }
+      }
+    };
+
+    include('tasks', tasks);
+    include('habits', habits);
+    include('habitLogs', habitLogs);
+    include('transactions', transactions);
+    include('scratchcards', scratchcards);
+    include('settings', portableSettings);
+
+    return bundle;
+  }
+
+  private async applyIncomingBundle(
+    bundle: SyncDeltaBundle,
+    strategy: InitialMergeStrategy
+  ): Promise<number> {
+    let appliedCount = 0;
+
+    await db.transaction(
+      'rw',
+      [db.tasks, db.habits, db.habitLogs, db.transactions, db.scratchcards, db.settings],
+      async () => {
+        for (const table of ALL_TABLES) {
+          const incomingList = bundle[table];
+          if (!Array.isArray(incomingList) || incomingList.length === 0) continue;
+
+          if (strategy === 'use-remote' && table !== 'settings') {
+            await db.table(table).clear();
+          }
+
+          for (const incoming of incomingList) {
+            if (table === 'settings' && !isSyncableSettingKey(incoming.id)) continue;
+
+            const localRecord = await db.table(table).get(incoming.id);
+            const result =
+              strategy === 'use-remote'
+                ? mergeRecord(table, undefined, incoming, sanitizeNoteHtml)
+                : mergeRecord(table, localRecord, incoming, sanitizeNoteHtml);
+
+            if (result.changed) {
+              await db.table(table).put(result.winner);
+              appliedCount += 1;
+            }
+          }
+        }
+      }
+    );
+
+    return appliedCount;
+  }
+}
+
+export const deviceSyncEngine = new DeviceSyncEngine();

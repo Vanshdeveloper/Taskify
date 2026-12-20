@@ -21,7 +21,9 @@ import {
   SlidersHorizontal,
   Shield,
   Moon,
+  Wifi,
 } from 'lucide-react';
+import { PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useApp } from '../../context/AppContext';
 import { GlassButton } from '../glassyui/GlassButton';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -57,6 +59,8 @@ export const SettingsView: React.FC = () => {
   const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [savedNotice, setSavedNotice] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [isPairingSheetOpen, setIsPairingSheetOpen] = useState(false);
+  const deviceSync = useDeviceSync();
   const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Software updates state via unified in-app updater store
@@ -956,7 +960,37 @@ export const SettingsView: React.FC = () => {
             <span>Reset Starter Data</span>
           </button>
         </div>
+
+        <div className="pt-3 border-t border-white/8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-zinc-200 shrink-0">
+              <Wifi className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white">Connected Devices (Local Sync)</p>
+              <p className="text-[11px] text-zinc-400 truncate">
+                {deviceSync.isPaired
+                  ? `${deviceSync.peers.length} paired device${deviceSync.peers.length === 1 ? '' : 's'} · auto-reconnects locally`
+                  : 'Pair once with a 6-digit code · zero hosting'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              feedback.playClick();
+              setIsPairingSheetOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] border border-white/12 text-xs font-medium text-white pressable transition-all cursor-pointer shrink-0"
+          >
+            {deviceSync.isPaired ? 'Manage' : 'Connect'}
+          </button>
+        </div>
       </div>
+
+      {isPairingSheetOpen && (
+        <PairingSheet onClose={() => setIsPairingSheetOpen(false)} />
+      )}
 
       {/* 10. Software Updates & Release Engine */}
       <div

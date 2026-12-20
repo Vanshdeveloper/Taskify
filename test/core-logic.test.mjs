@@ -2928,3 +2928,35 @@ test('TASK-140 Task 5: Minimal circular wavy Pomodoro ring, 5s auto-dim toggle &
   assert.equal(shouldStartAutoDimTimer('running', false), false);
   assert.equal(shouldStartAutoDimTimer('paused', true), false);
 });
+
+test('TASK-142: Ongoing features directory, automation script, CI check, and AI rules are wired cleanly', () => {
+  assert.ok(fs.existsSync(path.resolve('features/README.md')));
+  assert.ok(fs.existsSync(path.resolve('features/registry.json')));
+  assert.ok(fs.existsSync(path.resolve('features/STATUS.md')));
+  assert.ok(fs.existsSync(path.resolve('features/index.ts')));
+  assert.ok(fs.existsSync(path.resolve('features/_template/feature.json')));
+  assert.ok(fs.existsSync(path.resolve('scripts/features-sync.cjs')));
+  assert.ok(fs.existsSync(path.resolve('.githooks/pre-commit')));
+  assert.ok(fs.existsSync(path.resolve('.agents/rules/features.md')));
+
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8'));
+  assert.equal(pkg.scripts['features:sync'], 'node scripts/features-sync.cjs');
+  assert.equal(pkg.scripts['features:check'], 'node scripts/features-sync.cjs --check');
+  assert.equal(pkg.scripts['feature:new'], 'node scripts/features-sync.cjs --new');
+  assert.equal(pkg.scripts['feature:status'], 'node scripts/features-sync.cjs --status');
+  assert.equal(pkg.scripts.prebuild, 'node scripts/features-sync.cjs');
+  assert.equal(pkg.scripts.pretest, 'node scripts/features-sync.cjs');
+  assert.equal(pkg.scripts.posttest, 'node scripts/features-sync.cjs --test');
+
+  const ciYml = fs.readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf-8');
+  assert.ok(ciYml.includes('npm run features:check'));
+
+  const tsconfig = fs.readFileSync(path.resolve('tsconfig.json'), 'utf-8');
+  assert.ok(tsconfig.includes('"features"') && tsconfig.includes('"@features"'));
+
+  const viteCfg = fs.readFileSync(path.resolve('vite.config.ts'), 'utf-8');
+  assert.ok(viteCfg.includes("'@features'"));
+
+  const agentsMd = fs.readFileSync(path.resolve('AGENTS.md'), 'utf-8');
+  assert.ok(agentsMd.includes('Directive 4: Ongoing Features Directory') && agentsMd.includes('PROJECT_LEDGER.md'));
+});

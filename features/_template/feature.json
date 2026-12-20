@@ -1,0 +1,16 @@
+{
+  "id": "{{SLUG}}",
+  "name": "{{NAME}}",
+  "status": "{{STATUS}}",
+  "owner": "developer",
+  "target": "{{TARGET}}",
+  "enabled": false,
+  "entry": "./{{SLUG}}/index.ts",
+  "summary": "{{SUMMARY}}",
+  "createdAt": "{{DATE}}",
+  "updatedAt": "{{DATE}}",
+  "files": [],
+  "tests": [
+    "features/{{SLUG}}/feature.test.mjs"
+  ]
+}

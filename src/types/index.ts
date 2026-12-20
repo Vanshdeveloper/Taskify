@@ -2,6 +2,12 @@ export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskStatus = 'todo' | 'in_progress' | 'completed';
 export type ReminderPreset = 'at_due' | '15m_before' | '1h_before' | '1d_before' | 'custom';
 
+export interface SyncMetadata {
+  updatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
+}
+
 export interface Subtask {
   id: string;
   title: string;
@@ -26,6 +32,9 @@ export interface Task {
   completedAt?: number;
   subtasks?: Subtask[];
   isTemplate?: boolean;
+  updatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
 }
 
 export interface TaskTemplate {
@@ -61,6 +70,9 @@ export interface Habit {
   reminderEnabled?: boolean;
   reminderTimes?: string[]; // Array of "HH:MM", e.g. ["09:00", "13:00", "18:00"]
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
 }
 
 export interface ReminderAlert {
@@ -79,6 +91,9 @@ export interface HabitLog {
   currentCount: number;
   completed: boolean;
   timestamp: number;
+  updatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
 }
 
 export type TransactionType = 'expense' | 'income';
@@ -93,6 +108,9 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   paymentMethod: PaymentMethod;
   createdAt: number;
+  updatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
 }
 
 export type NavbarHeight = 'compact' | 'default' | 'spacious';
@@ -151,6 +169,9 @@ export interface ScratchCard {
   color?: string;
   createdAt: string;
   updatedAt: string;
+  syncUpdatedAt?: number;
+  deletedAt?: number;
+  updatedBy?: string;
 }
 
 export type ActiveTab = 'today' | 'tasks' | 'habits' | 'streaks' | 'finance' | 'scratchpad' | 'settings';

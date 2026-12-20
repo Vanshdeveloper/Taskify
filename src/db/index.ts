@@ -7,6 +7,43 @@ export { addDaysToLocalDate, formatLocalDate };
 export interface SettingItem {
   key: string;
   value: any;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
+export interface SyncMetaItem {
+  key: string;
+  value: any;
+}
+
+export type SyncPeerPlatform = 'ios' | 'android' | 'web' | 'desktop';
+
+export interface SyncPeerRecord {
+  id: string;
+  name: string;
+  platform: SyncPeerPlatform;
+  roomId: string;
+  endpoint?: string;
+  pairedAt: number;
+  lastSeenAt: number;
+  lastSyncedAt?: number;
+  trusted: boolean;
+}
+
+export type SyncTableName =
+  | 'tasks'
+  | 'habits'
+  | 'habitLogs'
+  | 'transactions'
+  | 'scratchcards'
+  | 'settings';
+
+export interface SyncOutboxItem {
+  seq?: number;
+  table: SyncTableName;
+  recordId: string;
+  updatedAt: number;
+  deleted?: boolean;
 }
 
 export class TaskifyDB extends Dexie {
@@ -16,6 +53,9 @@ export class TaskifyDB extends Dexie {
   transactions!: Table<Transaction, string>;
   settings!: Table<SettingItem, string>;
   scratchcards!: Table<ScratchCard, string>;
+  syncMeta!: Table<SyncMetaItem, string>;
+  syncPeers!: Table<SyncPeerRecord, string>;
+  syncOutbox!: Table<SyncOutboxItem, number>;
 
   constructor() {
     super('TaskifyDB');
@@ -29,6 +69,53 @@ export class TaskifyDB extends Dexie {
     this.version(2).stores({
       scratchcards: 'id, category, createdAt, updatedAt',
     });
+    this.version(3)
+      .stores({
+        tasks: 'id, status, priority, dueDate, category, createdAt, updatedAt, deletedAt',
+        habits: 'id, frequency, timeOfDay, category, createdAt, updatedAt, deletedAt',
+        habitLogs: 'id, [habitId+date], habitId, date, completed, updatedAt, deletedAt',
+        transactions: 'id, type, category, date, createdAt, updatedAt, deletedAt',
+        settings: 'key, updatedAt',
+        scratchcards: 'id, category, createdAt, updatedAt, syncUpdatedAt, deletedAt',
+        syncMeta: 'key',
+        syncPeers: 'id, roomId, lastSeenAt, trusted',
+        syncOutbox: '++seq, table, recordId, updatedAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('tasks')
+          .toCollection()
+          .modify((row: any) => {
+            if (typeof row.updatedAt !== 'number') row.updatedAt = row.completedAt ?? row.createdAt ?? Date.now();
+          });
+        await tx
+          .table('habits')
+          .toCollection()
+          .modify((row: any) => {
+            if (typeof row.updatedAt !== 'number') row.updatedAt = row.createdAt ?? Date.now();
+          });
+        await tx
+          .table('habitLogs')
+          .toCollection()
+          .modify((row: any) => {
+            if (typeof row.updatedAt !== 'number') row.updatedAt = row.timestamp ?? Date.now();
+          });
+        await tx
+          .table('transactions')
+          .toCollection()
+          .modify((row: any) => {
+            if (typeof row.updatedAt !== 'number') row.updatedAt = row.createdAt ?? Date.now();
+          });
+        await tx
+          .table('scratchcards')
+          .toCollection()
+          .modify((row: any) => {
+            if (typeof row.syncUpdatedAt !== 'number') {
+              const parsed = Date.parse(row.updatedAt || row.createdAt || '');
+              row.syncUpdatedAt = Number.isFinite(parsed) ? parsed : Date.now();
+            }
+          });
+      });
   }
 }
 

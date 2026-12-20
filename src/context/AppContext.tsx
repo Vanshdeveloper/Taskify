@@ -17,6 +17,14 @@ import { focusTimerStore } from '../utils/focusTimer';
 import { sanitizeBlockedApps, shouldFocusShieldBeLocked } from '../utils/focusShield';
 import { sanitizeNoteHtml } from '../utils/sanitizeHtml';
 import { undoToastStore } from '../utils/undoStore';
+import { deviceSyncEngine } from '@features/device-sync';
+
+function syncStamp() {
+  return {
+    updatedAt: Date.now(),
+    updatedBy: deviceSyncEngine.getDeviceId(),
+  };
+}
 
 interface FinanceStats {
   monthlyIncome: number;
@@ -388,12 +396,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     checkCurrencyAdaptation();
   }, [isDbReady]);
 
-  // Reactive Live Queries via Dexie
-  const tasks = useLiveQuery(() => db.tasks.orderBy('createdAt').reverse().toArray(), [], []) || [];
-  const habits = useLiveQuery(() => db.habits.orderBy('createdAt').toArray(), [], []) || [];
-  const habitLogs = useLiveQuery(() => db.habitLogs.toArray(), [], []) || [];
-  const transactions = useLiveQuery(() => db.transactions.orderBy('date').reverse().toArray(), [], []) || [];
-  const scratchCards = useLiveQuery(() => db.scratchcards.orderBy('createdAt').reverse().toArray(), [], []) || [];
+  // Initialize local-only device sync engine (stays dormant when unpaired)
+  useEffect(() => {
+    if (!isDbReady) return;
+    void deviceSyncEngine.init();
+  }, [isDbReady]);
+
+  // Reactive Live Queries via Dexie (hide tombstoned records from synced deletes)
+  const tasks =
+    useLiveQuery(
+      () => db.tasks.orderBy('createdAt').reverse().filter((t) => !t.deletedAt).toArray(),
+      [],
+      []
+    ) || [];
+  const habits =
+    useLiveQuery(
+      () => db.habits.orderBy('createdAt').filter((h) => !h.deletedAt).toArray(),
+      [],
+      []
+    ) || [];
+  const habitLogs =
+    useLiveQuery(() => db.habitLogs.filter((l) => !l.deletedAt).toArray(), [], []) || [];
+  const transactions =
+    useLiveQuery(
+      () => db.transactions.orderBy('date').reverse().filter((tx) => !tx.deletedAt).toArray(),
+      [],
+      []
+    ) || [];
+  const scratchCards =
+    useLiveQuery(
+      () => db.scratchcards.orderBy('createdAt').reverse().filter((sc) => !sc.deletedAt).toArray(),
+      [],
+      []
+    ) || [];
   const settingsEntries = useLiveQuery(() => db.settings.toArray(), [], []) || [];
 
   // Reconstruct user settings object
@@ -439,8 +474,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...data,
       id,
       createdAt: Date.now(),
+      ...syncStamp(),
     };
     await db.tasks.add(newTask);
+    void deviceSyncEngine.recordLocalMutation('tasks', id);
     feedback.playClick();
     return id;
   }, []);
@@ -463,9 +500,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: nextStatus,
         completedAt,
         ...(updatedSubtasks ? { subtasks: updatedSubtasks } : {}),
+        ...syncStamp(),
       };
 
       await db.tasks.update(id, updates);
+      void deviceSyncEngine.recordLocalMutation('tasks', id);
 
       if (!options?.silent) {
         const undoSnapshot = {
@@ -497,19 +536,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateTask = useCallback(async (id: string, updates: Partial<Task>) => {
-    await db.tasks.update(id, updates);
+    await db.tasks.update(id, { ...updates, ...syncStamp() });
+    void deviceSyncEngine.recordLocalMutation('tasks', id);
     feedback.playClick();
   }, []);
 
   const deleteTask = useCallback(async (id: string) => {
     const snapshot = await db.tasks.get(id);
-    await db.tasks.delete(id);
+    if (deviceSyncEngine.isPaired() && snapshot) {
+      await db.tasks.update(id, { deletedAt: Date.now(), ...syncStamp() });
+      void deviceSyncEngine.recordLocalMutation('tasks', id, true);
+    } else {
+      await db.tasks.delete(id);
+    }
     feedback.playClick();
     if (snapshot) {
       undoToastStore.push({
         message: `Deleted "${snapshot.title}"`,
         onUndo: async () => {
-          await db.tasks.put(snapshot);
+          await db.tasks.put({ ...snapshot, deletedAt: undefined, ...syncStamp() });
+          void deviceSyncEngine.recordLocalMutation('tasks', id);
         },
       });
     }
@@ -519,8 +565,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const source = await db.tasks.get(id);
     if (!source) throw new Error(`Task with id ${id} not found`);
 
-    const duplicated = duplicateTaskData(source);
+    const duplicated = { ...duplicateTaskData(source), ...syncStamp() };
     await db.tasks.add(duplicated);
+    void deviceSyncEngine.recordLocalMutation('tasks', duplicated.id);
     feedback.playClick();
     return duplicated.id;
   }, []);
@@ -533,14 +580,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!template) throw new Error(`Template not found: ${templateIdOrData}`);
 
     const todayStr = getTodayString();
-    const newTask = createTaskFromTemplateData(template, { today: todayStr });
+    const newTask = { ...createTaskFromTemplateData(template, { today: todayStr }), ...syncStamp() };
     await db.tasks.add(newTask);
+    void deviceSyncEngine.recordLocalMutation('tasks', newTask.id);
     feedback.playSuccessChime();
     return newTask.id;
   }, []);
 
   const updateTaskSubtasks = useCallback(async (taskId: string, subtasks: Subtask[]): Promise<void> => {
-    await db.tasks.update(taskId, { subtasks });
+    await db.tasks.update(taskId, { subtasks, ...syncStamp() });
+    void deviceSyncEngine.recordLocalMutation('tasks', taskId);
     feedback.playClick();
   }, []);
 
@@ -552,8 +601,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...data,
       id,
       createdAt: Date.now(),
+      ...syncStamp(),
     };
     await db.habits.add(newHabit);
+    void deviceSyncEngine.recordLocalMutation('habits', id);
     feedback.playClick();
     return id;
   }, []);
@@ -582,9 +633,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentCount: nextCount,
         completed: isCompleted,
         timestamp: Date.now(),
+        ...syncStamp(),
       };
 
       await db.habitLogs.put(logData);
+      void deviceSyncEngine.recordLocalMutation('habitLogs', logId);
 
       if (isCompleted && (!existing || !existing.completed)) {
         setActiveReminderAlert((prev) => (prev?.type === 'habit' && prev.entityId === habitId ? null : prev));
@@ -619,9 +672,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentCount: nextCount,
       completed: nextCount >= habit.targetCount,
       timestamp: Date.now(),
+      ...syncStamp(),
     };
 
     await db.habitLogs.put(logData);
+    void deviceSyncEngine.recordLocalMutation('habitLogs', logId);
     feedback.playClick();
   }, []);
 
@@ -643,6 +698,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             currentCount: 0,
             completed: false,
             timestamp: Date.now(),
+            ...syncStamp(),
           }
         : {
             id: logId,
@@ -651,9 +707,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             currentCount: habit.targetCount,
             completed: true,
             timestamp: Date.now(),
+            ...syncStamp(),
           };
 
       await db.habitLogs.put(logData);
+      void deviceSyncEngine.recordLocalMutation('habitLogs', logId);
 
       if (isCurrentlyDone) {
         if (!options?.silent) {
@@ -672,13 +730,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const deleteHabit = useCallback(async (habitId: string) => {
-    await db.habits.delete(habitId);
-    await db.habitLogs.where('habitId').equals(habitId).delete();
+    if (deviceSyncEngine.isPaired()) {
+      const ts = Date.now();
+      const stamp = syncStamp();
+      await db.habits.update(habitId, { deletedAt: ts, ...stamp });
+      void deviceSyncEngine.recordLocalMutation('habits', habitId, true);
+      const logs = await db.habitLogs.where('habitId').equals(habitId).toArray();
+      for (const l of logs) {
+        await db.habitLogs.update(l.id, { deletedAt: ts, ...stamp });
+        void deviceSyncEngine.recordLocalMutation('habitLogs', l.id, true);
+      }
+    } else {
+      await db.habits.delete(habitId);
+      await db.habitLogs.where('habitId').equals(habitId).delete();
+    }
     feedback.playClick();
   }, []);
 
   const updateHabit = useCallback(async (id: string, updates: Partial<Habit>) => {
-    await db.habits.update(id, updates);
+    await db.habits.update(id, { ...updates, ...syncStamp() });
+    void deviceSyncEngine.recordLocalMutation('habits', id);
     feedback.playClick();
   }, []);
 
@@ -723,42 +794,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...data,
       id,
       createdAt: Date.now(),
+      ...syncStamp(),
     };
     await db.transactions.add(newTx);
+    void deviceSyncEngine.recordLocalMutation('transactions', id);
     feedback.playClick();
     return id;
   }, []);
 
   const deleteTransaction = useCallback(async (id: string) => {
     const snapshot = await db.transactions.get(id);
-    await db.transactions.delete(id);
+    if (deviceSyncEngine.isPaired() && snapshot) {
+      await db.transactions.update(id, { deletedAt: Date.now(), ...syncStamp() });
+      void deviceSyncEngine.recordLocalMutation('transactions', id, true);
+    } else {
+      await db.transactions.delete(id);
+    }
     feedback.playClick();
     if (snapshot) {
       undoToastStore.push({
         message: `Deleted "${snapshot.description || snapshot.category}"`,
         onUndo: async () => {
-          await db.transactions.put(snapshot);
+          await db.transactions.put({ ...snapshot, deletedAt: undefined, ...syncStamp() });
+          void deviceSyncEngine.recordLocalMutation('transactions', id);
         },
       });
     }
   }, []);
 
   const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>) => {
-    await db.transactions.update(id, updates);
+    await db.transactions.update(id, { ...updates, ...syncStamp() });
+    void deviceSyncEngine.recordLocalMutation('transactions', id);
     feedback.playClick();
   }, []);
 
   // Scratchpad actions
   const addScratchCard = useCallback(async (data: Omit<ScratchCard, 'id' | 'createdAt' | 'updatedAt'>, silent = false): Promise<string> => {
     const id = 'sc-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const newCard: ScratchCard = {
       ...data,
       id,
       createdAt: now,
       updatedAt: now,
+      syncUpdatedAt: nowMs,
+      updatedBy: deviceSyncEngine.getDeviceId(),
     };
     await db.scratchcards.add(newCard);
+    void deviceSyncEngine.recordLocalMutation('scratchcards', id);
     if (!silent) {
       feedback.playClick();
     }
@@ -766,27 +850,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const updateScratchCard = useCallback(async (id: string, updates: Partial<ScratchCard>, silent = false): Promise<void> => {
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const fullUpdates = {
       ...updates,
       updatedAt: now,
+      syncUpdatedAt: nowMs,
+      updatedBy: deviceSyncEngine.getDeviceId(),
     };
     await db.scratchcards.update(id, fullUpdates);
+    void deviceSyncEngine.recordLocalMutation('scratchcards', id);
     if (!silent) {
       feedback.playClick();
     }
   }, []);
 
   const deleteScratchCard = useCallback(async (id: string): Promise<void> => {
-    await db.scratchcards.delete(id);
+    if (deviceSyncEngine.isPaired()) {
+      const nowMs = Date.now();
+      await db.scratchcards.update(id, {
+        deletedAt: nowMs,
+        syncUpdatedAt: nowMs,
+        updatedBy: deviceSyncEngine.getDeviceId(),
+      });
+      void deviceSyncEngine.recordLocalMutation('scratchcards', id, true);
+    } else {
+      await db.scratchcards.delete(id);
+    }
     feedback.playClick();
   }, []);
 
   const bulkDeleteScratchCards = useCallback(async (ids: string[]): Promise<void> => {
     if (!ids.length) return;
-    await db.transaction('rw', db.scratchcards, async () => {
-      await db.scratchcards.bulkDelete(ids);
-    });
+    if (deviceSyncEngine.isPaired()) {
+      const nowMs = Date.now();
+      const updatedBy = deviceSyncEngine.getDeviceId();
+      await db.transaction('rw', db.scratchcards, async () => {
+        for (const id of ids) {
+          await db.scratchcards.update(id, { deletedAt: nowMs, syncUpdatedAt: nowMs, updatedBy });
+        }
+      });
+      for (const id of ids) {
+        void deviceSyncEngine.recordLocalMutation('scratchcards', id, true);
+      }
+    } else {
+      await db.transaction('rw', db.scratchcards, async () => {
+        await db.scratchcards.bulkDelete(ids);
+      });
+    }
     feedback.playClick();
   }, []);
 
@@ -848,9 +959,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (updates.focusEdgeInset !== undefined && typeof window !== 'undefined') {
       localStorage.setItem('taskify_edge_inset', String(updates.focusEdgeInset));
     }
-    const entries = Object.entries(updates).map(([key, value]) => ({ key, value }));
+    const stamp = syncStamp();
+    const entries = Object.entries(updates).map(([key, value]) => ({ key, value, ...stamp }));
     if (entries.length > 0) {
       await db.settings.bulkPut(entries);
+      for (const entry of entries) {
+        void deviceSyncEngine.recordLocalMutation('settings', entry.key);
+      }
     }
     feedback.playClick();
   }, []);

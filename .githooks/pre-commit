@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# Automatically keep features/registry.json, features/STATUS.md, and features/index.ts
+# in sync whenever changes under features/ are committed.
+if git diff --cached --name-only | grep -q '^features/'; then
+  node scripts/features-sync.cjs
+  git add features/registry.json features/STATUS.md features/index.ts
+fi
