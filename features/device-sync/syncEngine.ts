@@ -33,7 +33,9 @@ import {
   type TransportPacket,
 } from './transport';
 import {
+  collectEndpointCandidates,
   isPeerCurrentlyOnline,
+  shouldForceSocketRecycle,
   shouldTriggerAutoSync,
   type PeerPresenceEntry,
 } from './presence';
@@ -97,6 +99,7 @@ export class DeviceSyncEngine {
   private transport = new CompositeLocalTransport();
   private listeners = new Set<(snapshot: SyncStatusSnapshot) => void>();
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private transportActive = false;
   private offPacket: (() => void) | null = null;
   private offLanState: (() => void) | null = null;
@@ -132,6 +135,7 @@ export class DeviceSyncEngine {
   } | null = null;
 
   private onOnlineBound = () => this.handleNetworkResume();
+  private onFocusBound = () => this.handleNetworkResume();
   private onOfflineBound = () => this.handleNetworkDrop();
   private onPageHideBound = () => this.handlePageExit();
   private onVisibilityBound = () => {
@@ -190,50 +194,81 @@ export class DeviceSyncEngine {
     this.listeners.forEach((cb) => cb(snap));
   }
 
+  private syncEndpointCandidates(): void {
+    const candidates = collectEndpointCandidates([
+      this.localEndpoint,
+      this.credentials?.preferredEndpoint,
+      this.hubDisplayAddress ? normalizeLanEndpoint(this.hubDisplayAddress) : undefined,
+      ...this.peers.map((p) => p.endpoint),
+    ]);
+    this.transport.lan.setFallbackEndpoints(candidates);
+    if (!this.localEndpoint && candidates.length > 0) {
+      this.localEndpoint = candidates[0];
+    }
+  }
+
   async init(): Promise<void> {
     if (this.initialized) return;
-    this.initialized = true;
+    if (this.initPromise) return this.initPromise;
 
-    const [identityRow, credsRow, lastSyncRow, endpointRow, peerRows, outboxCount] =
-      await Promise.all([
-        db.syncMeta.get(META_IDENTITY),
-        db.syncMeta.get(META_CREDENTIALS),
-        db.syncMeta.get(META_LAST_SYNCED_AT),
-        db.syncMeta.get(META_LOCAL_ENDPOINT),
-        db.syncPeers.toArray(),
-        db.syncOutbox.count(),
-      ]);
+    this.initPromise = (async () => {
+      const [identityRow, credsRow, lastSyncRow, endpointRow, peerRows, outboxCount] =
+        await Promise.all([
+          db.syncMeta.get(META_IDENTITY),
+          db.syncMeta.get(META_CREDENTIALS),
+          db.syncMeta.get(META_LAST_SYNCED_AT),
+          db.syncMeta.get(META_LOCAL_ENDPOINT),
+          db.syncPeers.toArray(),
+          db.syncOutbox.count(),
+        ]);
 
-    if (identityRow?.value) {
-      this.identity = identityRow.value as SyncIdentity;
-    } else {
-      const platform = detectLocalPlatform();
-      this.identity = {
-        deviceId: generateRandomId('dev'),
-        deviceName: defaultDeviceName(platform),
-        platform,
-      };
-      await db.syncMeta.put({ key: META_IDENTITY, value: this.identity });
+      if (identityRow?.value) {
+        this.identity = identityRow.value as SyncIdentity;
+      } else {
+        const platform = detectLocalPlatform();
+        this.identity = {
+          deviceId: generateRandomId('dev'),
+          deviceName: defaultDeviceName(platform),
+          platform,
+        };
+        await db.syncMeta.put({ key: META_IDENTITY, value: this.identity });
+      }
+
+      this.credentials = (credsRow?.value as SyncCredentials) || null;
+      this.lastSyncedAt = typeof lastSyncRow?.value === 'number' ? lastSyncRow.value : null;
+      this.localEndpoint = typeof endpointRow?.value === 'string' ? endpointRow.value : '';
+      this.peers = peerRows.filter((p) => p.trusted);
+      this.pendingChanges = outboxCount;
+      this.initialized = true;
+
+      if (this.credentials && this.peers.length > 0) {
+        // Hydrate endpoint fallbacks before attempting auto-reconnect
+        this.syncEndpointCandidates();
+        // Discover local hub on PC/LAN browsers automatically even before opening Settings
+        await this.discoverLocalHub();
+        this.syncEndpointCandidates();
+
+        // Peers start offline until live heartbeat confirms presence
+        this.state = 'offline';
+        this.ensureTransportStarted();
+        this.ensureHeartbeatLoop();
+        this.attachResumeListeners();
+        void this.sendPing();
+        void this.sendHello();
+      } else {
+        this.state = 'unpaired';
+      }
+
+      this.emit();
+    })();
+
+    try {
+      await this.initPromise;
+    } finally {
+      if (!this.initialized) {
+        this.initPromise = null;
+      }
     }
-
-    this.credentials = (credsRow?.value as SyncCredentials) || null;
-    this.lastSyncedAt = typeof lastSyncRow?.value === 'number' ? lastSyncRow.value : null;
-    this.localEndpoint = typeof endpointRow?.value === 'string' ? endpointRow.value : '';
-    this.peers = peerRows.filter((p) => p.trusted);
-    this.pendingChanges = outboxCount;
-
-    if (this.credentials && this.peers.length > 0) {
-      // Peers start offline until live heartbeat confirms presence
-      this.state = 'offline';
-      this.ensureTransportStarted();
-      this.attachResumeListeners();
-      void this.sendPing();
-      void this.sendHello();
-    } else {
-      this.state = 'unpaired';
-    }
-
-    this.emit();
   }
 
   getDeviceId(): string | undefined {
@@ -352,8 +387,18 @@ export class DeviceSyncEngine {
     await this.init();
     this.localEndpoint = normalizeLanEndpoint(endpoint);
     await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+    if (this.credentials && this.localEndpoint && !this.localEndpoint.includes('127.0.0.1')) {
+      this.credentials = { ...this.credentials, preferredEndpoint: this.localEndpoint };
+      await db.syncMeta.put({ key: META_CREDENTIALS, value: this.credentials });
+    }
+    this.syncEndpointCandidates();
     if (this.transportActive) {
       this.transport.lan.setEndpoint(this.localEndpoint || undefined);
+      if (this.isPaired()) {
+        this.transport.lan.forceReconnect();
+        void this.sendPing();
+        void this.sendHello();
+      }
     }
     this.emit();
   }
@@ -616,13 +661,21 @@ export class DeviceSyncEngine {
     }
 
     await db.syncPeers.delete(peerId);
+    this.peerPresence.delete(peerId);
     this.peers = this.peers.filter((p) => p.id !== peerId);
 
     if (this.peers.length === 0) {
-      await db.syncMeta.delete(META_CREDENTIALS);
-      await db.syncOutbox.clear();
+      await Promise.all([
+        db.syncMeta.delete(META_CREDENTIALS),
+        db.syncMeta.delete(META_LOCAL_ENDPOINT),
+        db.syncOutbox.clear(),
+      ]);
       this.credentials = null;
+      this.localEndpoint = '';
+      this.lanConnected = false;
+      this.autoSyncInFlight = false;
       this.pendingChanges = 0;
+      this.peerPresence.clear();
       this.teardownTransport();
       this.detachResumeListeners();
       this.state = 'unpaired';
@@ -649,12 +702,17 @@ export class DeviceSyncEngine {
     await Promise.all([
       db.syncPeers.clear(),
       db.syncMeta.delete(META_CREDENTIALS),
+      db.syncMeta.delete(META_LOCAL_ENDPOINT),
       db.syncOutbox.clear(),
     ]);
 
     this.peers = [];
     this.credentials = null;
+    this.localEndpoint = '';
+    this.lanConnected = false;
+    this.autoSyncInFlight = false;
     this.pendingChanges = 0;
+    this.peerPresence.clear();
     this.cancelPairing();
     this.teardownTransport();
     this.detachResumeListeners();
@@ -715,9 +773,35 @@ export class DeviceSyncEngine {
     return this.applyIncomingBundle(msg.bundle, strategy);
   }
 
+  private ensureHeartbeatLoop(): void {
+    if (this.autoReconnectTimer || !this.isPaired()) return;
+    this.autoReconnectTimer = setInterval(() => {
+      if (!this.isPaired()) return;
+      this.sweepOfflinePeers();
+      // Recycle zombie TCP sockets that stay stuck OPEN after phone sleep / Wi-Fi hop
+      if (
+        shouldForceSocketRecycle({
+          lanConnected: this.lanConnected,
+          hasOnlinePeer: this.hasAnyOnlinePeer(),
+          lastSocketActivityAt: this.transport.lan.getLastMessageAt(),
+        })
+      ) {
+        this.transport.lan.forceReconnect();
+      } else {
+        this.transport.lan.triggerReconnect();
+      }
+      void this.sendPing();
+    }, PRESENCE_PING_INTERVAL_MS);
+  }
+
   private ensureTransportStarted(): void {
-    if (this.transportActive) return;
+    if (this.transportActive) {
+      this.syncEndpointCandidates();
+      this.ensureHeartbeatLoop();
+      return;
+    }
     this.transportActive = true;
+    this.syncEndpointCandidates();
     this.transport.lan.setEndpoint(this.localEndpoint || undefined);
     this.offPacket = this.transport.onPacket((packet) => {
       void this.handlePacket(packet);
@@ -726,6 +810,7 @@ export class DeviceSyncEngine {
       const wasConnected = this.lanConnected;
       this.lanConnected = connected;
       if (connected && this.isPaired()) {
+        this.lastError = null;
         this.state = 'idle';
         // Immediately announce presence and pull/push any missed changes
         void this.sendPing();
@@ -740,16 +825,7 @@ export class DeviceSyncEngine {
       this.emit();
     });
     this.transport.start();
-
-    // Fast presence heartbeat + offline timeout sweep + auto-reconnect when paired
-    if (!this.autoReconnectTimer && this.isPaired()) {
-      this.autoReconnectTimer = setInterval(() => {
-        if (!this.isPaired()) return;
-        this.sweepOfflinePeers();
-        this.transport.lan.triggerReconnect();
-        void this.sendPing();
-      }, PRESENCE_PING_INTERVAL_MS);
-    }
+    this.ensureHeartbeatLoop();
   }
 
   private teardownTransport(): void {
@@ -775,11 +851,20 @@ export class DeviceSyncEngine {
 
   private attachResumeListeners(): void {
     if (typeof window === 'undefined') return;
+    window.removeEventListener('online', this.onOnlineBound);
+    window.removeEventListener('focus', this.onFocusBound);
+    window.removeEventListener('pageshow', this.onOnlineBound);
+    window.removeEventListener('offline', this.onOfflineBound);
+    window.removeEventListener('pagehide', this.onPageHideBound);
+    window.removeEventListener('beforeunload', this.onPageHideBound);
     window.addEventListener('online', this.onOnlineBound);
+    window.addEventListener('focus', this.onFocusBound);
+    window.addEventListener('pageshow', this.onOnlineBound);
     window.addEventListener('offline', this.onOfflineBound);
     window.addEventListener('pagehide', this.onPageHideBound);
     window.addEventListener('beforeunload', this.onPageHideBound);
     if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityBound);
       document.addEventListener('visibilitychange', this.onVisibilityBound);
     }
   }
@@ -787,6 +872,8 @@ export class DeviceSyncEngine {
   private detachResumeListeners(): void {
     if (typeof window === 'undefined') return;
     window.removeEventListener('online', this.onOnlineBound);
+    window.removeEventListener('focus', this.onFocusBound);
+    window.removeEventListener('pageshow', this.onOnlineBound);
     window.removeEventListener('offline', this.onOfflineBound);
     window.removeEventListener('pagehide', this.onPageHideBound);
     window.removeEventListener('beforeunload', this.onPageHideBound);
@@ -861,9 +948,24 @@ export class DeviceSyncEngine {
 
   private handleNetworkResume(): void {
     if (!this.isPaired()) return;
-    this.transport.lan.triggerReconnect();
-    void this.sendPing();
-    void this.sendHello();
+    void this.discoverLocalHub().finally(() => {
+      this.syncEndpointCandidates();
+      this.ensureHeartbeatLoop();
+      if (
+        shouldForceSocketRecycle({
+          lanConnected: this.lanConnected,
+          hasOnlinePeer: this.hasAnyOnlinePeer(),
+          lastSocketActivityAt: this.transport.lan.getLastMessageAt(),
+          staleMs: 10_000,
+        })
+      ) {
+        this.transport.lan.forceReconnect();
+      } else {
+        this.transport.lan.triggerReconnect();
+      }
+      void this.sendPing();
+      void this.sendHello();
+    });
   }
 
   private async sendPing(): Promise<void> {
@@ -1090,8 +1192,12 @@ export class DeviceSyncEngine {
         };
         await db.syncPeers.put(hostPeer);
         this.peers = await db.syncPeers.toArray();
+        this.markPeerOnline(hostPeer.id);
 
-        if (hostPeer.endpoint && !this.localEndpoint) {
+        if (hostPeer.endpoint) {
+          this.localEndpoint = hostPeer.endpoint;
+          await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+          this.syncEndpointCandidates();
           this.transport.lan.setEndpoint(hostPeer.endpoint);
         }
 
@@ -1102,6 +1208,7 @@ export class DeviceSyncEngine {
         );
         this.transport.send({ kind: 'PAIR_ACCEPT', envelope: accept });
 
+        this.ensureHeartbeatLoop();
         this.attachResumeListeners();
         this.state = 'idle';
         this.lastError = null;
@@ -1151,6 +1258,7 @@ export class DeviceSyncEngine {
         };
         await db.syncPeers.put(peer);
         this.peers = await db.syncPeers.toArray();
+        this.markPeerOnline(peer.id);
 
         // Immediately expire the one-time 6-digit code after successful link
         if (this.pairingExpiryTimer) {
@@ -1161,8 +1269,10 @@ export class DeviceSyncEngine {
         this.pairingExpiresAt = null;
         this.activeOfferEnvelope = null;
 
+        this.ensureHeartbeatLoop();
         this.attachResumeListeners();
         this.state = 'idle';
+        this.lastError = null;
         this.emit();
 
         // Trigger initial full sync with the newly paired device
@@ -1337,6 +1447,12 @@ export class DeviceSyncEngine {
     };
     await db.syncPeers.put(updated);
     this.peers = await db.syncPeers.toArray();
+    if (updated.endpoint && !updated.endpoint.includes('127.0.0.1')) {
+      this.syncEndpointCandidates();
+      if (!this.lanConnected) {
+        this.transport.lan.triggerReconnect();
+      }
+    }
   }
 
   private async readRecord(table: SyncEntityTable, id: string): Promise<Record<string, any> | undefined> {

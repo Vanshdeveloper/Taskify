@@ -343,4 +343,45 @@ test('presence marks peers offline after timeout and triggers auto-sync on recon
     }),
     'Syncing...'
   );
+
+  // Endpoint candidate deduplication for DHCP IP recovery
+  assert.deepEqual(
+    presenceMod.collectEndpointCandidates([
+      'ws://192.168.1.15:8765',
+      '',
+      null,
+      'ws://192.168.1.15:8765',
+      'ws://192.168.1.22:8765',
+    ]),
+    ['ws://192.168.1.15:8765', 'ws://192.168.1.22:8765']
+  );
+
+  // Zombie socket detection triggers only when socket claims OPEN, no peer online, and idle past threshold
+  assert.equal(
+    presenceMod.shouldForceSocketRecycle({
+      lanConnected: true,
+      hasOnlinePeer: false,
+      lastSocketActivityAt: t0,
+      now: t0 + 25_000,
+    }),
+    true
+  );
+  assert.equal(
+    presenceMod.shouldForceSocketRecycle({
+      lanConnected: true,
+      hasOnlinePeer: true,
+      lastSocketActivityAt: t0,
+      now: t0 + 25_000,
+    }),
+    false
+  );
+  assert.equal(
+    presenceMod.shouldForceSocketRecycle({
+      lanConnected: false,
+      hasOnlinePeer: false,
+      lastSocketActivityAt: t0,
+      now: t0 + 25_000,
+    }),
+    false
+  );
 });

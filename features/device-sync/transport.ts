@@ -93,9 +93,12 @@ export function formatDisplayAddress(endpoint: string): string {
 export class DirectLanWebSocketTransport implements SyncTransport {
   private ws: WebSocket | null = null;
   private endpoint: string | null = null;
+  private fallbackEndpoints: string[] = [];
+  private candidateIndex = 0;
   private started = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
+  private lastMessageAt = 0;
   private listeners = new Set<(packet: TransportPacket, source: 'broadcast' | 'lan') => void>();
   private stateListeners = new Set<(connected: boolean) => void>();
 
@@ -103,11 +106,28 @@ export class DirectLanWebSocketTransport implements SyncTransport {
     const normalized = normalizeLanEndpoint(endpoint) || null;
     if (normalized === this.endpoint) return;
     this.endpoint = normalized;
+    this.candidateIndex = 0;
     this.closeSocket();
     this.attempt = 0;
     if (this.started && this.endpoint) {
       this.connect();
     }
+  }
+
+  setFallbackEndpoints(endpoints: string[]): void {
+    const next: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of endpoints) {
+      const normalized = normalizeLanEndpoint(raw);
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      next.push(normalized);
+    }
+    this.fallbackEndpoints = next;
+  }
+
+  getLastMessageAt(): number {
+    return this.lastMessageAt;
   }
 
   getEndpoint(): string | null {
@@ -154,13 +174,45 @@ export class DirectLanWebSocketTransport implements SyncTransport {
   }
 
   triggerReconnect(): void {
-    if (!this.started || !this.endpoint) return;
+    if (!this.started || !this.getActiveTargetEndpoint()) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
     this.attempt = 0;
     this.clearReconnectTimer();
     this.connect();
+  }
+
+  /**
+   * Tears down a potentially half-open (zombie) TCP socket after phone sleep
+   * or router switch and immediately opens a fresh WebSocket connection.
+   */
+  forceReconnect(): void {
+    if (!this.started || !this.getActiveTargetEndpoint()) return;
+    this.clearReconnectTimer();
+    this.closeSocket();
+    this.attempt = 0;
+    this.emitConnection(false);
+    this.connect();
+  }
+
+  private getActiveTargetEndpoint(): string | null {
+    const all: string[] = [];
+    if (this.endpoint) all.push(this.endpoint);
+    for (const fb of this.fallbackEndpoints) {
+      if (!all.includes(fb)) all.push(fb);
+    }
+    if (all.length === 0) return null;
+    return all[this.candidateIndex % all.length];
+  }
+
+  private advanceCandidateIfNeeded(): void {
+    const total = new Set(
+      [this.endpoint, ...this.fallbackEndpoints].filter((v): v is string => Boolean(v))
+    ).size;
+    if (total > 1 && this.attempt > 0 && this.attempt % 2 === 0) {
+      this.candidateIndex = (this.candidateIndex + 1) % total;
+    }
   }
 
   send(packet: TransportPacket): void {
@@ -213,24 +265,33 @@ export class DirectLanWebSocketTransport implements SyncTransport {
   }
 
   private connect(): void {
-    if (!this.started || !this.endpoint) return;
+    if (!this.started) return;
+    const target = this.getActiveTargetEndpoint();
+    if (!target) return;
     if (typeof WebSocket === 'undefined') return;
 
     // Validate strictly local/valid WebSocket schemes.
-    if (!this.endpoint.startsWith('ws://') && !this.endpoint.startsWith('wss://')) {
+    if (!target.startsWith('ws://') && !target.startsWith('wss://')) {
       return;
     }
 
     try {
-      const sock = new WebSocket(this.endpoint);
+      const sock = new WebSocket(target);
       this.ws = sock;
 
       sock.onopen = () => {
         this.attempt = 0;
+        this.lastMessageAt = Date.now();
+        // Promote working fallback endpoint to primary automatically
+        if (this.endpoint !== target) {
+          this.endpoint = target;
+          this.candidateIndex = 0;
+        }
         this.emitConnection(true);
       };
 
       sock.onmessage = (event: MessageEvent) => {
+        this.lastMessageAt = Date.now();
         try {
           const packet = JSON.parse(String(event.data)) as TransportPacket;
           if (!packet || typeof packet !== 'object' || !('kind' in packet)) return;
@@ -258,10 +319,11 @@ export class DirectLanWebSocketTransport implements SyncTransport {
   }
 
   private scheduleReconnect(): void {
-    if (!this.started || !this.endpoint) return;
+    if (!this.started || !this.getActiveTargetEndpoint()) return;
     this.clearReconnectTimer();
     const delayMs = Math.min(10_000, 1_000 * Math.pow(2, Math.min(this.attempt, 3)));
     this.attempt += 1;
+    this.advanceCandidateIfNeeded();
     this.reconnectTimer = setTimeout(() => {
       this.connect();
     }, delayMs);

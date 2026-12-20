@@ -70,3 +70,36 @@ export function formatDeviceSyncSummary(params: {
   }
   return 'Offline';
 }
+
+/**
+ * Builds a deduplicated, prioritized list of candidate LAN endpoints so a device
+ * can recover automatically if its saved IP went stale after a router DHCP change.
+ */
+export function collectEndpointCandidates(values: Array<string | undefined | null>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const cleaned = (raw ?? '').trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+/**
+ * Detects a zombie/half-open mobile WebSocket: claims OPEN but has received
+ * zero frames past `staleMs` while the peer appears offline.
+ */
+export function shouldForceSocketRecycle(params: {
+  lanConnected: boolean;
+  hasOnlinePeer: boolean;
+  lastSocketActivityAt: number;
+  now?: number;
+  staleMs?: number;
+}): boolean {
+  if (!params.lanConnected || params.hasOnlinePeer) return false;
+  const now = params.now ?? Date.now();
+  const staleMs = params.staleMs ?? 20_000;
+  return now - params.lastSocketActivityAt > staleMs;
+}

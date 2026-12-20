@@ -122,7 +122,9 @@ function decodeWsFrames(buffer) {
 
 function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
   const clients = new Set();
+  const clientAlive = new Map();
   let server = null;
+  let keepAliveTimer = null;
   let activePort = port;
   let running = false;
 
@@ -138,15 +140,60 @@ function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
     };
   };
 
+  const removeClient = (sock) => {
+    clients.delete(sock);
+    clientAlive.delete(sock);
+  };
+
   const broadcastText = (sender, text) => {
     const frame = encodeWsTextFrame(text);
-    for (const sock of clients) {
-      if (sock === sender || sock.destroyed || !sock.writable) continue;
+    for (const sock of [...clients]) {
+      if (sock === sender || sock.destroyed || !sock.writable) {
+        if (sock.destroyed || !sock.writable) removeClient(sock);
+        continue;
+      }
       try {
         sock.write(frame);
       } catch {
-        clients.delete(sock);
+        removeClient(sock);
+        try {
+          sock.destroy();
+        } catch {}
       }
+    }
+  };
+
+  const startKeepAlive = () => {
+    if (keepAliveTimer) return;
+    keepAliveTimer = setInterval(() => {
+      const pingFrame = encodeWsControlFrame(0x09, Buffer.alloc(0));
+      for (const sock of [...clients]) {
+        if (sock.destroyed || !sock.writable) {
+          removeClient(sock);
+          continue;
+        }
+        const alive = clientAlive.get(sock);
+        if (alive === false) {
+          // Terminates dead half-open mobile/Wi-Fi sockets cleanly
+          removeClient(sock);
+          try {
+            sock.destroy();
+          } catch {}
+          continue;
+        }
+        clientAlive.set(sock, false);
+        try {
+          sock.write(pingFrame);
+        } catch {
+          removeClient(sock);
+          try {
+            sock.destroy();
+          } catch {}
+        }
+      }
+    }, 20_000);
+    if (typeof keepAliveTimer.unref === 'function') {
+      keepAliveTimer.unref();
     }
   };
 
@@ -200,15 +247,18 @@ function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
 
         socket.setNoDelay(true);
         clients.add(socket);
+        clientAlive.set(socket, true);
 
         let rxBuffer = Buffer.alloc(0);
 
         socket.on('data', (chunk) => {
+          clientAlive.set(socket, true);
           rxBuffer = Buffer.concat([rxBuffer, chunk]);
           const { frames, remaining, error } = decodeWsFrames(rxBuffer);
           rxBuffer = remaining;
 
           if (error) {
+            removeClient(socket);
             socket.destroy();
             return;
           }
@@ -219,8 +269,13 @@ function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
               try {
                 socket.end(encodeWsControlFrame(0x08, Buffer.alloc(0)));
               } catch {}
-              clients.delete(socket);
+              removeClient(socket);
               return;
+            }
+            if (frame.opcode === 0x0a) {
+              // Pong
+              clientAlive.set(socket, true);
+              continue;
             }
             if (frame.opcode === 0x09) {
               // Ping -> Pong
@@ -237,7 +292,7 @@ function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
         });
 
         const cleanup = () => {
-          clients.delete(socket);
+          removeClient(socket);
         };
         socket.on('close', cleanup);
         socket.on('error', cleanup);
@@ -257,18 +312,24 @@ function createLocalSyncHub({ port = DEFAULT_SYNC_PORT } = {}) {
 
       server.listen(activePort, '0.0.0.0', () => {
         running = true;
+        startKeepAlive();
         resolve(getInfo());
       });
     });
 
   const stop = () => {
     running = false;
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
     for (const sock of clients) {
       try {
         sock.destroy();
       } catch {}
     }
     clients.clear();
+    clientAlive.clear();
     if (server) {
       try {
         server.close();

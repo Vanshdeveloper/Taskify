@@ -59,6 +59,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   );
   const [mergeStrategy, setMergeStrategy] = useState<InitialMergeStrategy>('merge');
   const [copiedTarget, setCopiedTarget] = useState<'code' | 'addr' | null>(null);
+  const [editingPairedAddr, setEditingPairedAddr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -213,9 +214,9 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
         </div>
 
         {/* Inline feedback */}
-        {error && (
+        {(error || sync.lastError) && (
           <p className="text-xs text-rose-300 bg-rose-500/12 rounded-xl px-3 py-2">
-            {error}
+            {error || sync.lastError}
           </p>
         )}
         {notice && (
@@ -287,6 +288,56 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* Inline address updater if router IP ever changes (no need to forget/re-pair) */}
+            {sync.onlineCount === 0 && (
+              editingPairedAddr ? (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setBusy(true);
+                    setError(null);
+                    try {
+                      await deviceSyncEngine.setLocalEndpoint(addressInput);
+                      setEditingPairedAddr(false);
+                      showNotice('Reconnecting...');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Invalid address.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="flex items-center gap-2 pt-0.5"
+                >
+                  <input
+                    type="text"
+                    placeholder="192.168.1.42:8765"
+                    value={addressInput}
+                    onChange={(e) => setAddressInput(e.target.value)}
+                    className="flex-1 rounded-xl bg-white/[0.06] border border-white/12 px-2.5 py-1.5 text-[11px] font-mono text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none focus:border-[var(--accent-primary)]/60"
+                  />
+                  <GlassButton type="submit" variant="standard" size="sm" disabled={busy}>
+                    Save
+                  </GlassButton>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between px-1 pt-0.5">
+                  <span className="text-[10px] font-mono text-[var(--text-secondary)] truncate">
+                    {formatDisplayAddress(sync.localEndpoint) || displayAddr || 'No address set'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressInput(formatDisplayAddress(sync.localEndpoint) || displayAddr);
+                      setEditingPairedAddr(true);
+                    }}
+                    className="text-[10px] font-medium text-[var(--accent-primary)] hover:opacity-80 cursor-pointer shrink-0"
+                  >
+                    Change address
+                  </button>
+                </div>
+              )
+            )}
           </div>
         )}
 
