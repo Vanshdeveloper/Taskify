@@ -967,11 +967,11 @@ export const SettingsView: React.FC = () => {
               <Wifi className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">Connected Devices (Local Sync)</p>
+              <p className="text-xs font-semibold text-white">Connected Devices</p>
               <p className="text-[11px] text-zinc-400 truncate">
                 {deviceSync.isPaired
-                  ? `${deviceSync.peers.length} paired device${deviceSync.peers.length === 1 ? '' : 's'} · auto-reconnects locally`
-                  : 'Pair once with a 6-digit code · zero hosting'}
+                  ? `${deviceSync.peers.length} connected`
+                  : 'Sync phone, tablet, or PC'}
               </p>
             </div>
           </div>

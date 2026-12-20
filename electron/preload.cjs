@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncFocusShield: (state) => ipcRenderer.invoke('sync-focus-shield', state),
   getInstalledDesktopApps: () => ipcRenderer.invoke('get-installed-desktop-apps'),
   getDesktopFocusStatus: () => ipcRenderer.invoke('get-desktop-focus-status'),
+  getLocalSyncHubInfo: () => ipcRenderer.invoke('get-local-sync-hub-info'),
   onTrayFocusToggle: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('tray-focus-action', handler);

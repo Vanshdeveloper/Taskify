@@ -5,6 +5,9 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const https = require('https');
 const http = require('http');
+const { createLocalSyncHub } = require(path.join(__dirname, '..', 'scripts', 'local-sync-hub.cjs'));
+
+let localSyncHub = null;
 
 let mainWindow = null;
 let tray = null;
@@ -678,14 +681,28 @@ ipcMain.handle('get-desktop-focus-status', async () => {
   };
 });
 
+ipcMain.handle('get-local-sync-hub-info', async () => {
+  if (!localSyncHub) {
+    localSyncHub = createLocalSyncHub({ port: 8765 });
+    return localSyncHub.start();
+  }
+  return localSyncHub.getInfo();
+});
+
 app.whenReady().then(() => {
   cleanupStaleUpdates();
+  localSyncHub = createLocalSyncHub({ port: 8765 });
+  localSyncHub.start().catch(() => {});
   createWindow();
   createSystemTray();
 });
 
 app.on('before-quit', () => {
   stopDesktopShieldWatcher();
+  if (localSyncHub) {
+    localSyncHub.stop();
+    localSyncHub = null;
+  }
   if (tray) {
     try {
       tray.destroy();

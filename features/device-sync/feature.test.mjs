@@ -199,3 +199,54 @@ test('one-time 6-digit pairing offer/accept verifies matching code and rejects w
   assert.equal(openedAccept.joinerPeer.id, 'dev_tab');
   assert.equal(openedAccept.joinerPeer.name, 'Tablet');
 });
+
+test('local LAN sync hub relays encrypted packets between two clients on the same network', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { createLocalSyncHub } = require('../../scripts/local-sync-hub.cjs');
+
+  const testPort = 18765 + Math.floor(Math.random() * 1000);
+  const hub = createLocalSyncHub({ port: testPort });
+  const info = await hub.start();
+  assert.equal(info.ok, true);
+  assert.equal(info.port, testPort);
+
+  try {
+    const c1 = new WebSocket(`ws://127.0.0.1:${testPort}`);
+    const c2 = new WebSocket(`ws://127.0.0.1:${testPort}`);
+
+    await Promise.all([
+      new Promise((res, rej) => {
+        c1.addEventListener('open', res, { once: true });
+        c1.addEventListener('error', rej, { once: true });
+      }),
+      new Promise((res, rej) => {
+        c2.addEventListener('open', res, { once: true });
+        c2.addEventListener('error', rej, { once: true });
+      }),
+    ]);
+
+    const received = new Promise((res, rej) => {
+      const timer = setTimeout(() => rej(new Error('Relay timeout')), 3000);
+      c2.addEventListener(
+        'message',
+        (ev) => {
+          clearTimeout(timer);
+          res(JSON.parse(String(ev.data)));
+        },
+        { once: true }
+      );
+    });
+
+    const samplePacket = { kind: 'PAIR_QUERY', pairTag: 'abc123', senderId: 'dev_pc' };
+    c1.send(JSON.stringify(samplePacket));
+
+    const got = await received;
+    assert.deepEqual(got, samplePacket);
+
+    c1.close();
+    c2.close();
+  } finally {
+    hub.stop();
+  }
+});

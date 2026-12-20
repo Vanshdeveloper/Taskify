@@ -26,7 +26,12 @@ import {
   openPairingAcceptEnvelope,
   openPairingOfferEnvelope,
 } from './pairing';
-import { CompositeLocalTransport, type TransportPacket } from './transport';
+import {
+  CompositeLocalTransport,
+  formatDisplayAddress,
+  normalizeLanEndpoint,
+  type TransportPacket,
+} from './transport';
 import {
   PAIRING_CODE_TTL_MS,
   type EncryptedEnvelope,
@@ -95,6 +100,8 @@ export class DeviceSyncEngine {
   private credentials: SyncCredentials | null = null;
   private peers: SyncPeerInfo[] = [];
   private localEndpoint = '';
+  private hubDisplayAddress = '';
+  private lanConnected = false;
   private lastSyncedAt: number | null = null;
   private pendingChanges = 0;
   private state: SyncConnectionState = 'unpaired';
@@ -111,6 +118,7 @@ export class DeviceSyncEngine {
     resolve: (peer: SyncPeerInfo) => void;
     reject: (err: Error) => void;
     timeout: ReturnType<typeof setTimeout>;
+    retryTimer: ReturnType<typeof setInterval>;
   } | null = null;
 
   private onOnlineBound = () => this.handleNetworkResume();
@@ -131,6 +139,8 @@ export class DeviceSyncEngine {
       activePairingCode: this.activePairingCode,
       pairingExpiresAt: this.pairingExpiresAt,
       localEndpoint: this.localEndpoint,
+      hubDisplayAddress: this.hubDisplayAddress || formatDisplayAddress(this.localEndpoint),
+      lanConnected: this.lanConnected,
     };
   }
 
@@ -210,9 +220,66 @@ export class DeviceSyncEngine {
     this.emit();
   }
 
+  async discoverLocalHub(): Promise<string> {
+    if (typeof window === 'undefined') return this.localEndpoint;
+
+    // 1. Electron desktop app hosts its own built-in LAN sync hub
+    try {
+      if (window.electronAPI?.getLocalSyncHubInfo) {
+        const info = await window.electronAPI.getLocalSyncHubInfo();
+        if (info?.wsUrl) {
+          this.hubDisplayAddress = info.displayAddress || formatDisplayAddress(info.wsUrl);
+          if (!this.localEndpoint) {
+            this.localEndpoint = info.wsUrl;
+            await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+          }
+          if (this.transportActive) {
+            this.transport.lan.setEndpoint(this.localEndpoint);
+          }
+          this.emit();
+          return info.wsUrl;
+        }
+      }
+    } catch {
+      // ignore if unavailable
+    }
+
+    // 2. Vite dev server exposes /api/sync-info with the PC's Ethernet/Wi-Fi IP
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      try {
+        const res = await fetch('/api/sync-info', { cache: 'no-store' });
+        if (res.ok) {
+          const info = (await res.json()) as { wsUrl?: string; displayAddress?: string };
+          if (info?.wsUrl) {
+            const host = window.location.hostname;
+            const isLocalBrowser =
+              host === 'localhost' || host === '127.0.0.1' || host === '::1';
+            const resolvedWs = isLocalBrowser
+              ? `ws://127.0.0.1:${info.wsUrl.split(':').pop() || '8765'}`
+              : normalizeLanEndpoint(host);
+            this.hubDisplayAddress = info.displayAddress || formatDisplayAddress(info.wsUrl);
+            if (!this.localEndpoint) {
+              this.localEndpoint = resolvedWs;
+              await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
+            }
+            if (this.transportActive) {
+              this.transport.lan.setEndpoint(this.localEndpoint);
+            }
+            this.emit();
+            return resolvedWs;
+          }
+        }
+      } catch {
+        // Not running under Vite dev server (e.g., Capacitor APK)
+      }
+    }
+
+    return this.localEndpoint;
+  }
+
   async setLocalEndpoint(endpoint: string): Promise<void> {
     await this.init();
-    this.localEndpoint = endpoint.trim();
+    this.localEndpoint = normalizeLanEndpoint(endpoint);
     await db.syncMeta.put({ key: META_LOCAL_ENDPOINT, value: this.localEndpoint });
     if (this.transportActive) {
       this.transport.lan.setEndpoint(this.localEndpoint || undefined);
@@ -228,8 +295,10 @@ export class DeviceSyncEngine {
     await this.init();
     if (!this.identity) throw new Error('Sync identity unavailable.');
 
-    if (typeof endpointOverride === 'string') {
+    if (typeof endpointOverride === 'string' && endpointOverride.trim()) {
       await this.setLocalEndpoint(endpointOverride);
+    } else {
+      await this.discoverLocalHub();
     }
 
     if (!this.credentials) {
@@ -263,6 +332,7 @@ export class DeviceSyncEngine {
     this.lastError = null;
 
     this.ensureTransportStarted();
+    await this.transport.lan.waitUntilConnected(2_500);
     this.transport.send({ kind: 'PAIR_OFFER', envelope: offer });
 
     if (this.pairingExpiryTimer) clearTimeout(this.pairingExpiryTimer);
@@ -285,6 +355,7 @@ export class DeviceSyncEngine {
 
     if (this.pendingJoin) {
       clearTimeout(this.pendingJoin.timeout);
+      clearInterval(this.pendingJoin.retryTimer);
       this.pendingJoin.reject(new Error('Pairing cancelled.'));
       this.pendingJoin = null;
     }
@@ -314,12 +385,15 @@ export class DeviceSyncEngine {
       throw new Error('Enter a valid 6-digit pairing code.');
     }
 
-    if (typeof endpointOverride === 'string') {
+    if (typeof endpointOverride === 'string' && endpointOverride.trim()) {
       await this.setLocalEndpoint(endpointOverride);
+    } else {
+      await this.discoverLocalHub();
     }
 
     if (this.pendingJoin) {
       clearTimeout(this.pendingJoin.timeout);
+      clearInterval(this.pendingJoin.retryTimer);
       this.pendingJoin.reject(new Error('Superseded by a new pairing attempt.'));
       this.pendingJoin = null;
     }
@@ -330,24 +404,44 @@ export class DeviceSyncEngine {
     this.state = 'connecting';
     this.emit();
 
+    const sendQuery = () => {
+      if (!this.identity) return;
+      this.transport.send({
+        kind: 'PAIR_QUERY',
+        pairTag,
+        senderId: this.identity.deviceId,
+      });
+    };
+
     return new Promise<SyncPeerInfo>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (this.pendingJoin && this.pendingJoin.pairTag === pairTag) {
+          clearInterval(this.pendingJoin.retryTimer);
           this.pendingJoin = null;
           this.state = this.isPaired() ? 'idle' : 'unpaired';
-          this.lastError = 'No device answered that 6-digit code locally. Make sure the pairing sheet is open on the other device.';
+          this.lastError = this.localEndpoint
+            ? 'Could not reach that address. Check the IP, keep both devices on the same router, and keep the code screen open.'
+            : 'Enter the address shown on the other device.';
           if (!this.isPaired()) this.teardownTransport();
           this.emit();
           reject(new Error(this.lastError));
         }
-      }, 12_000);
+      }, 15_000);
 
-      this.pendingJoin = { code, pairTag, strategy, resolve, reject, timeout };
+      const retryTimer = setInterval(() => {
+        if (!this.pendingJoin || this.pendingJoin.pairTag !== pairTag) {
+          clearInterval(retryTimer);
+          return;
+        }
+        sendQuery();
+      }, 1_200);
 
-      this.transport.send({
-        kind: 'PAIR_QUERY',
-        pairTag,
-        senderId: this.identity!.deviceId,
+      this.pendingJoin = { code, pairTag, strategy, resolve, reject, timeout, retryTimer };
+
+      void this.transport.lan.waitUntilConnected(4_000).finally(() => {
+        if (this.pendingJoin && this.pendingJoin.pairTag === pairTag) {
+          sendQuery();
+        }
       });
     });
   }
@@ -548,11 +642,12 @@ export class DeviceSyncEngine {
       void this.handlePacket(packet);
     });
     this.offLanState = this.transport.lan.onConnectionChange((connected) => {
+      this.lanConnected = connected;
       if (connected && this.isPaired()) {
         this.state = 'idle';
         void this.sendHello();
-        this.emit();
       }
+      this.emit();
     });
     this.transport.start();
 
@@ -718,6 +813,7 @@ export class DeviceSyncEngine {
       const joinReq = this.pendingJoin;
       this.pendingJoin = null;
       clearTimeout(joinReq.timeout);
+      clearInterval(joinReq.retryTimer);
 
       try {
         const offerPayload = await openPairingOfferEnvelope(joinReq.code, packet.envelope);

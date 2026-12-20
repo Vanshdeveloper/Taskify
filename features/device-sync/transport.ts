@@ -69,6 +69,21 @@ export class LocalBroadcastTransport implements SyncTransport {
   }
 }
 
+export function normalizeLanEndpoint(raw: string | undefined | null): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('ws://') || trimmed.startsWith('wss://')) return trimmed;
+  if (trimmed.startsWith('http://')) return `ws://${trimmed.slice(7).replace(/\/+$/, '')}`;
+  if (trimmed.startsWith('https://')) return `wss://${trimmed.slice(8).replace(/\/+$/, '')}`;
+  // Allow bare IP or IP:port (e.g. "192.168.1.42" -> "ws://192.168.1.42:8765")
+  const hasPort = /:\d+$/.test(trimmed);
+  return hasPort ? `ws://${trimmed}` : `ws://${trimmed}:8765`;
+}
+
+export function formatDisplayAddress(endpoint: string): string {
+  return endpoint.replace(/^wss?:\/\//i, '').replace(/\/+$/, '');
+}
+
 /**
  * Direct local-network WebSocket transport (`ws://<local-ip>:<port>`).
  * No cloud hosting or external relay is used. Remembers the peer's local
@@ -85,7 +100,7 @@ export class DirectLanWebSocketTransport implements SyncTransport {
   private stateListeners = new Set<(connected: boolean) => void>();
 
   setEndpoint(endpoint: string | undefined): void {
-    const normalized = endpoint?.trim() || null;
+    const normalized = normalizeLanEndpoint(endpoint) || null;
     if (normalized === this.endpoint) return;
     this.endpoint = normalized;
     this.closeSocket();
@@ -101,6 +116,27 @@ export class DirectLanWebSocketTransport implements SyncTransport {
 
   isConnected(): boolean {
     return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+  }
+
+  waitUntilConnected(timeoutMs = 5_000): Promise<boolean> {
+    if (this.isConnected()) return Promise.resolve(true);
+    if (!this.endpoint) return Promise.resolve(false);
+    this.triggerReconnect();
+
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        off();
+        resolve(ok);
+      };
+      const off = this.onConnectionChange((connected) => {
+        if (connected) finish(true);
+      });
+      const timer = setTimeout(() => finish(this.isConnected()), timeoutMs);
+    });
   }
 
   start(): void {

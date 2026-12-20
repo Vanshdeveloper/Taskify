@@ -208,6 +208,13 @@ declare global {
         active: boolean;
         lastBlockedApp?: string | null;
       }>;
+      getLocalSyncHubInfo?: () => Promise<{
+        ok: boolean;
+        port: number;
+        addresses: string[];
+        displayAddress: string;
+        wsUrl: string;
+      }>;
       onTrayFocusToggle?: (
         callback: (payload: { action: 'toggle' | 'open-shield' | 'end' }) => void
       ) => () => void;

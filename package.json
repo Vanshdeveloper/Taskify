@@ -65,7 +65,8 @@
     },
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/**/*",
+      "scripts/local-sync-hub.cjs"
     ],
     "win": {
       "icon": "electron/icon.ico",

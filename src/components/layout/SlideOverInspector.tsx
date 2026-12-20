@@ -714,11 +714,11 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <Wifi className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-semibold text-white">Connected Devices (Local Sync)</span>
+                        <span className="text-xs font-semibold text-white">Connected Devices</span>
                         <span className="text-[10px] text-zinc-400 truncate">
                           {deviceSync.isPaired
-                            ? `${deviceSync.peers.length} paired device${deviceSync.peers.length === 1 ? '' : 's'} · auto-reconnects locally`
-                            : 'Pair once with a 6-digit code · zero hosting'}
+                            ? `${deviceSync.peers.length} connected`
+                            : 'Sync phone, tablet, or PC'}
                         </span>
                       </div>
                     </div>

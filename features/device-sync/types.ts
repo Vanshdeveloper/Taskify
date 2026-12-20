@@ -150,6 +150,8 @@ export interface SyncStatusSnapshot {
   activePairingCode: string | null;
   pairingExpiresAt: number | null;
   localEndpoint: string;
+  hubDisplayAddress: string;
+  lanConnected: boolean;
 }
 
 /**
