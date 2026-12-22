@@ -642,6 +642,28 @@ export async function getFocusInstalledApps(): Promise<InstalledAppInfo[]> {
     }
   }
 
+  // Dev server / local desktop web preview fallback (enumerates OS apps on local loopback server)
+  if (!Capacitor.isNativePlatform() && typeof window !== 'undefined' && typeof fetch === 'function') {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch('/api/desktop-apps', { signal: controller.signal });
+      const contentType = resp.headers.get('content-type') || '';
+      if (resp.ok && contentType.includes('application/json')) {
+        const data = await resp.json();
+        return (data?.apps || []).map((app: { id: string; label: string; category?: string }) => ({
+          packageName: app.id,
+          label: app.label,
+          category: app.category,
+        }));
+      }
+    } catch {
+      // Static web hosting has no local OS app inventory endpoint
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   return [];
 }
 

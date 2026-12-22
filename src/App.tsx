@@ -398,9 +398,9 @@ const MainLayout: React.FC = () => {
       <AnimatePresence>
         {(isStreaksOpen || activeTab === 'streaks') && (
           <motion.div
-            initial={{ opacity: 0, y: '100%' }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: '100%' }}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
             transition={SIGNATURE_TRANSITIONS.sheet}
             className="fixed inset-0 z-[70] overflow-y-auto px-4 sm:px-6 lg:px-8 pb-5 sm:pb-6"
             style={{
@@ -419,9 +419,9 @@ const MainLayout: React.FC = () => {
       <AnimatePresence>
         {isExecutiveDashboardOpen && (
           <motion.div
-            initial={{ opacity: 0, y: '100%' }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: '100%' }}
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
             transition={SIGNATURE_TRANSITIONS.sheet}
             className="fixed inset-0 z-[70] overflow-y-auto px-3.5 sm:px-6 lg:px-8 pb-20 sm:pb-12 no-scrollbar"
             style={{

@@ -11,6 +11,8 @@ import { feedback } from '../../utils/feedback';
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
+import { GlassButton } from '../glassyui/GlassButton';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface FinanceModalProps {
   isOpen: boolean;
@@ -39,7 +41,7 @@ export const FinanceModal: React.FC<FinanceModalProps> = ({ isOpen, onClose }) =
         <GlassSheet
           onClose={handleClose}
           maxWidthClass="max-w-lg"
-          className="px-5 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+          className="px-5 pt-2 sm:p-6 gap-4"
         >
           <FinanceModalContent onClose={handleClose} />
         </GlassSheet>
@@ -146,23 +148,25 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   return (
     <>
             {/* Header */}
-            <div className="flex items-center justify-between pb-2 hairline-b">
+            <div className="flex items-center justify-between pb-2.5 hairline-b shrink-0">
               <div className="flex items-center gap-2">
                 <DollarSign className="w-4 h-4 text-emerald-400" />
                 <h3 className="font-display text-base font-bold text-white tracking-tight">
-                  {editingTransaction ? 'Edit Cashflow Record' : 'New Cashflow Record'}
+                  {editingTransaction ? 'Edit Entry' : 'New Entry'}
                 </h3>
               </div>
-              <button
-                type="button"
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={onClose}
-                className="p-1 rounded-lg text-zinc-500 hover:text-white pressable"
+                className="w-8 h-8"
+                aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </GlassButton>
             </div>
 
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+            <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-3.5 pb-4 sm:pb-0">
               {/* Type Switcher */}
               <div className="segmented-track flex items-center gap-1 self-start">
                 <button
@@ -171,7 +175,7 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     setTxType('expense');
                     setCategory('Food & Dining');
                   }}
-                  className={`px-3.5 py-1 text-xs font-bold rounded-lg pressable transition-all ${
+                  className={`px-3.5 py-1 text-xs font-semibold rounded-lg pressable transition-colors cursor-pointer ${
                     txType === 'expense'
                       ? 'segmented-thumb-active'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -181,7 +185,7 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     color: txType === 'expense' ? 'var(--accent-foreground, #ffffff)' : undefined,
                   }}
                 >
-                  Expense Outflow
+                  Expense
                 </button>
                 <button
                   type="button"
@@ -189,7 +193,7 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     setTxType('income');
                     setCategory('Salary');
                   }}
-                  className={`px-3.5 py-1 text-xs font-bold rounded-lg pressable transition-all ${
+                  className={`px-3.5 py-1 text-xs font-semibold rounded-lg pressable transition-colors cursor-pointer ${
                     txType === 'income'
                       ? 'segmented-thumb-active text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -199,15 +203,19 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     color: txType === 'income' ? '#ffffff' : undefined,
                   }}
                 >
-                  Income Inflow
+                  Income
                 </button>
               </div>
 
               {/* Amount & Description */}
               <div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 font-mono text-sm font-bold">
+                  <div
+                    className={`flex items-center h-10 px-3 rounded-xl solid-input gap-2 ${
+                      validationError ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
+                    }`}
+                  >
+                    <span className="text-zinc-400 font-mono text-sm font-bold shrink-0">
                       {settings.currency}
                     </span>
                     <input
@@ -220,18 +228,16 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         setAmount(e.target.value);
                         if (validationError) setValidationError(null);
                       }}
-                      className={`w-full h-10 pl-8 pr-3 rounded-xl solid-input text-sm font-mono font-bold text-white placeholder-zinc-500 focus:outline-none transition-all ${
-                        validationError ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
-                      }`}
+                      className="flex-1 min-w-0 bg-transparent text-sm font-mono font-bold tabular-nums text-white placeholder-zinc-400 focus:outline-none"
                     />
                   </div>
 
                   <input
                     type="text"
-                    placeholder="Note (e.g. Lunch with team)..."
+                    placeholder="Note"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    className="w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none"
                   />
                 </div>
                 <AnimatePresence>
@@ -240,9 +246,9 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       initial={{ opacity: 0, y: -4, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                      className="mt-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                      transition={SIGNATURE_TRANSITIONS.micro}
+                      className="mt-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5"
                     >
-                      <span className="shrink-0 text-sm">💀</span>
                       <span>{validationError}</span>
                     </motion.div>
                   )}
@@ -306,7 +312,7 @@ const FinanceModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   ) : (
                     <>
                       <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>Log Cashflow</span>
+                      <span>Save</span>
                     </>
                   )}
                 </button>

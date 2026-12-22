@@ -17,9 +17,9 @@ export interface DaypartSlot {
 }
 
 export const DAYPART_SCHEDULE: DaypartSlot[] = [
-  { slotId: 'morning', hour: 8, minute: 30, timeStr: '08:30', label: 'Morning Kickoff' },
-  { slotId: 'afternoon', hour: 13, minute: 30, timeStr: '13:30', label: 'Midday Momentum' },
-  { slotId: 'night', hour: 20, minute: 30, timeStr: '20:30', label: 'Evening Debrief' },
+  { slotId: 'morning', hour: 8, minute: 30, timeStr: '08:30', label: 'Morning Check-in' },
+  { slotId: 'afternoon', hour: 13, minute: 30, timeStr: '13:30', label: 'Afternoon Check-in' },
+  { slotId: 'night', hour: 20, minute: 30, timeStr: '20:30', label: 'Evening Check-in' },
 ];
 
 export interface DaypartNotification {
@@ -88,7 +88,7 @@ export function generateDaypartGreeting(
     parts.push(`${pendingTasksCount} ${pendingTasksCount === 1 ? 'task' : 'tasks'}`);
   }
   if (pendingHabitsCount > 0) {
-    parts.push(`${pendingHabitsCount} ${pendingHabitsCount === 1 ? 'routine' : 'routines'}`);
+    parts.push(`${pendingHabitsCount} ${pendingHabitsCount === 1 ? 'habit' : 'habits'}`);
   }
   const pendingSummary = parts.join(' and ');
 
@@ -97,16 +97,16 @@ export function generateDaypartGreeting(
       return {
         daypart,
         emoji: '☀️',
-        title: `Good morning, ${name}!`,
-        body: `You have ${pendingSummary} queued up for today. Let's make today count!`,
+        title: `Good morning, ${name}`,
+        body: `${pendingSummary} scheduled for today.`,
         isAllDone: false,
       };
     case 'afternoon':
       return {
         daypart,
         emoji: '⚡',
-        title: `Good afternoon, ${name}!`,
-        body: `${pendingSummary} still open for today. Keep the momentum going strong!`,
+        title: `Good afternoon, ${name}`,
+        body: `${pendingSummary} still open today.`,
         isAllDone: false,
       };
     case 'night':
@@ -114,8 +114,8 @@ export function generateDaypartGreeting(
       return {
         daypart,
         emoji: '🌙',
-        title: `Good night, ${name}!`,
-        body: `${pendingSummary} remaining to close out today. Finish strong or wrap up with peace!`,
+        title: `Good evening, ${name}`,
+        body: `${pendingSummary} remaining today.`,
         isAllDone: false,
       };
   }

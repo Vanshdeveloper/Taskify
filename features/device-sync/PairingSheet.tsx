@@ -65,6 +65,15 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     void deviceSyncEngine.discoverLocalHub();
@@ -93,7 +102,8 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   const showNotice = (msg: string) => {
     setError(null);
     setNotice(msg);
-    setTimeout(() => setNotice(null), 2400);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(null), 2400);
   };
 
   const copyText = async (value: string, target: 'code' | 'addr') => {
@@ -101,7 +111,8 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
       await navigator.clipboard.writeText(value);
       setCopiedTarget(target);
       feedback.playClick();
-      setTimeout(() => setCopiedTarget(null), 1600);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedTarget(null), 1600);
     } catch {
       showNotice(value);
     }
@@ -203,14 +214,15 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
           <h2 className="text-base font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Connect Devices
           </h2>
-          <button
-            type="button"
+          <GlassButton
+            size="icon"
+            variant="subtle"
             onClick={onClose}
             aria-label="Close"
-            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-[var(--text-secondary)] active:scale-95 transition cursor-pointer"
+            className="w-8 h-8"
           >
             <X className="w-4 h-4" />
-          </button>
+          </GlassButton>
         </div>
 
         {/* Inline feedback */}
@@ -281,7 +293,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
                     type="button"
                     onClick={() => void deviceSyncEngine.unpairPeer(peer.id)}
                     aria-label={`Remove ${peer.name}`}
-                    className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-300 hover:bg-rose-500/10 active:scale-95 transition cursor-pointer"
+                    className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-300 hover:bg-rose-500/10 pressable transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -342,14 +354,16 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
         )}
 
         {/* Segmented control */}
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-black/25 border border-white/10">
+        <div role="tablist" className="grid grid-cols-2 p-1 rounded-xl bg-black/25 border border-white/10">
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'host'}
             onClick={() => {
               setTab('host');
               setError(null);
             }}
-            className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`py-1.5 rounded-lg text-xs font-medium transition-colors pressable cursor-pointer ${
               tab === 'host'
                 ? 'bg-white/14 text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -359,11 +373,13 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'join'}
             onClick={() => {
               setTab('join');
               setError(null);
             }}
-            className={`py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`py-1.5 rounded-lg text-xs font-medium transition-colors pressable cursor-pointer ${
               tab === 'join'
                 ? 'bg-white/14 text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

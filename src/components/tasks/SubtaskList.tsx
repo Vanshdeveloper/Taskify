@@ -82,14 +82,14 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
 
         {subtasks.length > 0 && (
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-zinc-400 font-semibold">
-              {progress.summary} ({progress.percent}%)
+            <span className="text-[10px] font-mono text-zinc-400 font-semibold tabular-nums">
+              {progress.summary}
             </span>
             <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <motion.div
-                className="h-full rounded-full transition-all duration-300"
+              <div
+                className="h-full w-full rounded-full origin-left transition-transform duration-200"
                 style={{
-                  width: `${progress.percent}%`,
+                  transform: `scaleX(${progress.percent / 100})`,
                   backgroundColor: progress.isAllDone ? '#10b981' : 'var(--accent-primary)',
                 }}
               />
@@ -106,12 +106,11 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Add a step (press Enter)..."
-          className="flex-1 h-9 bg-black/30 border border-white/8 rounded-xl px-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25 transition-colors font-body"
+          placeholder="Add a step..."
+          className="flex-1 h-9 bg-black/30 border border-white/8 rounded-xl px-3 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-white/25 transition-colors font-body"
           data-no-swipe="true"
         />
-        <motion.button
-          whileTap={{ scale: 0.97 }}
+        <button
           type="button"
           onClick={handleAdd}
           disabled={!newTitle.trim()}
@@ -124,7 +123,7 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
           data-no-swipe="true"
         >
           <Plus className="w-3.5 h-3.5" />
-        </motion.button>
+        </button>
       </div>
 
       {/* Checklist items */}
@@ -154,7 +153,7 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
                       data-no-swipe="true"
                     >
                       <div
-                        className={`w-5 h-5 rounded-md flex items-center justify-center border transition-all ${
+                        className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
                           st.completed
                             ? 'bg-emerald-500 border-emerald-500 text-white'
                             : 'border-white/20 hover:border-white/40 text-transparent'
@@ -197,7 +196,7 @@ export const SubtaskList: React.FC<SubtaskListProps> = ({ subtasks = [], onChang
                     whileTap={{ scale: 0.97 }}
                     type="button"
                     onClick={() => handleDelete(st.id)}
-                    className="min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center opacity-40 group-hover:opacity-100 hover:text-rose-400 text-zinc-500 transition-opacity cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] -m-2 flex items-center justify-center opacity-65 sm:opacity-45 group-hover:opacity-100 hover:text-rose-400 text-zinc-400 transition-opacity cursor-pointer"
                     title="Delete step"
                     data-no-swipe="true"
                   >

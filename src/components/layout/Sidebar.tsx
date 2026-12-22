@@ -3,6 +3,7 @@ import { Sun, CheckSquare, Repeat, Flame, PieChart, NotebookPen, Settings } from
 import { motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import type { ActiveTab } from '../../types';
+import { SPRING_PILL } from '../../utils/motion';
 import { getTodayString } from '../../db';
 
 export const Sidebar: React.FC = () => {
@@ -57,7 +58,6 @@ export const Sidebar: React.FC = () => {
       id: 'streaks',
       label: 'Streaks',
       icon: Flame,
-      badge: 'Hall',
       shortcut: '4',
     },
     {
@@ -101,7 +101,7 @@ export const Sidebar: React.FC = () => {
               {settings.userName}'s Space
             </span>
             <span className="text-[10px] text-zinc-400 font-mono">
-              Offline Storage
+              Local workspace
             </span>
           </div>
         </div>
@@ -142,7 +142,7 @@ export const Sidebar: React.FC = () => {
                 {isActive && (
                   <motion.div
                     layoutId="sidebarActivePill"
-                    transition={{ type: 'spring', damping: 28, stiffness: 360 }}
+                    transition={SPRING_PILL}
                     className="absolute inset-0 rounded-xl segmented-thumb-active"
                   />
                 )}
@@ -192,17 +192,16 @@ export const Sidebar: React.FC = () => {
         </div>
         <div className="w-full bg-black/40 rounded-full h-1.5 overflow-hidden relative">
           <div
-            className="bg-emerald-400 h-full rounded-full transition-all duration-300"
+            className="bg-emerald-400 h-full w-full rounded-full origin-left transition-transform duration-300"
             style={{
-              width: `${Math.min(
-                100,
+              transform: `scaleX(${Math.min(
+                1,
                 Math.max(
-                  5,
-                  ((financeStats.monthlyBudget - financeStats.monthlyExpenses) /
-                    (financeStats.monthlyBudget || 1)) *
-                    100
+                  0.04,
+                  (financeStats.monthlyBudget - financeStats.monthlyExpenses) /
+                    (financeStats.monthlyBudget || 1)
                 )
-              )}%`,
+              )})`,
             }}
           />
         </div>

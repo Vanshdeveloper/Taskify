@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, ChevronDown, Check, X } from 'lucide-react';
 import { feedback } from '../../utils/feedback';
+import { APPLE_SPRINGS } from '../../utils/motion';
 
 interface CustomTimePickerProps {
   value?: string; // HH:MM e.g. "14:30"
@@ -29,9 +30,13 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   const parseTime = (val: string) => {
     if (!val) return { hour12: 9, minute: 0, ampm: 'AM' as const };
     const [hStr, mStr] = val.split(':');
-    const h = parseInt(hStr, 10) || 0;
+    let h = parseInt(hStr, 10) || 0;
     const rawM = parseInt(mStr, 10) || 0;
-    const m = (Math.round(rawM / 5) * 5) % 60;
+    const roundedM = Math.round(rawM / 5) * 5;
+    if (roundedM >= 60) {
+      h = (h + 1) % 24;
+    }
+    const m = roundedM % 60;
     const ampm = h >= 12 ? ('PM' as const) : ('AM' as const);
     const hour12 = h % 12 || 12;
     return { hour12, minute: m, ampm };
@@ -74,17 +79,25 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
     }
   }, [isOpen, value, align]);
 
-  // Click outside listener
+  // Click outside & Escape listener
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    if (!isOpen) return;
+    const handleClickOutside = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen]);
 
   const formatDisplay = (t: string) => {
@@ -132,34 +145,45 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   return (
     <div ref={containerRef} className={`relative select-none ${className}`}>
       {/* Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full h-9 px-3 rounded-xl solid-input flex items-center justify-between text-xs font-medium text-white pressable gap-1.5 transition-colors cursor-pointer"
-      >
-        <div className="flex items-center gap-2 truncate">
-          <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <span className={`font-mono ${value ? 'text-white font-semibold' : 'text-zinc-500'}`}>
-            {formatDisplay(value)}
-          </span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {value && (
-            <span
+      <div className="relative flex items-center w-full">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className={`w-full h-9 pl-3 ${value ? 'pr-12' : 'pr-3'} rounded-xl solid-input flex items-center justify-between text-xs font-medium text-white pressable gap-1.5 transition-colors cursor-pointer`}
+        >
+          <div className="flex items-center gap-2 truncate">
+            <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span className={`font-mono tabular-nums ${value ? 'text-white font-semibold' : 'text-zinc-400'}`}>
+              {formatDisplay(value)}
+            </span>
+          </div>
+          {!value && (
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                isOpen ? 'rotate-180 text-white' : ''
+              }`}
+            />
+          )}
+        </button>
+        {value && (
+          <div className="absolute right-2 flex items-center gap-0.5">
+            <button
+              type="button"
               onClick={handleClear}
               className="p-1 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white transition-colors cursor-pointer"
               title="Clear time"
+              aria-label="Clear time"
             >
               <X className="w-3 h-3" />
-            </span>
-          )}
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
-              isOpen ? 'rotate-180 text-white' : ''
-            }`}
-          />
-        </div>
-      </button>
+            </button>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 shrink-0 pointer-events-none transition-transform duration-200 ${
+                isOpen ? 'rotate-180 text-white' : ''
+              }`}
+            />
+          </div>
+        )}
+      </div>
 
       {/* Clean Drum Dial Popover (Strictly Contained, Multiples of 5 Only) */}
       <AnimatePresence>
@@ -168,7 +192,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
             initial={{ opacity: 0, scale: 0.96, y: dropUp ? 4 : -4 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: dropUp ? 4 : -4 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+            transition={APPLE_SPRINGS.snappy}
             className={`absolute z-50 w-[min(300px,calc(100vw-2.5rem))] sm:w-[295px] rounded-2xl shadow-2xl p-3 flex flex-col gap-2.5 border ${
               dropUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
             } ${
@@ -200,7 +224,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                       onChange(p.value);
                       setIsOpen(false);
                     }}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono shrink-0 pressable transition-all border ${
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono shrink-0 pressable transition-colors border ${
                       isSelected
                         ? 'font-bold'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border-white/5'
@@ -222,9 +246,9 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
               className="flex items-center justify-between p-2 rounded-xl border"
               style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex items-baseline gap-1 font-mono text-lg font-black text-white pl-1">
+              <div className="flex items-baseline gap-1 font-mono text-lg font-black text-white pl-1 tabular-nums">
                 <span>{String(selectedHour).padStart(2, '0')}</span>
-                <span className="text-zinc-500 animate-pulse">:</span>
+                <span className="text-zinc-400">:</span>
                 <span>{String(selectedMinute).padStart(2, '0')}</span>
               </div>
 
@@ -243,7 +267,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                         feedback.playClick();
                         setSelectedAmPm(period);
                       }}
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold transition-colors cursor-pointer ${
                         active ? 'shadow-sm' : 'text-zinc-400 hover:text-white'
                       }`}
                       style={{
@@ -276,7 +300,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                           feedback.playClick();
                           setSelectedHour(h);
                         }}
-                        className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-all pressable flex items-center justify-center cursor-pointer ${
+                        className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-colors pressable flex items-center justify-center cursor-pointer ${
                           isSelected
                             ? 'font-bold'
                             : 'text-zinc-400 hover:text-white hover:bg-white/10'
@@ -295,7 +319,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
 
               {/* Minutes Column (Strictly multiples of 5) */}
               <div>
-                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-zinc-400 block mb-1">
                   Minute
                 </span>
                 <div className="grid grid-cols-4 gap-1">
@@ -309,7 +333,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                           feedback.playClick();
                           setSelectedMinute(m);
                         }}
-                        className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-all pressable flex items-center justify-center cursor-pointer ${
+                        className={`h-7 rounded-lg text-[11px] font-mono font-medium transition-colors pressable flex items-center justify-center cursor-pointer ${
                           isSelected
                             ? 'font-bold'
                             : 'text-zinc-400 hover:text-white hover:bg-white/10'
@@ -340,7 +364,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
               <button
                 type="button"
                 onClick={handleApply}
-                className="flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-bold shadow-md pressable transition-all cursor-pointer"
+                className="flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-bold shadow-md pressable transition-colors cursor-pointer"
                 style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
               >
                 <Check className="w-3.5 h-3.5 stroke-[2.5]" />

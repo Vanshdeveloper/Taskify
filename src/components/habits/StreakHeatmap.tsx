@@ -189,12 +189,12 @@ export const StreakHeatmap: React.FC<StreakHeatmapProps> = ({
                     {selectedDayMetrics.formattedDate}
                   </span>
                   {selectedDayMetrics.isToday && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30">
+                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] border border-[var(--accent-primary)]/30">
                       Today
                     </span>
                   )}
                   {selectedDayMetrics.isFuture && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono text-zinc-400 bg-white/5 border border-white/10">
+                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono text-zinc-400 bg-white/5 border border-white/10">
                       Upcoming
                     </span>
                   )}
@@ -217,7 +217,7 @@ export const StreakHeatmap: React.FC<StreakHeatmapProps> = ({
                           {selectedDayMetrics.completedTasksCount === 1 ? 'task' : 'tasks'}
                         </span>
                       </span>
-                      <span className="text-zinc-600 shrink-0">•</span>
+                      <span className="text-zinc-500 shrink-0">•</span>
                       <span className="flex items-center gap-1 text-amber-400 font-semibold whitespace-nowrap shrink-0">
                         <Flame className="w-3 h-3 stroke-[2.5] shrink-0" />
                         <span>
@@ -237,8 +237,8 @@ export const StreakHeatmap: React.FC<StreakHeatmapProps> = ({
                 feedback.playClick();
                 setSelectedTile(null);
               }}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-              title="Close info"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors pressable cursor-pointer shrink-0"
+              aria-label="Close day summary"
             >
               <X className="w-3.5 h-3.5" />
             </button>

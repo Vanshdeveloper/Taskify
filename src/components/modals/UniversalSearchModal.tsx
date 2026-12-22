@@ -106,68 +106,63 @@ const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>
 
     // Default quick action suggestions when query is empty
     if (!q) {
-      return [
-        {
-          id: 'action-task',
-          type: 'action' as const,
-          title: 'Create New Task',
-          subtitle: 'Add objective with priority and deadline',
-          icon: Plus,
-          badge: 'Task',
-          onSelect: () => {
-            onClose();
-            onOpenTaskModal();
-          },
+    return [
+      {
+        id: 'action-task',
+        type: 'action' as const,
+        title: 'New Task',
+        subtitle: 'Add a task with due date',
+        icon: Plus,
+        onSelect: () => {
+          onClose();
+          onOpenTaskModal();
         },
-        {
-          id: 'action-habit',
-          type: 'action' as const,
-          title: 'Create New Habit',
-          subtitle: 'Track daily routine & build consistency',
-          icon: Repeat,
-          badge: 'Habit',
-          onSelect: () => {
-            onClose();
-            onOpenHabitModal();
-          },
+      },
+      {
+        id: 'action-habit',
+        type: 'action' as const,
+        title: 'New Habit',
+        subtitle: 'Track a daily habit',
+        icon: Repeat,
+        onSelect: () => {
+          onClose();
+          onOpenHabitModal();
         },
-        {
-          id: 'action-tx',
-          type: 'action' as const,
-          title: 'Log Expense or Income',
-          subtitle: 'Update cashflow & daily safe-to-spend',
-          icon: PieChart,
-          badge: 'Finance',
-          onSelect: () => {
-            onClose();
-            onOpenFinanceModal();
-          },
+      },
+      {
+        id: 'action-tx',
+        type: 'action' as const,
+        title: 'Log Entry',
+        subtitle: 'Add expense or income',
+        icon: PieChart,
+        onSelect: () => {
+          onClose();
+          onOpenFinanceModal();
         },
-        {
-          id: 'action-streaks',
-          type: 'action' as const,
-          title: 'Consistency Hall of Fame',
-          subtitle: 'View active streaks, heatmap & ranks',
-          icon: Flame,
-          badge: 'Streaks',
-          onSelect: () => {
-            onClose();
-            openStreaks();
-          },
+      },
+      {
+        id: 'action-streaks',
+        type: 'action' as const,
+        title: 'Streaks',
+        subtitle: 'Heatmap and milestones',
+        icon: Flame,
+        onSelect: () => {
+          onClose();
+          openStreaks();
         },
-        {
-          id: 'action-inspector',
-          type: 'action' as const,
-          title: 'Preferences & System Inspector',
-          subtitle: 'Change solid themes, backup or export data',
-          icon: Sliders,
-          badge: 'System',
-          onSelect: () => {
-            onClose();
-            onOpenInspector();
-          },
+      },
+      {
+        id: 'action-inspector',
+        type: 'action' as const,
+        title: 'Settings',
+        subtitle: 'Themes, sync, and backups',
+        icon: Sliders,
+        onSelect: () => {
+          onClose();
+          onOpenInspector();
         },
-      ];
+      },
+    ];
     }
 
     const matchedTasks = tasks
@@ -306,7 +301,8 @@ const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>
                     setQuery('');
                     inputRef.current?.focus();
                   }}
-                  className="p-1 rounded-lg text-zinc-400 hover:text-white pressable"
+                  aria-label="Clear search"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white pressable cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -339,9 +335,9 @@ const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>
                         item.onSelect();
                       }}
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all border ${
+                      className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors border pressable ${
                         isSelected
-                          ? 'border-white/20 bg-white/[0.08]'
+                          ? 'border-white/18 bg-white/[0.08]'
                           : 'border-transparent hover:bg-white/[0.04]'
                       }`}
                     >
@@ -380,16 +376,18 @@ const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>
                             {(item as any).isCompleted ? '✓ Done' : 'Check'}
                           </button>
                         )}
-                        <span
-                          className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full border"
-                          style={{
-                            backgroundColor: 'var(--bg-subtle)',
-                            borderColor: 'var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          {item.badge}
-                        </span>
+                        {'badge' in item && item.badge && (
+                          <span
+                            className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full border"
+                            style={{
+                              backgroundColor: 'var(--bg-subtle)',
+                              borderColor: 'var(--border-subtle)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -397,13 +395,13 @@ const UniversalSearchContent: React.FC<Omit<UniversalSearchModalProps, 'isOpen'>
               )}
             </div>
 
-            {/* Bottom Keyboard Hint Bar */}
-            <div className="px-4 py-2.5 hairline-t flex items-center justify-between text-[11px] font-mono text-zinc-500 bg-white/[0.02]">
+            {/* Bottom Keyboard Hint Bar (desktop only) */}
+            <div className="hidden sm:flex px-4 py-2 hairline-t items-center justify-between text-[11px] font-mono text-zinc-400 bg-white/[0.02]">
               <div className="flex items-center gap-3">
                 <span>↑↓ Navigate</span>
                 <span>↵ Open</span>
               </div>
-              <span>Taskify Spotlight</span>
+              <span>Esc Close</span>
             </div>
     </>
   );

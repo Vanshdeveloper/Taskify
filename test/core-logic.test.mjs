@@ -1845,8 +1845,14 @@ test('TASK-127 Slice 4: Data Sanitization, Timer Cleanup, Electron Safety & Reac
   assert.ok(pomodoroCode.includes('handleSelectPresetSeconds]'), 'PomodoroFullscreenModal keyboard effect must depend on handleSelectPresetSeconds');
   assert.ok(pomodoroCode.includes('[settings.focusEdgeProgress]'), 'PomodoroFullscreenModal must resync local edge progress setting');
 
-  // 3. Durable freezeShields & reactive analytics
-  assert.ok(streaksCode.includes("db.settings.put({ key: 'freezeShields'"), 'StreaksView must persist freezeShields in Dexie');
+  // 3. Durable freezeShields + frozenDates & reactive analytics
+  const appCtxCodeForShield = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  assert.ok(
+    streaksCode.includes('activateFreezeShield(') &&
+      appCtxCodeForShield.includes("key: 'freezeShields'") &&
+      appCtxCodeForShield.includes("key: 'frozenDates'"),
+    'Freeze Shield must persist freezeShields and frozenDates durably in Dexie via AppContext'
+  );
   assert.ok(dashCode.includes('useFocusTimer()'), 'ExecutiveDashboardView must subscribe reactively to focus timer state');
   assert.equal(dashCode.includes('9:00 AM to 11:30 AM'), false, 'ExecutiveDashboardView must not hardcode fake peak focus window');
 
@@ -2967,4 +2973,62 @@ test('TASK-142: Ongoing features directory, automation script, CI check, and AI 
     const agentsMd = fs.readFileSync(agentsPath, 'utf-8');
     assert.ok(agentsMd.includes('Directive 4: Ongoing Features Directory') && agentsMd.includes('PROJECT_LEDGER.md'));
   }
+});
+
+test('TASK-154: Non-overlapping wavy dial, Freeze Shield streak bridge, CalendarStrip container scroll, ThemeStudio pill edge & Windows app scanner', async () => {
+  // 1. Non-overlapping wavy ring + remaining circular track
+  const { buildCircularWavyProgressPath, buildCircularRemainingTrackPath } = await loadBundledTsModule('src/utils/wavyRing.ts');
+  const fullTrack = buildCircularRemainingTrackPath({ cx: 124, cy: 124, radius: 104, progress: 0 });
+  assert.ok(fullTrack.startsWith('M ') && fullTrack.endsWith('Z'), 'Idle track must draw full closed circle');
+  assert.equal(buildCircularRemainingTrackPath({ cx: 124, cy: 124, radius: 104, progress: 1 }), '', 'Full progress must hide linear track');
+  const partialTrack = buildCircularRemainingTrackPath({ cx: 124, cy: 124, radius: 104, progress: 0.5, gapRad: 0.08 });
+  assert.ok(partialTrack.startsWith('M ') && partialTrack.includes(' A ') && !partialTrack.endsWith('Z'), 'Partial track must draw only remaining arc');
+
+  const phase0 = buildCircularWavyProgressPath({ cx: 124, cy: 124, radius: 104, progress: 0.5, phase: 0 });
+  const phase1 = buildCircularWavyProgressPath({ cx: 124, cy: 124, radius: 104, progress: 0.5, phase: 1.5 });
+  assert.notEqual(phase0, phase1, 'Phase parameter must animate traveling wave smoothly');
+
+  // Endpoint should sit cleanly on base radius (tapered amplitude -> 0)
+  const firstPoint = phase1.match(/^M\s+([-\d.]+)\s+([-\d.]+)/);
+  assert.ok(firstPoint);
+  const dx = Number(firstPoint[1]) - 124;
+  const dy = Number(firstPoint[2]) - 124;
+  assert.ok(Math.abs(Math.hypot(dx, dy) - 104) < 0.05, 'Wavy arc start must taper onto base radius');
+
+  // 2. Freeze Shield bridges missed days without inflating streak count
+  const { computeCurrentStreak } = await loadBundledTsModule('src/utils/date.ts');
+  const completed = new Set(['2026-12-01', '2026-12-02', '2026-12-04']);
+  assert.equal(computeCurrentStreak(completed, '2026-12-04'), 1);
+  assert.equal(computeCurrentStreak(completed, '2026-12-04', new Set(['2026-12-03'])), 3);
+  assert.equal(computeCurrentStreak(new Set(['2026-12-01', '2026-12-02']), '2026-12-03', new Set(['2026-12-03'])), 2);
+  assert.equal(computeCurrentStreak(new Set(), '2026-12-03', new Set(['2026-12-03'])), 0);
+
+  const { computeHabitAnalytics } = await loadBundledTsModule('src/utils/analytics.ts');
+  const habitLogs = [
+    { id: '1', habitId: 'h1', date: '2026-12-01', currentCount: 1, completed: true, timestamp: 1 },
+    { id: '2', habitId: 'h1', date: '2026-12-02', currentCount: 1, completed: true, timestamp: 2 },
+    { id: '3', habitId: 'h1', date: '2026-12-04', currentCount: 1, completed: true, timestamp: 3 },
+  ];
+  const withoutFreeze = computeHabitAnalytics({ id: 'h1', createdAt: 1 }, habitLogs, '2026-12-04', 7);
+  const withFreeze = computeHabitAnalytics({ id: 'h1', createdAt: 1 }, habitLogs, '2026-12-04', 7, new Set(['2026-12-03']));
+  assert.equal(withoutFreeze.currentStreak, 1);
+  assert.equal(withoutFreeze.bestStreak, 2);
+  assert.equal(withFreeze.currentStreak, 3);
+  assert.equal(withFreeze.bestStreak, 3);
+
+  // 3. CalendarStrip never calls scrollIntoView (prevents dragging parent page horizontally)
+  const calendarCode = fs.readFileSync(path.resolve('src/components/ui/CalendarStrip.tsx'), 'utf-8');
+  assert.ok(!calendarCode.includes('scrollIntoView('));
+  assert.ok(calendarCode.includes('container.scrollTo('));
+
+  // 4. ThemeStudio category strip does not apply left-edge mask shadow onto "All" pill
+  const themeStudioCode = fs.readFileSync(path.resolve('src/components/settings/ThemeStudio.tsx'), 'utf-8');
+  assert.ok(!themeStudioCode.includes('scroll-edge-x'));
+
+  // 5. Shared desktop app scanner wired in Electron + loopback-only Vite dev endpoint
+  assert.ok(fs.existsSync(path.resolve('scripts/list-desktop-apps.cjs')));
+  const electronMain = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  assert.ok(electronMain.includes('list-desktop-apps.cjs'));
+  const viteCfg = fs.readFileSync(path.resolve('vite.config.ts'), 'utf-8');
+  assert.ok(viteCfg.includes('/api/desktop-apps') && viteCfg.includes('isLoopback'));
 });

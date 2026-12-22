@@ -42,28 +42,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
   }[currentHeight];
 
-  const glassStyle: React.CSSProperties =
-    settings.navbarGlass === 'vibrant'
-      ? {
-          backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 76%, transparent)',
-          backdropFilter: 'blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 190%))',
-          WebkitBackdropFilter: 'blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 190%))',
-          boxShadow: 'inset 0 -1px 0 0 rgba(255, 255, 255, 0.08), 0 4px 24px -4px rgba(0,0,0,0.5)',
-        }
-      : {
-          // Default frosted glass material with adaptive GPU tier vibrancy
-          backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)',
-          backdropFilter: 'blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%))',
-          WebkitBackdropFilter: 'blur(var(--lg-blur, 18px)) saturate(var(--lg-saturate, 175%))',
-          boxShadow: 'inset 0 -1px 0 0 rgba(255, 255, 255, 0.05)',
-        };
+  const chromeClass = settings.navbarGlass === 'vibrant' ? 'navbar-chrome-vibrant' : 'navbar-chrome';
 
   return (
     <header
       aria-hidden={hideChrome}
-      className="sticky top-0 z-30 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04]"
+      className={`sticky top-0 z-30 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04] ${chromeClass}`}
       style={{
-        ...glassStyle,
         minHeight: heightConfig.minHeight,
         paddingTop: `calc(max(var(--sat, 0px), 0.25rem) + ${heightConfig.paddingY})`,
         paddingBottom: heightConfig.paddingY,
@@ -119,9 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label="Open Focus Timer"
           >
             <Timer
-              className={`w-4 h-4 text-orange-400 relative z-10 ${
-                timerStatus === 'running' ? 'animate-pulse' : ''
-              }`}
+              className="w-4 h-4 text-orange-400 relative z-10"
             />
             {isTimerActive && (
               <span className="font-mono text-xs font-bold tabular-nums text-white relative z-10">

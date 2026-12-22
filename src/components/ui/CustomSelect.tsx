@@ -64,37 +64,59 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     const left = Math.max(8, Math.min(rect.left, viewportWidth - popoverWidth - 8));
 
     if (spaceBelow < popoverEstimatedHeight && spaceAbove > spaceBelow) {
-      // Flip upwards above the trigger element
-      setCoords({
-        bottom: viewportHeight - rect.top + 6,
-        left,
-        width: popoverWidth,
-        placement: 'up',
-      });
+      const next = {
+        bottom: Math.round(viewportHeight - rect.top + 6),
+        left: Math.round(left),
+        width: Math.round(popoverWidth),
+        placement: 'up' as const,
+      };
+      setCoords((prev) =>
+        prev &&
+        prev.placement === next.placement &&
+        prev.bottom === next.bottom &&
+        prev.left === next.left &&
+        prev.width === next.width
+          ? prev
+          : next
+      );
     } else {
-      // Open downwards below the trigger element
-      setCoords({
-        top: rect.bottom + 6,
-        left,
-        width: popoverWidth,
-        placement: 'down',
-      });
+      const next = {
+        top: Math.round(rect.bottom + 6),
+        left: Math.round(left),
+        width: Math.round(popoverWidth),
+        placement: 'down' as const,
+      };
+      setCoords((prev) =>
+        prev &&
+        prev.placement === next.placement &&
+        prev.top === next.top &&
+        prev.left === next.left &&
+        prev.width === next.width
+          ? prev
+          : next
+      );
     }
   }, [normalizedOptions.length]);
 
-  // Recalculate on open, scroll, or resize
+  // Recalculate on open, scroll, or resize (rAF-throttled)
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
 
+    let rafId: number | null = null;
     const handleScrollOrResize = () => {
-      updatePosition();
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        updatePosition();
+      });
     };
 
     window.addEventListener('scroll', handleScrollOrResize, { capture: true, passive: true });
     window.addEventListener('resize', handleScrollOrResize, { passive: true });
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', handleScrollOrResize, { capture: true });
       window.removeEventListener('resize', handleScrollOrResize);
     };
@@ -118,7 +140,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     };
 
     document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside, { passive: true });
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
@@ -187,13 +209,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                   y: coords.placement === 'up' ? 4 : -4,
                 }}
                 transition={APPLE_SPRINGS.snappy}
-                className="fixed z-[99999] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 flex flex-col gap-0.5 max-h-60 overflow-y-auto no-scrollbar border border-white/12 bg-zinc-900/98"
+                className="fixed z-[99999] rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 flex flex-col gap-0.5 max-h-60 overflow-y-auto no-scrollbar border"
                 style={{
                   top: coords.top !== undefined ? `${coords.top}px` : undefined,
                   bottom: coords.bottom !== undefined ? `${coords.bottom}px` : undefined,
                   left: `${coords.left}px`,
                   width: `${coords.width}px`,
-                  willChange: 'transform, opacity',
+                  backgroundColor: 'var(--bg-card)',
+                  borderColor: 'var(--border-card)',
                 }}
               >
                 {normalizedOptions.map((opt) => {

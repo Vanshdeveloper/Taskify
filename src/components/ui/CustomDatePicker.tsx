@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Calendar as CalendarIcon, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getTodayString } from '../../db';
 import { feedback } from '../../utils/feedback';
+import { APPLE_SPRINGS } from '../../utils/motion';
 
 interface CustomDatePickerProps {
   value: string;
@@ -35,17 +36,25 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     }
   }, [isOpen, value]);
 
-  // Click outside to close
+  // Click outside & Escape to close
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    if (!isOpen) return;
+    const handleClickOutside = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen]);
 
   const monthNames = [
@@ -161,7 +170,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             initial={{ opacity: 0, scale: 0.96, y: -4 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -4 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 400 }}
+            transition={APPLE_SPRINGS.snappy}
             className="absolute left-0 right-0 sm:right-auto sm:w-72 top-full mt-1.5 z-50 rounded-2xl shadow-2xl p-3.5 flex flex-col gap-3 border"
             style={{
               backgroundColor: 'var(--bg-card)',
@@ -182,7 +191,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     key={p.label}
                     type="button"
                     onClick={() => handleSelectDate(p.date)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium shrink-0 pressable transition-all border ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium shrink-0 pressable transition-colors border ${
                       isSelected
                         ? 'font-bold'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border-white/5'
@@ -243,12 +252,11 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                 const isToday = cell.dateStr === today;
 
                 return (
-                  <motion.button
+                  <button
                     key={cell.dateStr}
                     type="button"
-                    whileTap={{ scale: 0.92 }}
                     onClick={() => handleSelectDate(cell.dateStr)}
-                    className={`h-8 w-8 mx-auto rounded-xl flex items-center justify-center text-xs font-mono transition-all pressable ${
+                    className={`h-8 w-8 mx-auto rounded-xl flex items-center justify-center text-xs font-mono transition-colors pressable cursor-pointer ${
                       isSelected
                         ? 'font-bold shadow-md'
                         : isToday
@@ -261,7 +269,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     }}
                   >
                     {cell.dayNum}
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>

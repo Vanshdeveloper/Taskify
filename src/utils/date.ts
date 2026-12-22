@@ -26,3 +26,39 @@ export function addDaysToLocalDate(dateStr: string, offsetDays: number): string 
   d.setDate(d.getDate() + offsetDays);
   return formatLocalDate(d);
 }
+
+/**
+ * Computes the active streak count of completed days while allowing frozenDates
+ * to bridge missed days without breaking the run or inflating the count.
+ */
+export function computeCurrentStreak(
+  completedDates: ReadonlySet<string>,
+  todayStr: string,
+  frozenDates?: ReadonlySet<string>
+): number {
+  if (!completedDates || completedDates.size === 0) return 0;
+
+  let streak = 0;
+  let cursor = todayStr;
+
+  if (completedDates.has(todayStr)) {
+    streak++;
+    cursor = addDaysToLocalDate(todayStr, -1);
+  } else {
+    cursor = addDaysToLocalDate(todayStr, -1);
+  }
+
+  // Safety cap prevents infinite loops on malformed dates
+  for (let steps = 0; steps < 3650; steps++) {
+    if (completedDates.has(cursor)) {
+      streak++;
+      cursor = addDaysToLocalDate(cursor, -1);
+    } else if (frozenDates?.has(cursor)) {
+      cursor = addDaysToLocalDate(cursor, -1);
+    } else {
+      break;
+    }
+  }
+
+  return streak;
+}

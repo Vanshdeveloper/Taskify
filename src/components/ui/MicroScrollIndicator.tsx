@@ -84,10 +84,9 @@ export const MicroScrollIndicator: React.FC<MicroScrollIndicatorProps> = ({
       aria-hidden="true"
     >
       <div
-        className="absolute left-0 right-0 rounded-full"
+        className="w-full h-full rounded-full origin-top"
         style={{
-          height: `${metrics.thumbHeightPct}%`,
-          top: `${metrics.thumbTopPct}%`,
+          transform: `translate3d(0, ${metrics.thumbTopPct}%, 0) scaleY(${Math.max(0.04, metrics.thumbHeightPct / 100)})`,
           backgroundColor: 'color-mix(in srgb, var(--accent-primary) 78%, white 22%)',
         }}
       />

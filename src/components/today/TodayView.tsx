@@ -64,7 +64,7 @@ const FocusTimeBentoTile: React.FC<{ onOpen: () => void }> = React.memo(({ onOpe
         <div className="min-w-0">
           <span className="font-display text-xs font-bold text-white block truncate">Focus Time</span>
           <span className="font-mono text-[11px] text-zinc-400 tabular-nums block truncate">
-            {isRunning ? `${formattedTime} running` : `${formattedTime} • Tap to start`}
+            {isRunning ? `${formattedTime} running` : formattedTime}
           </span>
         </div>
       </div>
@@ -155,35 +155,25 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
           borderColor: 'var(--border-card)',
         }}
       >
-        {/* Top Row: User Avatar, Category & Time Pill */}
+        {/* Top Row: Category & Time Pill */}
         <div className="flex items-center justify-between shrink-0 gap-2">
-          <div className="flex items-center gap-2">
+          <span className="text-xs font-mono font-bold text-zinc-300 truncate">
+            {task.category}
+          </span>
+
+          {task.dueTime && (
             <div
-              className="w-8 h-8 rounded-full border flex items-center justify-center text-xs font-bold shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border shrink-0"
               style={{
-                backgroundColor: 'var(--accent-primary)',
+                backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-subtle)',
-                color: 'var(--accent-foreground, #ffffff)',
+                color: 'var(--text-secondary)',
               }}
             >
-              {settings.userName.charAt(0) || 'U'}
+              <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              <span>{task.dueTime}</span>
             </div>
-            <span className="text-xs font-mono font-bold text-zinc-400">
-              {task.category}
-            </span>
-          </div>
-
-          <div
-            className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium border"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{task.dueTime ? task.dueTime : '02:00 PM'}</span>
-          </div>
+          )}
         </div>
 
         {/* Title & Priority Badge */}
@@ -225,7 +215,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
               color: 'var(--text-primary)',
               borderColor: 'var(--border-card)',
             }}
-            title="Edit Objective"
+            title="Edit Task"
           >
             <Edit3 className="w-4 h-4" />
           </button>
@@ -304,7 +294,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
           <DotProgressMatrix
             completed={completedDateCount}
             total={dateTasks.length || 1}
-            label="today's tasks goal"
+            label="Today's tasks"
             dotColor="var(--accent-primary)"
           />
 
@@ -330,17 +320,12 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                 >
                   <NumberTicker value={Math.round(financeStats.dailySafeToSpend)} prefix={settings.currency} />
                 </span>
-                {(() => {
-                  const spentStr = `Spent: ${settings.currency}${financeStats.todaySpend.toFixed(2)}`;
-                  return (
-                    <span
-                      className="text-[11px] text-zinc-500 mt-0.5 truncate block max-w-full"
-                      title={spentStr}
-                    >
-                      {spentStr}
-                    </span>
-                  );
-                })()}
+                <span
+                  className="text-[11px] text-zinc-400 mt-0.5 truncate block max-w-full"
+                  title={`Spent: ${settings.currency}${financeStats.todaySpend.toFixed(2)}`}
+                >
+                  Spent: {settings.currency}{financeStats.todaySpend.toFixed(2)}
+                </span>
               </div>
             </div>
 
@@ -358,10 +343,10 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                 <span className="font-display text-2xl sm:text-3xl font-bold truncate block" style={{ color: 'var(--accent-secondary)' }}>
                   <NumberTicker value={habitsDoneToday} />/{habits.length || 0}
                 </span>
-                <span className="text-[11px] text-zinc-500 mt-0.5 truncate block">
+                <span className="text-[11px] text-zinc-400 mt-0.5 truncate block">
                   {habits.length > 0 && habitsDoneToday === habits.length
-                    ? 'All routines logged'
-                    : 'routines checked'}
+                    ? 'All done today'
+                    : 'Completed today'}
                 </span>
               </div>
             </div>
@@ -374,7 +359,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <h3 className="font-display text-[15px] sm:text-base font-bold text-white tracking-tight whitespace-nowrap truncate">
-              Task Management
+              Up Next
             </h3>
             <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-0.5 rounded-full bg-white/[0.04] text-zinc-400 font-mono border border-white/6 whitespace-nowrap shrink-0">
               <span className="sm:hidden">
@@ -403,8 +388,8 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
             style={{ backgroundColor: 'var(--bg-card)' }}
           >
             <CheckCircle2 className="w-8 h-8 stroke-[1.5] mb-2" style={{ color: 'var(--accent-primary)' }} />
-            <span className="font-display text-sm font-semibold text-white">No tasks scheduled for today</span>
-            <p className="text-xs text-zinc-400 mt-1">Tap + to add a quick objective or enjoy your day.</p>
+            <span className="font-display text-sm font-semibold text-white">No tasks today</span>
+            <p className="text-xs text-zinc-400 mt-1">Tap + to add one.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -422,7 +407,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                     exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.18 } }}
                     transition={SPRING_LIQUID}
                     onClick={() => openEditTaskModal(task)}
-                    className={`solid-card p-4 rounded-2xl flex flex-col justify-between shadow-xl border relative group hover:border-white/20 cursor-pointer transition-[border-color,background-color,opacity] duration-200 ${
+                    className={`solid-card p-4 rounded-2xl flex flex-col justify-between border relative group hover:border-white/20 cursor-pointer pressable transition-[border-color,background-color,opacity] duration-150 ${
                       isDone ? 'opacity-65' : ''
                     }`}
                     style={{ backgroundColor: 'var(--bg-card)' }}
@@ -442,15 +427,15 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                             {task.category}
                           </span>
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border font-mono priority-badge ${
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border font-mono capitalize priority-badge ${
                               task.priority === 'urgent'
                                 ? 'bg-rose-500/20 text-rose-300 border-rose-500/30 priority-urgent'
                                 : task.priority === 'high'
                                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 priority-high'
-                                : 'bg-black/30 text-zinc-400 border-white/6 priority-medium'
+                                : 'bg-black/30 text-zinc-300 border-white/8 priority-medium'
                             }`}
                           >
-                            ^ {task.priority}
+                            {task.priority}
                           </span>
                         </div>
 
@@ -460,7 +445,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                             e.stopPropagation();
                             handleDeleteTask(task.id, task.title);
                           }}
-                          className="opacity-40 group-hover:opacity-100 p-1 rounded-md text-zinc-500 hover:text-rose-400 pressable transition-opacity cursor-pointer"
+                          className="opacity-65 sm:opacity-45 group-hover:opacity-100 p-1.5 rounded-md text-zinc-400 hover:text-rose-400 pressable transition-opacity cursor-pointer"
                           title="Delete task"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -490,14 +475,14 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                             <div className="flex items-center gap-1.5 min-w-0">
                               <ListChecks className={`w-3 h-3 shrink-0 ${isFinished ? 'text-emerald-400' : 'text-zinc-400'}`} />
                               <span className={`text-[10px] font-mono font-medium truncate ${isFinished ? 'text-emerald-400 font-bold' : 'text-zinc-400'}`}>
-                                {isFinished ? `✓ All ${metrics.total} steps done` : `${metrics.completed}/${metrics.total} steps`}
+                                {isFinished ? `All ${metrics.total} steps done` : `${metrics.completed}/${metrics.total} steps`}
                               </span>
                             </div>
                             <div className="w-12 h-1 rounded-full bg-white/10 overflow-hidden shrink-0">
                               <div
-                                className="h-full rounded-full transition-all duration-300"
+                                className="h-full w-full rounded-full origin-left transition-transform duration-200"
                                 style={{
-                                  width: isFinished ? '100%' : `${metrics.percent}%`,
+                                  transform: `scaleX(${isFinished ? 1 : metrics.percent / 100})`,
                                   backgroundColor: isFinished ? '#34d399' : 'var(--accent-primary)',
                                 }}
                               />
@@ -529,7 +514,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onOpenSearch }) => {
                         }`}
                       >
                         <Check className="w-3 h-3 stroke-[2.5]" />
-                        <span>{isDone ? 'Done' : 'Mark Done'}</span>
+                        <span>Done</span>
                       </GlassButton>
                     </div>
                   </motion.div>

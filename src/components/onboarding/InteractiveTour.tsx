@@ -13,8 +13,9 @@ import {
   Sparkles,
   Check,
 } from 'lucide-react';
-import { APPLE_SPRINGS } from '../../utils/motion';
+import { APPLE_SPRINGS, SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import { feedback } from '../../utils/feedback';
+import { GlassButton } from '../glassyui/GlassButton';
 
 export interface InteractiveTourProps {
   isOpen: boolean;
@@ -126,7 +127,7 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, currentStep, onClose, onComplete]);
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   const step = TOUR_STEPS[currentStep];
   const isFirst = currentStep === 0;
@@ -157,163 +158,146 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
 
   return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 sm:p-6 select-none modal-backdrop">
-        {/* Darkened Translucent Glass Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={handleSkip}
-          className="fixed inset-0 bg-black/82"
-          style={{ willChange: 'opacity' }}
-        />
-
-        {/* Modal Card Surface */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.92, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.92, y: 20 }}
-          transition={APPLE_SPRINGS.modal}
-          className="relative z-10 w-full max-w-lg rounded-3xl p-6 sm:p-8 bg-zinc-950/95 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
-          style={{ willChange: 'transform, opacity' }}
-        >
-          {/* Ambient Corner Glow Accent (Zero-blur CSS radial gradient for low-end frame pacing) */}
-          <div
-            className="absolute -top-24 -right-24 w-64 h-64 rounded-full pointer-events-none opacity-35 transition-opacity duration-300"
-            style={{ background: `radial-gradient(circle, ${step.accentColor}40 0%, transparent 70%)` }}
+      {isOpen && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 pb-[max(env(safe-area-inset-bottom,0px),1rem)] pt-[max(env(safe-area-inset-top,0px),1rem)] sm:p-6 select-none">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.overlay}
+            onClick={handleSkip}
+            className="fixed inset-0 bg-black/80"
           />
 
-          {/* Top Bar: Progress Pills & Close */}
-          <div className="flex items-center justify-between gap-3 mb-6 relative z-10">
-            <span
-              className="text-[11px] font-mono font-bold tracking-wider uppercase px-2.5 py-1 rounded-full border"
-              style={{
-                backgroundColor: `${step.accentColor}18`,
-                borderColor: `${step.accentColor}35`,
-                color: step.accentColor,
-              }}
-            >
-              {step.badge}
-            </span>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={APPLE_SPRINGS.modal}
+            className="relative z-10 w-full max-w-md max-h-[88vh] overflow-y-auto no-scrollbar rounded-3xl p-6 sm:p-7 border border-white/14 shadow-2xl flex flex-col justify-between"
+            style={{ backgroundColor: 'var(--bg-card)' }}
+          >
+            {/* Ambient Corner Glow Accent */}
+            <div
+              className="absolute -top-24 -right-24 w-64 h-64 rounded-full pointer-events-none opacity-30"
+              style={{ background: `radial-gradient(circle, ${step.accentColor}40 0%, transparent 70%)` }}
+            />
 
-            <button
-              type="button"
-              onClick={handleSkip}
-              className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all pressable cursor-pointer"
-              title="Skip Tour (Esc)"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Step Content with AnimatePresence */}
-          <div className="relative z-10 min-h-[220px] flex flex-col justify-center">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={step.id}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
-                className="flex flex-col gap-3"
-              >
-                {/* Feature Icon & Preview Tag */}
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center border shadow-md shrink-0"
-                    style={{
-                      backgroundColor: `${step.accentColor}20`,
-                      borderColor: `${step.accentColor}40`,
-                      color: step.accentColor,
-                    }}
-                  >
-                    <StepIcon className="w-6 h-6 stroke-[2.2]" />
-                  </div>
-
-                  <span className="text-xs font-mono font-semibold text-zinc-400 bg-white/5 px-2.5 py-1 rounded-xl border border-white/5">
-                    {step.visualPreview}
-                  </span>
-                </div>
-
-                {/* Title */}
-                <h3 className="font-display font-black text-xl sm:text-2xl text-white tracking-tight mt-1">
-                  {step.title}
-                </h3>
-
-                {/* Description */}
-                <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed font-normal">
-                  {step.description}
-                </p>
-
-                {/* Interactive Apple-Style Pro-Tip Pill */}
-                <div className="mt-2 p-3 rounded-2xl bg-white/[0.04] border border-white/8 flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-zinc-400 font-mono leading-relaxed">
-                    {step.tip}
-                  </p>
-                </div>
-              </motion.div>
-            </AnimatePresence>
-          </div>
-
-          {/* Bottom Bar: Stepper Dots & Action Buttons */}
-          <div className="flex items-center justify-between gap-4 pt-6 mt-4 border-t border-white/10 relative z-10">
-            {/* Dots Indicator */}
-            <div className="flex items-center gap-1.5">
-              {TOUR_STEPS.map((s, idx) => {
-                const isActive = idx === currentStep;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      feedback.playClick();
-                      setCurrentStep(idx);
-                    }}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      isActive
-                        ? 'w-6 bg-[var(--accent-primary)] shadow-sm'
-                        : 'w-2 bg-white/20 hover:bg-white/40'
-                    }`}
-                    title={`Jump to ${s.title}`}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Navigation Buttons */}
-            <div className="flex items-center gap-2">
-              {!isFirst && (
-                <button
-                  type="button"
-                  onClick={handlePrev}
-                  className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 pressable transition-all cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleNext}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold pressable transition-all cursor-pointer shadow-md"
+            {/* Top Bar */}
+            <div className="flex items-center justify-between gap-3 mb-5 relative z-10">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center border shrink-0"
                 style={{
-                  backgroundColor: isLast ? '#10b981' : 'var(--accent-primary)',
-                  color: isLast ? '#ffffff' : 'var(--accent-foreground, #ffffff)',
+                  backgroundColor: `${step.accentColor}1E`,
+                  borderColor: `${step.accentColor}38`,
+                  color: step.accentColor,
                 }}
               >
-                <span>{isLast ? 'Get Started' : 'Continue'}</span>
-                {isLast ? (
-                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
-                )}
-              </button>
+                <StepIcon className="w-5 h-5 stroke-[2.2]" />
+              </div>
+
+              <GlassButton
+                size="icon"
+                variant="subtle"
+                onClick={handleSkip}
+                className="w-8 h-8"
+                aria-label="Skip tour"
+              >
+                <X className="w-4 h-4" />
+              </GlassButton>
             </div>
-          </div>
-        </motion.div>
-      </div>
+
+            {/* Step Content */}
+            <div className="relative z-10 min-h-[150px] flex flex-col justify-center">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={step.id}
+                  initial={{ opacity: 0, x: 16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -16 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
+                  className="flex flex-col gap-2.5"
+                >
+                  <h3 className="font-display font-black text-xl sm:text-2xl text-white tracking-tight">
+                    {step.title}
+                  </h3>
+
+                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                    {step.description}
+                  </p>
+
+                  <div className="mt-2 p-3 rounded-xl bg-white/[0.04] border border-white/8 flex items-start gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-zinc-300 leading-relaxed">
+                      {step.tip}
+                    </p>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* Bottom Bar */}
+            <div className="flex items-center justify-between gap-4 pt-5 mt-4 hairline-t relative z-10">
+              <div className="flex items-center gap-1.5">
+                {TOUR_STEPS.map((s, idx) => {
+                  const isActive = idx === currentStep;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        feedback.playClick();
+                        setCurrentStep(idx);
+                      }}
+                      aria-label={`Step ${idx + 1}: ${s.title}`}
+                      className="p-1 cursor-pointer pressable flex items-center"
+                    >
+                      <span
+                        className={`block h-1.5 w-4 rounded-full origin-center transition-transform duration-200 ${
+                          isActive ? 'scale-x-125' : 'scale-x-50 bg-white/25'
+                        }`}
+                        style={{
+                          backgroundColor: isActive ? 'var(--accent-primary)' : undefined,
+                        }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {!isFirst && (
+                  <button
+                    type="button"
+                    onClick={handlePrev}
+                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-white/6 hover:bg-white/10 pressable transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Back</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold pressable transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: isLast ? '#10b981' : 'var(--accent-primary)',
+                    color: isLast ? '#ffffff' : 'var(--accent-foreground, #ffffff)',
+                  }}
+                >
+                  <span>{isLast ? 'Get Started' : 'Continue'}</span>
+                  {isLast ? (
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </AnimatePresence>,
     document.body
   );

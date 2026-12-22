@@ -183,7 +183,7 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
         size="icon"
         variant="standard"
         onClick={expand}
-        title="Universal Search & Command (Cmd+K)"
+        title="Search"
         aria-label={triggerLabel}
         aria-expanded={isExpanded}
         className={`transition-opacity duration-150 ${isExpanded ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
@@ -245,7 +245,7 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
                     collapse();
                     onOpenFullSearch();
                   }}
-                  title="Open full search (Cmd+K)"
+                  title="Full search"
                   aria-label="Open full search"
                   className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-transform shrink-0 cursor-pointer"
                 >
@@ -310,14 +310,14 @@ export const ExpandableSearch: React.FC<ExpandableSearchProps> = ({
                               feedback.playClick();
                               item.onSelect();
                             }}
-                            className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                            className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left pressable transition-colors cursor-pointer ${
                               isSelected ? 'bg-white/10 text-white' : 'text-zinc-300 hover:bg-white/[0.06]'
                             }`}
                           >
                             <Icon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                             <div className="flex-1 min-w-0">
                               <p className="text-xs font-medium truncate">{item.title}</p>
-                              <p className="text-[10px] text-zinc-500 truncate">{item.subtitle}</p>
+                              <p className="text-[10px] text-zinc-400 truncate">{item.subtitle}</p>
                             </div>
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white/[0.06] text-zinc-400 shrink-0">
                               {item.badge}

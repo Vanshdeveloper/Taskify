@@ -8,6 +8,7 @@ import { GlassButton } from '../glassyui/GlassButton';
 import { HabitIconRenderer } from './HabitIconRenderer';
 import { StreakHeatmap } from './StreakHeatmap';
 import { computeHabitAnalytics, type HabitAnalyticsPeriod } from '../../utils/analytics';
+import { useAppData } from '../../context/AppContext';
 import { useTodayString } from '../../hooks/useTodayString';
 import { feedback } from '../../utils/feedback';
 import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
@@ -34,13 +35,15 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
   onToggle,
   zIndexClass = 'z-50',
 }) => {
+  const { frozenDates } = useAppData();
+  const frozenDatesSet = useMemo(() => new Set(frozenDates), [frozenDates]);
   const todayStr = useTodayString();
   const [period, setPeriod] = useState<HabitAnalyticsPeriod>(30);
 
   const analytics = useMemo(() => {
     if (!habit) return null;
-    return computeHabitAnalytics(habit, habitLogs, todayStr, period);
-  }, [habit, habitLogs, todayStr, period]);
+    return computeHabitAnalytics(habit, habitLogs, todayStr, period, frozenDatesSet);
+  }, [habit, habitLogs, todayStr, period, frozenDatesSet]);
 
   const todayLog = useMemo(() => {
     if (!habit) return undefined;
@@ -63,7 +66,7 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
           onClose={onClose}
           maxWidthClass="max-w-lg"
           zIndexClass={zIndexClass}
-          className="px-4 pb-5 pt-2 sm:p-6 gap-4 overflow-y-auto no-scrollbar"
+          className="px-4 pt-2 sm:p-6 gap-4"
         >
           {/* Clean Header: Icon, Name, Single Line Subtitle & 2 Consistent Icon Buttons */}
           <div className="flex items-center justify-between gap-3 pb-3 hairline-b shrink-0">
@@ -118,10 +121,11 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
             </div>
           </div>
 
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-3.5 pb-4 sm:pb-0">
           {/* Clean 3-Stat Hairline Strip */}
           <div className="glassy-ios-surface rounded-2xl grid grid-cols-3 divide-x divide-white/8 shrink-0">
             <div className="p-3.5 flex flex-col items-center justify-center text-center">
-              <span className="font-display text-xl sm:text-2xl font-black text-white font-mono tabular-nums">
+              <span className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
                 {analytics.currentStreak}d
               </span>
               <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
@@ -130,7 +134,7 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
             </div>
 
             <div className="p-3.5 flex flex-col items-center justify-center text-center">
-              <span className="font-display text-xl sm:text-2xl font-black text-white font-mono tabular-nums">
+              <span className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
                 {analytics.bestStreak}d
               </span>
               <span className="text-[10px] font-mono text-zinc-400 mt-0.5">
@@ -140,7 +144,7 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
 
             <div className="p-3.5 flex flex-col items-center justify-center text-center">
               <span
-                className="font-display text-xl sm:text-2xl font-black font-mono tabular-nums"
+                className="text-xl sm:text-2xl font-bold font-mono tabular-nums tracking-tight"
                 style={{ color: accentColor }}
               >
                 {analytics.completionRatePct}%
@@ -151,12 +155,12 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
             </div>
           </div>
 
-          {/* Clean History Heatmap Section */}
+          {/* History Heatmap Section */}
           <div className="glassy-ios-surface rounded-2xl p-4 flex flex-col gap-3 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="text-xs font-bold text-white block">
-                  History & Consistency
+                  History
                 </span>
                 <span className="text-[10px] font-mono text-zinc-400 block truncate">
                   {analytics.totalCompletedDays} total check-ins
@@ -260,6 +264,7 @@ export const HabitAnalyticsSheet: React.FC<HabitAnalyticsSheetProps> = ({
                 style={{ backgroundColor: isCompletedToday ? '#10b981' : accentColor }}
               />
             </div>
+          </div>
           </div>
         </GlassSheet>
       )}

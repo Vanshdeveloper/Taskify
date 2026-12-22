@@ -27,7 +27,8 @@ import { useFocusTimer } from '../../hooks/useFocusTimer';
 import { useTodayString } from '../../hooks/useTodayString';
 import { GlassButton } from '../glassyui/GlassButton';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
-import { SPRING_PILL } from '../../utils/motion';
+import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
+import { SPRING_PILL, SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import {
   computeAllHabitAnalytics,
   computeDailyTimeline,
@@ -81,6 +82,8 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
   const pointerStartXRef = useRef(0);
   const scrollStartXRef = useRef(0);
   const hasMovedDistanceRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+  const lastScrubSoundRef = useRef(0);
 
   useEffect(() => {
     setHoveredIndex(null);
@@ -96,11 +99,14 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const timer = setTimeout(() => {
+    const rafId = requestAnimationFrame(() => {
       el.scrollLeft = el.scrollWidth - el.clientWidth;
       updateScrollState();
-    }, 30);
-    return () => clearTimeout(timer);
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    };
   }, [rangeDays, metric, updateScrollState]);
 
   const height = 180;
@@ -181,7 +187,11 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
   const handleScrub = useCallback(
     (idx: number) => {
       if (hoveredIndex !== idx) {
-        feedback.playClick();
+        const now = performance.now();
+        if (now - lastScrubSoundRef.current > 70) {
+          lastScrubSoundRef.current = now;
+          feedback.playClick();
+        }
         setHoveredIndex(idx);
       }
     },
@@ -268,16 +278,30 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
             hasMovedDistanceRef.current = false;
             pointerStartXRef.current = e.clientX;
             scrollStartXRef.current = scrollContainerRef.current?.scrollLeft || 0;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
           }}
           onPointerMove={(e) => {
             if (!isPointerDownRef.current || !scrollContainerRef.current) return;
             const dx = e.clientX - pointerStartXRef.current;
             if (Math.abs(dx) > 4) hasMovedDistanceRef.current = true;
-            scrollContainerRef.current.scrollLeft = scrollStartXRef.current - dx;
-            updateScrollState();
+            const nextLeft = scrollStartXRef.current - dx;
+            if (scrollRafRef.current === null) {
+              scrollRafRef.current = requestAnimationFrame(() => {
+                scrollRafRef.current = null;
+                if (scrollContainerRef.current) {
+                  scrollContainerRef.current.scrollLeft = nextLeft;
+                  updateScrollState();
+                }
+              });
+            }
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
             isPointerDownRef.current = false;
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
+          }}
+          onPointerCancel={(e) => {
+            isPointerDownRef.current = false;
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
           }}
           onPointerLeave={() => {
             isPointerDownRef.current = false;
@@ -365,7 +389,6 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
                       fill="var(--bg-card)"
                       stroke={accentStroke}
                       strokeWidth={isActive ? '2.75' : '2'}
-                      className="transition-all duration-150"
                     />
 
                     {metric === 'finance' && c.point.dayIncome > 0 && (
@@ -400,7 +423,7 @@ const CleanTrendChart: React.FC<CleanCurveChartProps> = ({
                     <span className="text-[11px] font-mono font-semibold tracking-tight uppercase whitespace-nowrap">
                       {c.point.label}
                     </span>
-                    <span className="text-[9px] font-mono text-zinc-500 whitespace-nowrap">
+                    <span className="text-[9px] font-mono text-zinc-400 whitespace-nowrap">
                       {c.point.dayNum}
                     </span>
                   </button>
@@ -423,6 +446,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
     financeStats,
     settings,
     getHabitStreak,
+    frozenDates,
     incrementHabit,
     decrementHabit,
     toggleHabit,
@@ -432,6 +456,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
   } = useApp();
 
   const todayStr = useTodayString();
+  const isPerfTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
   const [section, setSection] = useState<AnalyticsSection>('overview');
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(14);
   const [inspectedHabitId, setInspectedHabitId] = useState<string | null>(null);
@@ -540,8 +565,10 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
       .sort((a, b) => b.total - a.total);
   }, [tasks]);
 
+  const frozenDatesSet = useMemo(() => new Set(frozenDates), [frozenDates]);
+
   const habitRanking = useMemo(() => {
-    const analyticsMap = computeAllHabitAnalytics(habits, habitLogs, todayStr, rangeDays);
+    const analyticsMap = computeAllHabitAnalytics(habits, habitLogs, todayStr, rangeDays, frozenDatesSet);
     return habits
       .map((h) => {
         const analytics = analyticsMap.get(h.id);
@@ -554,7 +581,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
         };
       })
       .sort((a, b) => b.streak - a.streak || b.adherencePct - a.adherencePct);
-  }, [habits, habitLogs, getHabitStreak, todayStr, rangeDays]);
+  }, [habits, habitLogs, getHabitStreak, todayStr, rangeDays, frozenDatesSet]);
 
   const expenseCategoryStats = useMemo(() => {
     const map: Record<string, number> = {};
@@ -656,7 +683,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 >
                   {isSel && (
                     <motion.div
-                      layoutId="analyticsRangePill"
+                      layoutId={isPerfTier ? undefined : 'analyticsRangePill'}
                       transition={SPRING_PILL}
                       className="absolute inset-0 rounded-lg segmented-thumb-active"
                     />
@@ -674,7 +701,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
               Analytics
             </h1>
             <p className="text-xs text-zinc-400 mt-1">
-              Tasks, habit consistency, spending pace, and deep focus.
+              Tasks, habits, spending, and focus.
             </p>
           </div>
 
@@ -703,7 +730,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 >
                   {isActive && (
                     <motion.div
-                      layoutId="analyticsTabPill"
+                      layoutId={isPerfTier ? undefined : 'analyticsTabPill'}
                       transition={SPRING_PILL}
                       className="absolute inset-0 rounded-xl segmented-thumb-active"
                     />
@@ -717,14 +744,14 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
       </div>
 
       {/* Tab Content Area */}
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {section === 'overview' && (
           <motion.div
             key="analytics-overview"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.micro}
             className="flex flex-col gap-4"
           >
             {/* 4 Key Vitals */}
@@ -737,7 +764,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <span className="font-display text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-2">
                   <NumberTicker value={totalTasksCompleted} />
                 </span>
-                <span className="text-[10px] text-zinc-500 mt-0.5 font-mono truncate">
+                <span className="text-[10px] text-zinc-400 mt-0.5 font-mono truncate tabular-nums">
                   {Math.max(0, tasks.length - totalTasksCompleted)} remaining
                 </span>
               </div>
@@ -750,8 +777,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <span className="font-display text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-2">
                   <NumberTicker value={consistencyRate} suffix="%" />
                 </span>
-                <span className="text-[10px] text-zinc-500 mt-0.5 font-mono truncate">
-                  {activeDays} of {rangeDays} days active
+                <span className="text-[10px] text-zinc-400 mt-0.5 font-mono truncate tabular-nums">
+                  {activeDays} / {rangeDays} days
                 </span>
               </div>
 
@@ -763,8 +790,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <span className="font-display text-xl sm:text-2xl font-black text-white font-mono tabular-nums mt-2">
                   <NumberTicker value={totalHabitCheckins} />
                 </span>
-                <span className="text-[10px] text-zinc-500 mt-0.5 font-mono truncate">
-                  Across {habits.length} routines
+                <span className="text-[10px] text-zinc-400 mt-0.5 font-mono truncate tabular-nums">
+                  {habits.length} habits
                 </span>
               </div>
 
@@ -780,8 +807,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                     {dailySafeStr}
                   </span>
                 </div>
-                <span className="text-[10px] text-zinc-500 mt-0.5 font-mono truncate">
-                  Spent today: {spentTodayStr}
+                <span className="text-[10px] text-zinc-400 mt-0.5 font-mono truncate tabular-nums">
+                  Today: {spentTodayStr}
                 </span>
               </div>
             </div>
@@ -809,7 +836,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 </div>
 
                 {categoryStats.length === 0 ? (
-                  <span className="text-xs text-zinc-500 py-4 text-center">No categories recorded</span>
+                  <span className="text-xs text-zinc-400 py-4 text-center">No categories yet</span>
                 ) : (
                   <div className="flex flex-col gap-3">
                     {categoryStats.map((cat) => {
@@ -827,15 +854,15 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                             >
                               {cat.category}
                             </span>
-                            <span className="font-mono text-[11px] text-zinc-400">
+                            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
                               {cat.completed}/{cat.total} ({cat.percent}%)
                             </span>
                           </div>
                           <div className="w-full bg-black/40 rounded-full h-1.5 overflow-hidden">
                             <div
-                              className="h-full rounded-full transition-all duration-300"
+                              className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-out"
                               style={{
-                                width: `${cat.percent}%`,
+                                transform: `scaleX(${cat.percent / 100})`,
                                 backgroundColor: theme.text || 'var(--accent-primary)',
                               }}
                             />
@@ -847,7 +874,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 )}
               </div>
 
-              {/* Top Habits Leaderboard (Tap any habit to inspect analytics) */}
+              {/* Top Habits Leaderboard */}
               <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0">
                 <div className="flex items-center justify-between pb-2.5 hairline-b gap-2">
                   <div className="flex items-center gap-2">
@@ -856,11 +883,10 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                       Top Habits
                     </h4>
                   </div>
-                  <span className="text-[10px] font-mono text-zinc-500">Tap for details</span>
                 </div>
 
                 {habitRanking.length === 0 ? (
-                  <span className="text-xs text-zinc-500 py-4 text-center">No routines configured</span>
+                  <span className="text-xs text-zinc-400 py-4 text-center">No habits yet</span>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {habitRanking.slice(0, 5).map((h) => {
@@ -898,11 +924,11 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
 
                           <div className="flex items-center gap-2 shrink-0">
                             <span
-                              className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border"
+                              className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border tabular-nums"
                               style={{
-                                backgroundColor: 'rgba(242, 106, 54, 0.12)',
+                                backgroundColor: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)',
                                 color: 'var(--accent-primary)',
-                                borderColor: 'rgba(242, 106, 54, 0.25)',
+                                borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
                               }}
                             >
                               <Flame className="w-3 h-3 fill-current text-amber-500" />
@@ -925,13 +951,13 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
             key="analytics-habits"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.micro}
             className="flex flex-col gap-4"
           >
             <StreakHeatmap
               habitLogs={habitLogs}
-              habitTitle="All Routines Consistency"
+              habitTitle="Habit Consistency"
             />
 
             <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3">
@@ -939,16 +965,16 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <div className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-amber-400 shrink-0" />
                   <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    All Routines Breakdown
+                    All Habits
                   </h4>
                 </div>
-                <span className="text-[11px] font-mono text-zinc-400">
+                <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
                   {habits.length} active
                 </span>
               </div>
 
               {habitRanking.length === 0 ? (
-                <span className="text-xs text-zinc-500 py-4 text-center">No routines tracked yet</span>
+                <span className="text-xs text-zinc-400 py-4 text-center">No habits yet</span>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {habitRanking.map((h) => {
@@ -978,19 +1004,19 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                             <span className="text-xs sm:text-sm font-bold text-white truncate block">
                               {h.name}
                             </span>
-                            <span className="text-[10px] font-mono text-zinc-400 block mt-0.5">
-                              {h.adherencePct}% ({rangeDays}D) , Best {h.bestStreak}d
+                            <span className="text-[10px] font-mono text-zinc-400 block mt-0.5 tabular-nums">
+                              {h.adherencePct}% ({rangeDays}D) · Best {h.bestStreak}d
                             </span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-bold border"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-bold border tabular-nums"
                             style={{
-                              backgroundColor: 'rgba(242, 106, 54, 0.12)',
+                              backgroundColor: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)',
                               color: 'var(--accent-primary)',
-                              borderColor: 'rgba(242, 106, 54, 0.25)',
+                              borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
                             }}
                           >
                             <Flame className="w-3 h-3 fill-current text-amber-500" />
@@ -1012,8 +1038,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
             key="analytics-finance"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.micro}
             className="flex flex-col gap-4"
           >
             {/* 3 Wallet Summary Cards */}
@@ -1023,22 +1049,22 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <span className={`font-display font-black text-emerald-400 font-mono tabular-nums mt-1.5 truncate ${getAmountTypographyClass(dailySafeStr)}`}>
                   {dailySafeStr}
                 </span>
-                <span className="text-[10px] text-zinc-500 font-mono mt-1">
-                  Spent today: {spentTodayStr}
+                <span className="text-[10px] text-zinc-400 font-mono mt-1 tabular-nums">
+                  Today: {spentTodayStr}
                 </span>
               </div>
 
               <div className="glassy-ios-card p-4 rounded-2xl border flex flex-col justify-between min-w-0 overflow-hidden">
-                <span className="text-[10px] font-mono text-zinc-400 uppercase">Monthly Outflow</span>
+                <span className="text-[10px] font-mono text-zinc-400 uppercase">Expenses</span>
                 <div className="flex items-baseline gap-1 mt-1.5 min-w-0">
                   <span className={`font-display font-black text-white font-mono tabular-nums truncate ${getAmountTypographyClass(monthlySpentStr)}`}>
                     {monthlySpentStr}
                   </span>
-                  <span className="text-xs text-zinc-500 font-mono shrink-0">
+                  <span className="text-xs text-zinc-400 font-mono shrink-0">
                     of {monthlyBudgetStr}
                   </span>
                 </div>
-                <span className="text-[10px] text-zinc-500 font-mono mt-1">
+                <span className="text-[10px] text-zinc-400 font-mono mt-1 tabular-nums">
                   Projected: {formatFullCurrency(paceMetrics.projectedMonthSpend, settings.currency)}
                 </span>
               </div>
@@ -1052,7 +1078,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 >
                   {netBalanceStr}
                 </span>
-                <span className="text-[10px] text-zinc-500 font-mono mt-1">
+                <span className="text-[10px] text-zinc-400 font-mono mt-1 tabular-nums">
                   Income: {monthlyIncomeStr}
                 </span>
               </div>
@@ -1064,7 +1090,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <div className="flex items-center gap-2">
                   <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
                   <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    Monthly Spending Pace
+                    Spending Pace
                   </h4>
                 </div>
                 <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${pacePillClass}`}>
@@ -1074,9 +1100,9 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
 
               <div className="relative w-full h-3 rounded-full bg-black/45 overflow-hidden border border-white/8">
                 <div
-                  className="h-full rounded-full transition-all duration-300"
+                  className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-out"
                   style={{
-                    width: `${Math.min(100, paceMetrics.budgetUsedPct)}%`,
+                    transform: `scaleX(${Math.min(100, paceMetrics.budgetUsedPct) / 100})`,
                     backgroundColor:
                       paceMetrics.status === 'over'
                         ? '#f43f5e'
@@ -1087,9 +1113,9 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 />
                 {/* Month Time Elapsed Marker */}
                 <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-white/85 shadow-[0_0_6px_rgba(255,255,255,0.8)]"
+                  className="absolute top-0 bottom-0 w-0.5 bg-white/90"
                   style={{ left: `${Math.min(99, Math.max(1, paceMetrics.monthElapsedPct))}%` }}
-                  title={`Day ${paceMetrics.dayOfMonth} of ${paceMetrics.daysInMonth} (${paceMetrics.monthElapsedPct}% through month)`}
+                  title={`Day ${paceMetrics.dayOfMonth} of ${paceMetrics.daysInMonth}`}
                 />
               </div>
 
@@ -1141,8 +1167,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
             key="analytics-focus"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.micro}
             className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-4 min-w-0"
           >
             <div className="flex items-center justify-between pb-3 hairline-b gap-3">
@@ -1150,71 +1176,54 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <div
                   className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border"
                   style={{
-                    backgroundColor: 'rgba(242, 106, 54, 0.15)',
-                    borderColor: 'rgba(242, 106, 54, 0.35)',
-                    color: '#f26a36',
+                    backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                    borderColor: 'color-mix(in srgb, var(--accent-primary) 28%, transparent)',
+                    color: 'var(--accent-primary)',
                   }}
                 >
                   <Timer className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    Focus Time
-                  </h4>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
-                    Timer sessions, daily focus duration, and active focus windows.
-                  </p>
-                </div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                  Focus Time
+                </h4>
               </div>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
                 <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Focus Logged</span>
+                  <span className="text-[10px] font-mono uppercase truncate">Logged</span>
                   <Clock className="w-3.5 h-3.5 text-orange-400" />
                 </div>
-                <div className="my-1.5">
-                  <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums">
-                    {totalFocusHours}h
-                  </span>
-                  <span className="text-xs text-zinc-500 font-mono"> total</span>
-                </div>
-                <span className="text-[10px] text-zinc-500 font-mono truncate">
-                  {totalFocusMinutes} min focused
+                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-1.5">
+                  {totalFocusHours}h
+                </span>
+                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums">
+                  {totalFocusMinutes} min
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
                 <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Sessions Completed</span>
+                  <span className="text-[10px] font-mono uppercase truncate">Sessions</span>
                   <Zap className="w-3.5 h-3.5 text-amber-400" />
                 </div>
-                <div className="my-1.5">
-                  <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums">
-                    {completedPomodoroSessions}
-                  </span>
-                  <span className="text-xs text-zinc-500 font-mono"> sessions</span>
-                </div>
-                <span className="text-[10px] text-zinc-500 font-mono truncate">
-                  Completed timer intervals
+                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-1.5">
+                  {completedPomodoroSessions}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
                 <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Daily Average</span>
+                  <span className="text-[10px] font-mono uppercase truncate">Daily Avg</span>
                   <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
                 </div>
-                <div className="my-1.5">
+                <div className="mt-1.5">
                   <span className="font-display font-black text-xl sm:text-2xl text-emerald-400 font-mono tabular-nums">
                     {dailyFocusVelocity}h
                   </span>
-                  <span className="text-xs text-zinc-500 font-mono"> / day</span>
+                  <span className="text-xs text-zinc-400 font-mono"> / day</span>
                 </div>
-                <span className="text-[10px] text-zinc-500 font-mono truncate">
-                  Daily average focus time
-                </span>
               </div>
 
               <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
@@ -1222,27 +1231,22 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                   <span className="text-[10px] font-mono uppercase truncate">Peak Window</span>
                   <Brain className="w-3.5 h-3.5 text-purple-400" />
                 </div>
-                <div className="my-1.5">
-                  <span className="font-display font-black text-sm sm:text-base text-white tracking-tight truncate block">
-                    {peakFocusWindow}
-                  </span>
-                </div>
-                <span className="text-[10px] text-purple-300/80 font-mono truncate">
-                  Most active completion window
+                <span className="font-display font-black text-sm sm:text-base text-white tracking-tight truncate block mt-1.5">
+                  {peakFocusWindow}
                 </span>
               </div>
             </div>
 
             <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col gap-2.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                <span>Focus Breakdown</span>
-                <span className="text-zinc-500">{focusToTaskRatio} focus to task ratio</span>
+                <span>Breakdown</span>
+                <span className="text-zinc-400 tabular-nums">{focusToTaskRatio} focus / tasks</span>
               </div>
 
               <div className="w-full bg-black/40 rounded-full h-2.5 overflow-hidden flex">
-                <div style={{ width: `${activityBreakdown.focusPct}%` }} className="bg-orange-500 h-full transition-all" />
-                <div style={{ width: `${activityBreakdown.tasksPct}%` }} className="bg-sky-500 h-full transition-all" />
-                <div style={{ width: `${activityBreakdown.habitsPct}%` }} className="bg-emerald-500 h-full transition-all" />
+                <div style={{ width: `${activityBreakdown.focusPct}%` }} className="bg-orange-500 h-full" />
+                <div style={{ width: `${activityBreakdown.tasksPct}%` }} className="bg-sky-500 h-full" />
+                <div style={{ width: `${activityBreakdown.habitsPct}%` }} className="bg-emerald-500 h-full" />
               </div>
 
               <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-2">

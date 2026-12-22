@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   CheckCircle2,
   Plus,
@@ -13,6 +13,7 @@ import {
   Copy,
   ArrowUp,
   ListChecks,
+  Bell,
 } from 'lucide-react';
 import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { getTodayString, formatDateRelative } from '../../db';
@@ -25,6 +26,7 @@ import { SectionHeader } from '../ui/SectionHeader';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { FloatInput } from '../ui/smooth/FloatInput';
 import { GlassButton } from '../glassyui/GlassButton';
+import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
 import {
   sortTasks,
   SORT_OPTIONS,
@@ -60,6 +62,7 @@ export const TasksView: React.FC = () => {
   } = useAppNavigation();
 
   const today = getTodayString();
+  const isPerfTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
 
   // View state: Creative Cards Grid vs. Swiss Compact List
   const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
@@ -175,7 +178,7 @@ export const TasksView: React.FC = () => {
       {/* 1. Standardized Section Header */}
       <SectionHeader
         title="Tasks"
-        subtitle="Objectives and deadlines."
+        subtitle="Tasks and due dates."
         actions={
           <GlassButton
             size="sm"
@@ -184,12 +187,12 @@ export const TasksView: React.FC = () => {
             className="h-9 px-4 rounded-full"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>New Objective</span>
+            <span>New Task</span>
           </GlassButton>
         }
       />
 
-      {/* 2. Creative Metrics HUD Bar */}
+      {/* 2. Metrics HUD Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div
           className="solid-card p-3.5 sm:p-4 flex items-center justify-between shadow-md"
@@ -199,19 +202,19 @@ export const TasksView: React.FC = () => {
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center border"
               style={{
-                backgroundColor: 'rgba(242, 106, 54, 0.15)',
+                backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
                 color: 'var(--accent-primary)',
-                borderColor: 'rgba(242, 106, 54, 0.3)',
+                borderColor: 'color-mix(in srgb, var(--accent-primary) 28%, transparent)',
               }}
             >
               <Target className="w-5 h-5" />
             </div>
             <div>
               <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 block">
-                Active Focus
+                Open
               </span>
-              <span className="font-display font-black text-lg sm:text-xl text-white whitespace-nowrap">
-                <NumberTicker value={pendingCount} /> Objectives
+              <span className="font-display font-black text-lg sm:text-xl text-white whitespace-nowrap tabular-nums">
+                <NumberTicker value={pendingCount} /> Tasks
               </span>
             </div>
           </div>
@@ -236,7 +239,7 @@ export const TasksView: React.FC = () => {
               <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 block">
                 Completed
               </span>
-              <span className="font-display font-black text-lg sm:text-xl text-white whitespace-nowrap">
+              <span className="font-display font-black text-lg sm:text-xl text-white whitespace-nowrap tabular-nums">
                 <NumberTicker value={completedCount} /> Done
               </span>
             </div>
@@ -248,15 +251,15 @@ export const TasksView: React.FC = () => {
           style={{ backgroundColor: 'var(--bg-card)' }}
         >
           <div className="flex items-center justify-between text-xs mb-1.5 font-mono">
-            <span className="text-zinc-400 text-[10px] uppercase tracking-wider">Completion Rate</span>
-            <span className="font-bold text-white"><NumberTicker value={progressRatio} suffix="%" /></span>
+            <span className="text-zinc-400 text-[10px] uppercase tracking-wider">Progress</span>
+            <span className="font-bold text-white tabular-nums"><NumberTicker value={progressRatio} suffix="%" /></span>
           </div>
           <div className="w-full bg-black/40 rounded-full h-2 overflow-hidden">
             <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${progressRatio}%` }}
-              transition={{ duration: 0.6, ease: 'easeOut' }}
-              className="h-full rounded-full"
+              initial={false}
+              animate={{ scaleX: progressRatio / 100 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="h-full w-full rounded-full origin-left"
               style={{ backgroundColor: 'var(--accent-primary)' }}
             />
           </div>
@@ -268,7 +271,7 @@ export const TasksView: React.FC = () => {
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           {/* Filter Pills */}
           <div
-            className="segmented-track flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth"
+            className="segmented-track flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar scroll-smooth"
             style={{ touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
@@ -278,8 +281,8 @@ export const TasksView: React.FC = () => {
               [
                 { id: 'all', label: `All ${tasks.length}` },
                 { id: 'today', label: `Today ${tasks.filter((t) => t.dueDate === today).length}` },
-                { id: 'upcoming', label: 'Weekly' },
-                { id: 'priority', label: 'High Priority' },
+                { id: 'upcoming', label: 'Upcoming' },
+                { id: 'priority', label: 'Priority' },
                 { id: 'completed', label: 'Done' },
               ] as const
             ).map((tab) => {
@@ -289,7 +292,7 @@ export const TasksView: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setFilterTab(tab.id as any)}
-                  className={`relative px-3.5 py-1.5 text-xs font-bold rounded-xl pressable whitespace-nowrap transition-colors ${
+                  className={`relative px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-xl pressable whitespace-nowrap shrink-0 transition-colors ${
                     isActive ? '' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
@@ -298,7 +301,7 @@ export const TasksView: React.FC = () => {
                 >
                   {isActive && (
                     <motion.div
-                      layoutId="taskFilterActiveChip"
+                      layoutId={isPerfTier ? undefined : 'taskFilterActiveChip'}
                       transition={SPRING_PILL}
                       className="absolute inset-0 rounded-xl"
                       style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -314,13 +317,13 @@ export const TasksView: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             {/* Search Input */}
             <div className="relative flex-1 sm:w-44 h-9 min-w-[140px]">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Filter objectives..."
+                placeholder="Search tasks..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+                className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none"
               />
             </div>
 
@@ -344,14 +347,12 @@ export const TasksView: React.FC = () => {
             </div>
 
             {/* Feature F12: Asc/Desc Direction Spring Toggle */}
-            <motion.button
+            <button
               type="button"
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
               onClick={handleToggleSortOrder}
               className="h-9 w-9 shrink-0 rounded-xl flex items-center justify-center solid-input text-zinc-300 hover:text-white pressable transition-colors border cursor-pointer"
               style={{ borderColor: 'var(--border-subtle)' }}
-              title={`Sort: ${sortOrder === 'asc' ? 'Ascending (tap to invert)' : 'Descending (tap to invert)'}`}
+              title={`Sort: ${sortOrder === 'asc' ? 'Ascending' : 'Descending'}`}
               aria-label={`Toggle sort order, current: ${sortOrder}`}
             >
               <motion.div
@@ -360,7 +361,7 @@ export const TasksView: React.FC = () => {
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </motion.div>
-            </motion.button>
+            </button>
 
             {/* View Mode Switcher (Cards vs Compact) */}
             <div
@@ -381,7 +382,7 @@ export const TasksView: React.FC = () => {
               >
                 {viewMode === 'cards' && (
                   <motion.div
-                    layoutId="taskViewModePill"
+                    layoutId={isPerfTier ? undefined : 'taskViewModePill'}
                     transition={SPRING_PILL}
                     className="absolute inset-0 rounded-lg"
                     style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -401,7 +402,7 @@ export const TasksView: React.FC = () => {
               >
                 {viewMode === 'compact' && (
                   <motion.div
-                    layoutId="taskViewModePill"
+                    layoutId={isPerfTier ? undefined : 'taskViewModePill'}
                     transition={SPRING_PILL}
                     className="absolute inset-0 rounded-lg"
                     style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -416,355 +417,344 @@ export const TasksView: React.FC = () => {
 
       {/* Quick Add Floating Input */}
       <FloatInput
-        placeholder="Add a new objective (press Enter)..."
+        placeholder="Add a task..."
         onSubmit={handleQuickAdd}
       />
 
-      {/* 5. Creative Tasks Rendering */}
+      {/* 5. Tasks Rendering */}
       {sortedTasks.length === 0 ? (
         <div
           className="solid-card py-16 px-4 text-center flex flex-col items-center justify-center border shadow-xl"
           style={{ backgroundColor: 'var(--bg-card)' }}
         >
           <CheckCircle2 className="w-10 h-10 stroke-[1.5] mb-2" style={{ color: 'var(--accent-primary)' }} />
-          <span className="font-display text-sm font-semibold text-zinc-300">
-            No tasks in this section
+          <span className="font-display text-sm font-semibold text-zinc-200">
+            No tasks in this view
           </span>
-          <p className="text-xs text-zinc-500 mt-1">Tap "+ New Objective" above to create one.</p>
+          <p className="text-xs text-zinc-400 mt-1">Tap "New Task" to add one.</p>
         </div>
+      ) : viewMode === 'cards' ? (
+        <motion.div
+          key="cards"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14, ease: 'easeOut' }}
+          className="grid grid-cols-1 md:grid-cols-2 gap-4"
+        >
+          {sortedTasks.map((task) => {
+            const isDone = task.status === 'completed';
+            const isFocused = focusedTaskId === task.id;
+            const catTheme = getCategoryTheme(task.category);
+
+            return (
+              <div
+                key={task.id}
+                id={`task-item-${task.id}`}
+                tabIndex={0}
+                onClick={() => openEditTaskModal(task)}
+                className={`solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col justify-between shadow-xl border relative transition-colors group cursor-pointer ${
+                  isDone ? 'opacity-70' : ''
+                } ${
+                  isFocused
+                    ? 'ring-2 ring-white/30 border-white/35 bg-white/[0.04] z-20'
+                    : 'hover:border-white/20'
+                }`}
+                style={{ backgroundColor: 'var(--bg-card)' }}
+              >
+                  {/* Top Row: Category Tag, Priority Pip & Actions */}
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span
+                        className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0"
+                        style={{
+                          backgroundColor: catTheme.bg,
+                          color: catTheme.text,
+                          borderColor: catTheme.border,
+                        }}
+                      >
+                        {task.category}
+                      </span>
+
+                      {/* Priority Pip */}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border font-mono capitalize shrink-0 priority-badge ${
+                          task.priority === 'urgent'
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30 priority-urgent'
+                            : task.priority === 'high'
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 priority-high'
+                            : 'bg-black/30 text-zinc-400 border-white/6 priority-medium'
+                        }`}
+                      >
+                        {task.priority}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* 1-click Duplicate Action */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          duplicateTask(task.id);
+                        }}
+                        className="opacity-65 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-primary)] hover:bg-white/[0.06] pressable transition-colors cursor-pointer"
+                        title="Duplicate task"
+                        aria-label="Duplicate task"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* Delete Action */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteTask(task.id, task.title);
+                        }}
+                        className="opacity-65 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 pressable transition-colors cursor-pointer"
+                        title="Delete task"
+                        aria-label="Delete task"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Scheduled Date Pill */}
+                  <div className="flex items-center mb-2.5">
+                    <div
+                      className="flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-lg bg-black/30 border border-white/6 text-zinc-400 shrink-0 whitespace-nowrap task-date-pill"
+                      title="Due Date"
+                    >
+                      <Calendar className="w-2.5 h-2.5 shrink-0" />
+                      <span className="whitespace-nowrap">{formatDateRelative(task.dueDate)}</span>
+                      {task.dueTime && <span className="whitespace-nowrap"> • {task.dueTime}</span>}
+                    </div>
+                  </div>
+
+                  {/* Middle: Title & Description */}
+                  <div className="my-1.5 flex-1">
+                    <h4
+                      className={`font-display text-sm sm:text-base font-bold tracking-tight leading-snug ${
+                        isDone ? 'line-through text-zinc-400' : 'text-white'
+                      }`}
+                    >
+                      {task.title}
+                    </h4>
+                    {task.description && (
+                      <p className="text-xs text-zinc-400 mt-1 line-clamp-2 font-body leading-relaxed">
+                        {task.description}
+                      </p>
+                    )}
+
+                    {/* Checklist Progress Strip */}
+                    {task.subtasks && task.subtasks.length > 0 && (() => {
+                      const metrics = calculateSubtaskProgress(task.subtasks);
+                      const isFinished = isDone || metrics.isAllDone;
+                      return (
+                        <div className="mt-2.5 pt-2 hairline-t flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <ListChecks className={`w-3.5 h-3.5 shrink-0 ${isFinished ? 'text-emerald-400' : 'text-zinc-400'}`} />
+                            <span className={`text-[11px] font-mono font-medium truncate tabular-nums ${isFinished ? 'text-emerald-400 font-bold' : 'text-zinc-400'}`}>
+                              {isFinished ? `${metrics.total}/${metrics.total} steps` : `${metrics.completed}/${metrics.total} steps`}
+                            </span>
+                          </div>
+                          <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden shrink-0">
+                            <div
+                              className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-out"
+                              style={{
+                                transform: `scaleX(${isFinished ? 1 : metrics.percent / 100})`,
+                                backgroundColor: isFinished ? '#34d399' : 'var(--accent-primary)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Bottom: Tactile Interactive Completion Button */}
+                  <div className="pt-3 mt-2.5 hairline-t flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {task.reminderEnabled && (
+                        <span
+                          className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 inline-flex items-center gap-1"
+                          title={task.reminderTime ? `Reminder: ${task.reminderTime}` : 'Reminder set'}
+                        >
+                          <Bell className="w-2.5 h-2.5" />
+                          <span>{task.reminderTime && task.reminderTime !== task.dueTime ? task.reminderTime : 'Reminder'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleTask(task.id, e);
+                      }}
+                      className={`flex items-center gap-1.5 h-8 px-3 rounded-lg font-semibold text-xs pressable transition-colors border cursor-pointer shrink-0 ${
+                        isDone
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                          : 'hover:border-white/25 text-white'
+                      }`}
+                      style={{
+                        backgroundColor: isDone ? undefined : 'var(--bg-subtle)',
+                        borderColor: isDone ? undefined : 'var(--border-card)',
+                      }}
+                    >
+                      <Check className="w-3 h-3 stroke-[2.5]" />
+                      <span>{isDone ? 'Done' : 'Mark Done'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+        </motion.div>
       ) : (
-        <AnimatePresence mode="wait">
-          {viewMode === 'cards' ? (
-            /* ========================================================
-               CREATIVE VIEW 1: INTERACTIVE BENTO MILESTONE CARDS
-               ======================================================== */
-            <motion.div
-              key={`cards-${filterTab}-${selectedCategory}-${sortBy}-${sortOrder}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="grid grid-cols-1 md:grid-cols-2 gap-4"
-            >
-              {sortedTasks.map((task) => {
-                const isDone = task.status === 'completed';
-                const isFocused = focusedTaskId === task.id;
-                const catTheme = getCategoryTheme(task.category);
+        <motion.div
+          key="compact"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14, ease: 'easeOut' }}
+          className="solid-card divide-y divide-white/[0.06] shadow-xl overflow-hidden border"
+          style={{ backgroundColor: 'var(--bg-card)' }}
+        >
+          {sortedTasks.map((task) => {
+            const isDone = task.status === 'completed';
+            const isFocused = focusedTaskId === task.id;
 
-                return (
-                  <div
-                    key={task.id}
-                    id={`task-item-${task.id}`}
-                    tabIndex={0}
-                    onClick={() => openEditTaskModal(task)}
-                    className={`solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col justify-between shadow-xl border relative transition-all group cursor-pointer ${
-                      isDone ? 'opacity-65' : ''
-                    } ${
-                      isFocused
-                        ? 'ring-2 ring-white/30 border-white/35 bg-white/[0.04] shadow-2xl z-20'
-                        : 'hover:border-white/20'
-                    }`}
-                    style={{ backgroundColor: 'var(--bg-card)' }}
-                  >
-                      {/* Top Row: Category Tag, Priority Pip & Actions */}
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          <span
-                            className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0"
-                            style={{
-                              backgroundColor: catTheme.bg,
-                              color: catTheme.text,
-                              borderColor: catTheme.border,
-                            }}
-                          >
-                            {task.category}
-                          </span>
+            return (
+              <div
+                key={task.id}
+                id={`task-item-${task.id}`}
+                tabIndex={0}
+                onClick={() => openEditTaskModal(task)}
+                className={`p-3.5 sm:p-4 flex items-center justify-between gap-3.5 transition-colors cursor-pointer ${
+                  isFocused
+                    ? 'bg-white/[0.06] ring-1 ring-white/25 rounded-xl relative z-10'
+                    : 'hover:bg-white/[0.04]'
+                }`}
+              >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {/* Quick Check Trigger */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleTask(task.id, e);
+                      }}
+                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border pressable transition-colors cursor-pointer ${
+                        isDone
+                          ? ''
+                          : 'border-white/20 text-transparent hover:border-white/40'
+                      }`}
+                      style={{
+                        backgroundColor: isDone ? 'var(--accent-primary)' : 'transparent',
+                        borderColor: isDone ? 'var(--accent-primary)' : undefined,
+                        color: isDone ? 'var(--accent-foreground, #ffffff)' : undefined,
+                      }}
+                      aria-label={isDone ? 'Mark task incomplete' : 'Mark task complete'}
+                    >
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </button>
 
-                          {/* Priority Pip */}
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border font-mono shrink-0 priority-badge ${
-                              task.priority === 'urgent'
-                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/30 priority-urgent'
-                                : task.priority === 'high'
-                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 priority-high'
-                                : 'bg-black/30 text-zinc-400 border-white/6 priority-medium'
-                            }`}
-                          >
-                            ^ {task.priority}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {/* 1-click Duplicate Action */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              duplicateTask(task.id);
-                            }}
-                            className="opacity-40 group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-[var(--accent-primary)] hover:bg-white/[0.06] pressable transition-all cursor-pointer"
-                            title="Duplicate objective (clone)"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Delete Action */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteTask(task.id, task.title);
-                            }}
-                            className="opacity-40 group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-rose-400 pressable transition-opacity cursor-pointer"
-                            title="Delete task"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Scheduled Date Pill */}
-                      <div className="flex items-center mb-2.5">
-                        <div
-                          className="flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-lg bg-black/30 border border-white/6 text-zinc-400 shrink-0 whitespace-nowrap task-date-pill"
-                          title="Scheduled Due Date"
-                        >
-                          <Calendar className="w-2.5 h-2.5 shrink-0" />
-                          <span className="whitespace-nowrap">{formatDateRelative(task.dueDate)}</span>
-                          {task.dueTime && <span className="whitespace-nowrap"> • {task.dueTime}</span>}
-                        </div>
-                      </div>
-
-                      {/* Middle: Title & Description */}
-                      <div className="my-1.5 flex-1">
-                        <h4
-                          className={`font-display text-sm sm:text-base font-bold tracking-tight leading-snug ${
-                            isDone ? 'line-through text-zinc-500' : 'text-white'
-                          }`}
-                        >
-                          {task.title}
-                        </h4>
-                        {task.description && (
-                          <p className="text-xs text-zinc-400 mt-1 line-clamp-2 font-body leading-relaxed">
-                            {task.description}
-                          </p>
+                    <div className="flex flex-col min-w-0 pr-2">
+                      <span
+                        className={`text-xs sm:text-sm font-semibold tracking-tight truncate ${
+                          isDone ? 'line-through text-zinc-400' : 'text-white'
+                        }`}
+                      >
+                        {task.title}
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono mt-0.5 truncate">
+                        <span className="shrink-0">{task.category}</span>
+                        <span className="text-zinc-600 shrink-0">•</span>
+                        <span className="shrink-0">{formatDateRelative(task.dueDate)}</span>
+                        {task.dueTime && (
+                          <>
+                            <span className="text-zinc-600 shrink-0">•</span>
+                            <span className="shrink-0">{task.dueTime}</span>
+                          </>
                         )}
-
-                        {/* Checklist Progress Strip */}
+                        {task.reminderEnabled && (
+                          <>
+                            <span className="text-zinc-600 shrink-0">•</span>
+                            <span
+                              className="text-amber-400 shrink-0 inline-flex items-center gap-1"
+                              title={task.reminderTime ? `Reminder: ${task.reminderTime}` : 'Reminder set'}
+                            >
+                              <Bell className="w-2.5 h-2.5" />
+                              {task.reminderTime && task.reminderTime !== task.dueTime ? <span>{task.reminderTime}</span> : null}
+                            </span>
+                          </>
+                        )}
                         {task.subtasks && task.subtasks.length > 0 && (() => {
                           const metrics = calculateSubtaskProgress(task.subtasks);
                           const isFinished = isDone || metrics.isAllDone;
                           return (
-                            <div className="mt-2.5 pt-2 hairline-t flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <ListChecks className={`w-3.5 h-3.5 shrink-0 ${isFinished ? 'text-emerald-400' : 'text-zinc-400'}`} />
-                                <span className={`text-[11px] font-mono font-medium truncate ${isFinished ? 'text-emerald-400 font-bold' : 'text-zinc-400'}`}>
-                                  {isFinished ? `✓ All ${metrics.total} steps complete` : `${metrics.completed}/${metrics.total} steps done`}
-                                </span>
-                              </div>
-                              <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden shrink-0">
-                                <div
-                                  className="h-full rounded-full transition-all duration-300"
-                                  style={{
-                                    width: isFinished ? '100%' : `${metrics.percent}%`,
-                                    backgroundColor: isFinished ? '#34d399' : 'var(--accent-primary)',
-                                  }}
-                                />
-                              </div>
-                            </div>
+                            <>
+                              <span className="text-zinc-600 shrink-0">•</span>
+                              <span
+                                className={`shrink-0 inline-flex items-center gap-1 font-mono text-[10px] tabular-nums ${
+                                  isFinished ? 'text-emerald-400 font-bold' : 'text-zinc-400'
+                                }`}
+                              >
+                                <ListChecks className="w-3 h-3" />
+                                <span>{isFinished ? `${metrics.total}/${metrics.total}` : `${metrics.completed}/${metrics.total}`}</span>
+                              </span>
+                            </>
                           );
                         })()}
                       </div>
-
-                      {/* Bottom: Tactile Interactive Completion Button */}
-                      <div className="pt-3 mt-2.5 hairline-t flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono text-zinc-500">
-                            {isDone ? 'Completed' : 'In Progress'}
-                          </span>
-                          {task.reminderEnabled && (
-                            <span
-                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 inline-flex items-center gap-1"
-                              title={task.reminderTime ? `Reminder: ${task.reminderTime}` : 'Reminder set'}
-                            >
-                              🔔 {task.reminderTime && task.reminderTime !== task.dueTime ? task.reminderTime : 'Reminder'}
-                            </span>
-                          )}
-                        </div>
-
-                        <motion.button
-                          whileHover={{ scale: 1.04 }}
-                          whileTap={{ scale: 0.97 }}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleTask(task.id, e);
-                          }}
-                          className={`flex items-center gap-1.5 h-8 px-3 rounded-lg font-semibold text-xs pressable transition-colors border cursor-pointer ${
-                            isDone
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                              : 'hover:border-white/25 text-white'
-                          }`}
-                          style={{
-                            backgroundColor: isDone ? undefined : 'var(--bg-subtle)',
-                            borderColor: isDone ? undefined : 'var(--border-card)',
-                          }}
-                        >
-                          <Check className="w-3 h-3 stroke-[2.5]" />
-                          <span>{isDone ? 'Done' : 'Mark Done'}</span>
-                        </motion.button>
-                      </div>
                     </div>
-                  );
-                })}
-            </motion.div>
-          ) : (
-            /* ========================================================
-               CREATIVE VIEW 2: ULTRA-REFINED SWISS COMPACT ROWS
-               ======================================================== */
-            <motion.div
-              key={`compact-${filterTab}-${selectedCategory}-${sortBy}-${sortOrder}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="solid-card divide-y divide-white/[0.06] shadow-xl overflow-hidden border"
-              style={{ backgroundColor: 'var(--bg-card)' }}
-            >
-              {sortedTasks.map((task) => {
-                const isDone = task.status === 'completed';
-                const isFocused = focusedTaskId === task.id;
+                  </div>
 
-                return (
-                  <div
-                    key={task.id}
-                    id={`task-item-${task.id}`}
-                    tabIndex={0}
-                    onClick={() => openEditTaskModal(task)}
-                    className={`p-3.5 sm:p-4 flex items-center justify-between gap-3.5 transition-all cursor-pointer ${
-                      isFocused
-                        ? 'bg-white/[0.06] ring-1 ring-white/25 scale-[1.005] rounded-xl relative z-10 shadow-lg'
-                        : 'hover:bg-white/[0.04]'
-                    }`}
-                  >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {/* Quick Check Trigger */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleTask(task.id, e);
-                          }}
-                          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border pressable transition-all cursor-pointer ${
-                            isDone
-                              ? 'shadow-sm'
-                              : 'border-white/20 text-transparent hover:border-white/40'
-                          }`}
-                          style={{
-                            backgroundColor: isDone ? 'var(--accent-primary)' : 'transparent',
-                            borderColor: isDone ? 'var(--accent-primary)' : undefined,
-                            color: isDone ? 'var(--accent-foreground, #ffffff)' : undefined,
-                          }}
-                        >
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md capitalize priority-badge ${
+                        task.priority === 'urgent'
+                          ? 'bg-rose-500/20 text-rose-300 priority-urgent'
+                          : task.priority === 'high'
+                          ? 'bg-amber-500/20 text-amber-300 priority-high'
+                          : 'bg-black/20 text-zinc-400 priority-medium'
+                      }`}
+                    >
+                      {task.priority}
+                    </span>
 
-                        <div className="flex flex-col min-w-0 pr-2">
-                          <span
-                            className={`text-xs sm:text-sm font-semibold tracking-tight truncate ${
-                              isDone ? 'line-through text-zinc-500' : 'text-white'
-                            }`}
-                          >
-                            {task.title}
-                          </span>
-                          <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono mt-0.5 truncate">
-                            <span className="text-zinc-400 shrink-0">{task.category}</span>
-                            <span className="text-zinc-600 shrink-0">•</span>
-                            <span className="shrink-0">{formatDateRelative(task.dueDate)}</span>
-                            {task.dueTime && (
-                              <>
-                                <span className="text-zinc-600 shrink-0">•</span>
-                                <span className="shrink-0">{task.dueTime}</span>
-                              </>
-                            )}
-                            {task.reminderEnabled && (
-                              <>
-                                <span className="text-zinc-600 shrink-0">•</span>
-                                <span
-                                  className="text-amber-400 shrink-0 inline-flex items-center gap-1"
-                                  title={task.reminderTime ? `Reminder: ${task.reminderTime}` : 'Reminder set'}
-                                >
-                                  🔔{task.reminderTime && task.reminderTime !== task.dueTime ? ` ${task.reminderTime}` : ''}
-                                </span>
-                              </>
-                            )}
-                            {task.subtasks && task.subtasks.length > 0 && (() => {
-                              const metrics = calculateSubtaskProgress(task.subtasks);
-                              const isFinished = isDone || metrics.isAllDone;
-                              return (
-                                <>
-                                  <span className="text-zinc-600 shrink-0">•</span>
-                                  <span
-                                    className={`shrink-0 inline-flex items-center gap-1 font-mono text-[10px] ${
-                                      isFinished ? 'text-emerald-400 font-bold' : 'text-zinc-400'
-                                    }`}
-                                    title={`Checklist: ${metrics.completed} of ${metrics.total} completed`}
-                                  >
-                                    <ListChecks className="w-3 h-3" />
-                                    <span>{isFinished ? `✓ ${metrics.total} steps` : `${metrics.completed}/${metrics.total}`}</span>
-                                  </span>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        </div>
-                      </div>
+                    {/* 1-click Duplicate Action */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        duplicateTask(task.id);
+                      }}
+                      className="opacity-65 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-[var(--accent-primary)] hover:bg-white/[0.06] pressable transition-colors cursor-pointer"
+                      title="Duplicate task"
+                      aria-label="Duplicate task"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md priority-badge ${
-                            task.priority === 'urgent'
-                              ? 'bg-rose-500/20 text-rose-300 priority-urgent'
-                              : task.priority === 'high'
-                              ? 'bg-amber-500/20 text-amber-300 priority-high'
-                              : 'bg-black/20 text-zinc-400 priority-medium'
-                          }`}
-                        >
-                          {task.priority}
-                        </span>
-
-                        {/* 1-click Duplicate Action */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            duplicateTask(task.id);
-                          }}
-                          className="opacity-40 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-[var(--accent-primary)] hover:bg-white/[0.06] pressable transition-all cursor-pointer"
-                          title="Duplicate objective (clone)"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Delete Action */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteTask(task.id, task.title);
-                          }}
-                          className="opacity-40 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-rose-400 pressable transition-opacity cursor-pointer"
-                          title="Delete task"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    {/* Delete Action */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteTask(task.id, task.title);
+                      }}
+                      className="opacity-65 hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 pressable transition-colors cursor-pointer"
+                      title="Delete task"
+                      aria-label="Delete task"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+        </motion.div>
       )}
     </div>
   );

@@ -13,30 +13,25 @@ export const KeyboardShortcutsSection: React.FC<KeyboardShortcutsSectionProps> =
     <div
       className={
         compact
-          ? 'rounded-2xl bg-zinc-900/40 border border-white/6 p-3.5 flex flex-col gap-3'
-          : 'solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-xl flex flex-col gap-4 border'
+          ? 'hidden sm:flex rounded-2xl bg-black/20 border border-white/8 p-3.5 flex-col gap-3'
+          : 'hidden sm:flex solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex-col gap-3.5 border'
       }
       style={compact ? undefined : { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
     >
-      <div className="flex items-center gap-3 pb-2.5 border-b border-white/6">
+      <div className="flex items-center gap-2.5 pb-2.5 hairline-b">
         <div
-          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border shadow-sm"
+          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--accent-primary) 16%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--accent-primary) 32%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
             color: 'var(--accent-primary)',
           }}
         >
-          <Keyboard className="w-4 h-4" />
+          <Keyboard className="w-3.5 h-3.5" />
         </div>
-        <div>
-          <h2 className="font-display text-sm font-bold text-white tracking-tight">
-            Keyboard Shortcuts
-          </h2>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Fast desktop navigation, capture, task control, and focus controls.
-          </p>
-        </div>
+        <h2 className="font-display text-sm font-bold text-white tracking-tight">
+          Keyboard Shortcuts
+        </h2>
       </div>
 
       <div className={compact ? 'flex flex-col gap-3' : 'grid grid-cols-1 md:grid-cols-2 gap-3'}>

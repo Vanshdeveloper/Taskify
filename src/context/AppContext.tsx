@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useRef,
 import { Capacitor } from '@capacitor/core';
 import { useMotionValue, type MotionValue } from 'framer-motion';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addDaysToLocalDate, db, getTodayString } from '../db';
+import { db, getTodayString } from '../db';
+import { computeCurrentStreak } from '../utils/date';
 import { seedInitialDataIfNeeded } from '../db/seed';
 import type { Task, Habit, HabitLog, Transaction, UserSettings, ActiveTab, ReminderAlert, TaskTemplate, Subtask, ScratchCard } from '../types';
 import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteModal';
@@ -65,6 +66,9 @@ interface AppContextType {
   deleteHabit: (id: string) => Promise<void>;
   getHabitTodayLog: (id: string) => HabitLog | undefined;
   getHabitStreak: (id: string) => number;
+  freezeShields: number;
+  frozenDates: string[];
+  activateFreezeShield: (dateStr?: string) => Promise<{ ok: boolean; reason?: 'none-left' | 'already-protected' }>;
 
   // Finance
   transactions: Transaction[];
@@ -216,6 +220,9 @@ export type AppDataContextType = Pick<
   | 'deleteHabit'
   | 'getHabitTodayLog'
   | 'getHabitStreak'
+  | 'freezeShields'
+  | 'frozenDates'
+  | 'activateFreezeShield'
   | 'transactions'
   | 'addTransaction'
   | 'updateTransaction'
@@ -769,23 +776,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return map;
   }, [habitLogs]);
 
+  const freezeShields = useMemo<number>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'freezeShields');
+    return typeof entry?.value === 'number' && Number.isFinite(entry.value)
+      ? Math.max(0, Math.floor(entry.value))
+      : 2;
+  }, [settingsEntries]);
+
+  const frozenDates = useMemo<string[]>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'frozenDates');
+    if (!Array.isArray(entry?.value)) return [];
+    return entry.value.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  }, [settingsEntries]);
+
+  const frozenDatesSet = useMemo(() => new Set(frozenDates), [frozenDates]);
+
+  const activateFreezeShield = useCallback(async (dateStr?: string): Promise<{ ok: boolean; reason?: 'none-left' | 'already-protected' }> => {
+    const targetDate = dateStr || getTodayString();
+    const shieldsEntry = await db.settings.get('freezeShields');
+    const currentShields = typeof shieldsEntry?.value === 'number' && Number.isFinite(shieldsEntry.value)
+      ? Math.max(0, Math.floor(shieldsEntry.value))
+      : 2;
+    const datesEntry = await db.settings.get('frozenDates');
+    const currentDates: string[] = Array.isArray(datesEntry?.value)
+      ? datesEntry.value.filter((d): d is string => typeof d === 'string')
+      : [];
+
+    if (currentDates.includes(targetDate)) {
+      return { ok: false, reason: 'already-protected' };
+    }
+    if (currentShields <= 0) {
+      return { ok: false, reason: 'none-left' };
+    }
+
+    const nextShields = Math.max(0, currentShields - 1);
+    const nextDates = Array.from(new Set([...currentDates, targetDate])).sort();
+    await db.settings.bulkPut([
+      { key: 'freezeShields', value: nextShields },
+      { key: 'frozenDates', value: nextDates },
+    ]);
+    return { ok: true };
+  }, []);
+
   const getHabitStreak = useCallback((habitId: string): number => {
     const completedDates = habitCompletedDatesMap.get(habitId);
     if (!completedDates || completedDates.size === 0) return 0;
-
-    let streak = 0;
-    const todayStr = getTodayString();
-    let currentStr = completedDates.has(todayStr)
-      ? todayStr
-      : addDaysToLocalDate(todayStr, -1);
-
-    while (completedDates.has(currentStr)) {
-      streak++;
-      currentStr = addDaysToLocalDate(currentStr, -1);
-    }
-
-    return streak;
-  }, [habitCompletedDatesMap]);
+    return computeCurrentStreak(completedDates, getTodayString(), frozenDatesSet);
+  }, [habitCompletedDatesMap, frozenDatesSet]);
 
   // Finance actions
   const addTransaction = useCallback(async (data: Omit<Transaction, 'id' | 'createdAt'>): Promise<string> => {
@@ -1709,6 +1746,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteHabit,
       getHabitTodayLog,
       getHabitStreak,
+      freezeShields,
+      frozenDates,
+      activateFreezeShield,
       transactions,
       addTransaction,
       updateTransaction,
@@ -1744,6 +1784,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteHabit,
       getHabitTodayLog,
       getHabitStreak,
+      freezeShields,
+      frozenDates,
+      activateFreezeShield,
       transactions,
       addTransaction,
       updateTransaction,

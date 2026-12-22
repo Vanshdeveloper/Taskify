@@ -1,14 +1,8 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   Check,
   ChevronDown,
   ChevronUp,
-  Sliders,
-  Moon,
-  Feather,
-  Sparkles,
-  Layers,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { feedback } from '../../utils/feedback';
@@ -24,39 +18,24 @@ export const ThemeStudio: React.FC = () => {
     return t.category === activeCategory;
   });
 
-  // User requirement: initially display only 3 themes, reveal the rest via "Show more"
+  // Initially display 3 themes, reveal the rest via "More Palettes"
   const visibleThemes = isExpanded ? filteredThemes : filteredThemes.slice(0, 3);
   const remainingCount = Math.max(0, filteredThemes.length - 3);
 
-  const getCategoryBadge = (cat: string) => {
-    switch (cat) {
-      case 'soft':
-        return { label: 'Soft & Cozy', bg: 'var(--cat-fitness-bg, rgba(132, 204, 22, 0.15))', color: 'var(--badge-soft-color, #c6d77b)', icon: Feather };
-      case 'aesthetic':
-        return { label: 'Aesthetic Pastel', bg: 'var(--cat-creative-bg, rgba(244, 114, 182, 0.15))', color: 'var(--badge-aesthetic-color, #f472b6)', icon: Sparkles };
-      case 'minimalist':
-        return { label: 'Minimalist', bg: 'var(--cat-work-bg, rgba(56, 189, 248, 0.15))', color: 'var(--badge-minimalist-color, #38bdf8)', icon: Sliders };
-      case 'dark':
-        return { label: 'Dark & OLED', bg: 'var(--cat-default-bg, rgba(168, 85, 247, 0.15))', color: 'var(--badge-dark-color, #a855f7)', icon: Moon };
-      default:
-        return { label: 'Theme', bg: 'var(--cat-default-bg, rgba(255, 255, 255, 0.08))', color: 'var(--text-primary)', icon: Layers };
-    }
-  };
-
   const categories = [
-    { id: 'all', label: 'All Palettes' },
-    { id: 'soft', label: 'Soft & Cozy' },
-    { id: 'aesthetic', label: 'Aesthetic' },
-    { id: 'minimalist', label: 'Minimalist' },
-    { id: 'dark', label: 'Dark & OLED' },
+    { id: 'all', label: 'All' },
+    { id: 'soft', label: 'Cozy' },
+    { id: 'aesthetic', label: 'Pastel' },
+    { id: 'minimalist', label: 'Minimal' },
+    { id: 'dark', label: 'OLED' },
   ];
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 1. Category Segmented Filter Tabs */}
+      {/* 1. Category Filter Tabs */}
       <div
         data-no-swipe="true"
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 scroll-smooth no-tab-swipe"
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 no-tab-swipe"
         style={{ touchAction: 'pan-x' }}
         onWheel={(e) => {
           if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
@@ -73,10 +52,10 @@ export const ThemeStudio: React.FC = () => {
                 feedback.playClick();
                 setActiveCategory(tab.id);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shrink-0 pressable cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors duration-150 border shrink-0 pressable cursor-pointer ${
                 isSel
-                  ? 'border-white/20 shadow-md ring-1 ring-white/20'
-                  : 'text-zinc-400 hover:text-white border-white/6 hover:border-white/12 bg-white/[0.02]'
+                  ? 'border-white/20 shadow-sm'
+                  : 'text-zinc-400 hover:text-white border-white/8 hover:border-white/15 bg-white/[0.02]'
               }`}
               style={{
                 backgroundColor: isSel ? 'var(--accent-primary)' : undefined,
@@ -89,86 +68,61 @@ export const ThemeStudio: React.FC = () => {
         })}
       </div>
 
-      {/* 3. Theme Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {/* 2. Theme Cards Grid (Clean: Name, Swatches, Checkmark — zero marketing prose) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {visibleThemes.map((t) => {
           const isActive = theme === t.id;
-          const badge = getCategoryBadge(t.category);
-          const BadgeIcon = badge.icon;
 
           return (
-            <motion.div
+            <button
               key={t.id}
-              whileTap={{ scale: 0.985 }}
+              type="button"
               onClick={() => {
                 feedback.playClick();
                 setTheme(t.id);
               }}
-              className={`group relative p-4 rounded-2xl border transition-colors duration-150 text-left flex flex-col justify-between cursor-pointer select-none ${
+              className={`group relative p-3.5 rounded-2xl border transition-colors duration-150 text-left flex flex-col justify-between gap-3 cursor-pointer select-none pressable ${
                 isActive
-                  ? 'border-white/35 ring-1.5 ring-white/20 shadow-xl bg-white/[0.06]'
-                  : 'border-white/8 hover:border-white/20 bg-white/[0.02]'
+                  ? 'border-white/30 bg-white/[0.07]'
+                  : 'border-white/8 hover:border-white/18 bg-white/[0.02]'
               }`}
             >
-              <div>
-                {/* Header: Title + Category Pill + Snappy Checkmark */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-col">
-                    <span className="text-sm font-bold text-white tracking-tight">
-                      {t.name}
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold flex items-center gap-1 border border-white/10 category-theme-badge"
-                        style={{
-                          backgroundColor: badge.bg,
-                          color: badge.color,
-                        }}
-                      >
-                        <BadgeIcon className="w-2.5 h-2.5" />
-                        <span>{badge.label}</span>
-                      </span>
-                    </div>
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="text-xs sm:text-sm font-bold text-white tracking-tight truncate">
+                  {t.name}
+                </span>
+
+                {isActive && (
+                  <div
+                    key={`theme-check-${t.id}`}
+                    className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 animate-check-pop"
+                    style={{
+                      backgroundColor: 'var(--accent-primary)',
+                      color: 'var(--accent-foreground, #ffffff)',
+                    }}
+                  >
+                    <Check className="w-3 h-3 stroke-[3]" />
                   </div>
-
-                  {isActive && (
-                    <div
-                      key={`theme-check-${t.id}`}
-                      className="w-6 h-6 rounded-full flex items-center justify-center shadow-md shrink-0 animate-check-pop"
-                      style={{
-                        backgroundColor: 'var(--accent-primary)',
-                        color: 'var(--accent-foreground, #ffffff)',
-                      }}
-                    >
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </div>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-zinc-400 mt-2 line-clamp-2 leading-relaxed">
-                  {t.description}
-                </p>
+                )}
               </div>
 
-              {/* Bottom Row: Swatch Strip */}
-              <div className="flex items-center justify-start mt-3.5 pt-2.5 hairline-t">
-                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/40 border border-white/8">
-                  {t.colors.map((c, idx) => (
-                    <span
-                      key={idx}
-                      className="w-4 h-4 rounded-full border border-white/20 shadow-sm shrink-0"
-                      style={{ backgroundColor: c }}
-                      title={c}
-                    />
-                  ))}
-                </div>
+              {/* Swatch Strip */}
+              <div className="flex items-center gap-1.5">
+                {t.colors.map((c, idx) => (
+                  <span
+                    key={idx}
+                    className="w-5 h-5 rounded-full border border-white/18 shrink-0"
+                    style={{ backgroundColor: c }}
+                    title={c}
+                  />
+                ))}
               </div>
-            </motion.div>
+            </button>
           );
         })}
       </div>
 
-      {/* Show More / Show Less Accordion Button */}
+      {/* Show More / Show Less Button */}
       {filteredThemes.length > 3 && (
         <button
           type="button"
@@ -176,17 +130,17 @@ export const ThemeStudio: React.FC = () => {
             feedback.playClick();
             setIsExpanded((prev) => !prev);
           }}
-          className="mt-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white border border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06] transition-all pressable cursor-pointer"
+          className="flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white border border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06] transition-colors pressable cursor-pointer"
         >
           {isExpanded ? (
             <>
-              <ChevronUp className="w-4 h-4 text-zinc-400" />
+              <ChevronUp className="w-3.5 h-3.5 text-zinc-400" />
               <span>Show Less</span>
             </>
           ) : (
             <>
-              <ChevronDown className="w-4 h-4 text-zinc-400" />
-              <span>Show More ({remainingCount} more themes)</span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+              <span>More Palettes ({remainingCount})</span>
             </>
           )}
         </button>

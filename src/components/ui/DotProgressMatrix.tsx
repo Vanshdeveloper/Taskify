@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface DotProgressMatrixProps {
   completed: number;
@@ -22,7 +23,7 @@ export const DotProgressMatrix: React.FC<DotProgressMatrixProps> = ({
   return (
     <div className="solid-card p-4 sm:p-5 flex flex-col justify-between" style={{ backgroundColor: 'var(--bg-card)' }}>
       <div className="flex items-center justify-between text-xs text-zinc-400">
-        <span className="capitalize font-medium tracking-tight text-zinc-300 font-display">
+        <span className="font-medium tracking-tight text-zinc-300 font-display">
           {label}
         </span>
         <span className="font-mono tabular-nums text-zinc-400">
@@ -32,7 +33,7 @@ export const DotProgressMatrix: React.FC<DotProgressMatrixProps> = ({
 
       <div className="flex items-center justify-between mt-4">
         {/* Big Bold Percentage */}
-        <span className="text-4xl sm:text-5xl font-black tracking-tight text-white font-mono">
+        <span className="text-4xl sm:text-5xl font-black tracking-tight text-white font-mono tabular-nums">
           {percentage}%
         </span>
 
@@ -43,13 +44,11 @@ export const DotProgressMatrix: React.FC<DotProgressMatrixProps> = ({
             return (
               <motion.div
                 key={idx}
-                initial={{ scale: 0.8 }}
-                animate={{ scale: isFilled ? 1 : 0.9 }}
-                transition={{ type: 'spring', damping: 20, stiffness: 300, delay: idx * 0.02 }}
-                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full transition-all ${
-                  isFilled
-                    ? 'shadow-sm'
-                    : 'bg-black/30 border border-white/5'
+                initial={false}
+                animate={{ scale: isFilled ? 1 : 0.88, opacity: isFilled ? 1 : 0.7 }}
+                transition={SIGNATURE_TRANSITIONS.micro}
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full ${
+                  isFilled ? '' : 'bg-black/30 border border-white/8'
                 }`}
                 style={{
                   backgroundColor: isFilled ? dotColor : undefined,

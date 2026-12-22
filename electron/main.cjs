@@ -6,6 +6,7 @@ const { spawn, execFile } = require('child_process');
 const https = require('https');
 const http = require('http');
 const { createLocalSyncHub } = require(path.join(__dirname, '..', 'scripts', 'local-sync-hub.cjs'));
+const { scanInstalledDesktopApps } = require(path.join(__dirname, '..', 'scripts', 'list-desktop-apps.cjs'));
 
 let localSyncHub = null;
 
@@ -221,66 +222,6 @@ function reconcileDesktopShieldWatcher() {
       shieldCheckInFlight = false;
     }
   }, 1500);
-}
-
-async function scanInstalledDesktopApps() {
-  const appMap = new Map();
-  const addEntry = (id, label, category) => {
-    const token = normalizeDesktopAppToken(id);
-    if (!token || isProtectedDesktopApp(token)) return;
-    if (!appMap.has(token)) {
-      appMap.set(token, { id: token, label: label.trim(), category });
-    }
-  };
-
-  if (process.platform === 'win32') {
-    const startRoots = [
-      path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
-      path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
-    ].filter(Boolean);
-
-    const walkShortcuts = async (dir, depth = 0) => {
-      if (depth > 2) return;
-      try {
-        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (appMap.size >= 80) return;
-          const lower = entry.name.toLowerCase();
-          if (entry.isDirectory()) {
-            await walkShortcuts(path.join(dir, entry.name), depth + 1);
-          } else if (
-            entry.isFile() &&
-            lower.endsWith('.lnk') &&
-            !lower.includes('uninstall') &&
-            !lower.includes('readme') &&
-            !lower.includes('help')
-          ) {
-            const cleanLabel = entry.name.replace(/\.lnk$/i, '');
-            const idToken = cleanLabel.toLowerCase().replace(/[^a-z0-9._-]+/g, '');
-            addEntry(idToken || cleanLabel, cleanLabel, 'Installed');
-          }
-        }
-      } catch {
-        // Ignore unreadable system folders
-      }
-    };
-
-    for (const root of startRoots) {
-      await walkShortcuts(root, 0);
-    }
-  } else if (process.platform === 'darwin') {
-    try {
-      const entries = await fs.promises.readdir('/Applications');
-      for (const name of entries) {
-        if (name.endsWith('.app')) {
-          const clean = name.replace(/\.app$/i, '');
-          addEntry(clean, clean, 'Applications');
-        }
-      }
-    } catch {}
-  }
-
-  return Array.from(appMap.values()).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 function getUpdatesDirectory() {

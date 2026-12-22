@@ -151,11 +151,9 @@ export const MobileTabBar: React.FC = () => {
         <GlassSurface
           variant="dock"
           strength="prominent"
-          className="flex-1 p-1 flex items-center justify-between shadow-2xl relative"
+          className="flex-1 p-1 flex items-center justify-between relative"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--dock-bg) 84%, transparent)',
             borderColor: 'rgba(255, 255, 255, 0.16)',
-            boxShadow: 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.22), 0 18px 42px -10px rgba(0, 0, 0, 0.85)',
           }}
         >
           <nav className="w-full flex items-center justify-between gap-0.5" aria-label="Primary navigation">
@@ -250,11 +248,9 @@ export const MobileTabBar: React.FC = () => {
             onPointerDown={(e) => e.stopPropagation()}
             aria-expanded={isMenuOpen}
             aria-haspopup="menu"
-            className="w-[54px] h-[54px] rounded-full flex items-center justify-center shadow-2xl glassy-pressable cursor-pointer touch-manipulation border glass-expo"
+            className="w-[54px] h-[54px] rounded-full flex items-center justify-center glassy-pressable cursor-pointer touch-manipulation border glass-expo"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--dock-bg) 84%, transparent)',
               borderColor: 'rgba(255, 255, 255, 0.2)',
-              boxShadow: 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), 0 16px 36px -8px rgba(0, 0, 0, 0.85)',
             }}
             aria-label={isMenuOpen ? 'Close quick menu' : 'Open quick menu'}
           >

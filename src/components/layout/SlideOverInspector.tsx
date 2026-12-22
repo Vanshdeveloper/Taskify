@@ -11,8 +11,6 @@ import {
   Sliders,
   User,
   PanelTop,
-  Smartphone,
-  Laptop,
   CheckCircle2,
   TrendingUp,
   ArrowUpRight,
@@ -35,8 +33,6 @@ import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from '../settings/ThemeStudio';
 import { KeyboardShortcutsSection } from '../settings/KeyboardShortcutsSection';
 import {
-  getPlatformLabel,
-  detectPlatform,
   APP_VERSION,
   useAppUpdater,
   formatDownloadSize,
@@ -287,8 +283,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
             {/* Apple Settings Inset Grouped Scroll Body */}
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 flex flex-col gap-6 no-scrollbar pb-[max(var(--sab,0px),2.5rem)]">
               {/* Apple User Monogram Profile Card */}
-              <div className="p-4 rounded-2xl glassy-ios-surface border flex items-center gap-3.5 shadow-md">
-                <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[var(--accent-primary)] to-amber-400 flex items-center justify-center font-black text-lg shadow-lg" style={{ color: 'var(--accent-foreground, #ffffff)' }}>
+              <div className="p-4 rounded-2xl glassy-ios-surface border flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-full flex items-center justify-center font-black text-base" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}>
                   {userNameInput.charAt(0).toUpperCase() || 'A'}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -296,11 +292,11 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                     {userNameInput || 'Alex'}
                   </h4>
                   <p className="text-[11px] font-mono text-zinc-400 truncate">
-                    Taskify Workspace • 100% Local-First
+                    Local workspace
                   </p>
                 </div>
                 {savedNotice && (
-                  <span className="flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-400 animate-pulse">
+                  <span className="flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-400">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Saved
                   </span>
@@ -312,10 +308,10 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   ======================================================== */}
               <div className="flex flex-col gap-1.5">
                 <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  Workspace & Preferences
+                  Workspace
                 </span>
 
-                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6">
                   {/* Name Row */}
                   <div className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -389,8 +385,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <TrendingUp className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-xs font-semibold text-white">Executive Insights & Trends</span>
-                        <span className="text-[10px] text-zinc-400">Routines, deep work & velocity</span>
+                        <span className="text-xs font-semibold text-white">Analytics</span>
+                        <span className="text-[10px] text-zinc-400">Trends and velocity</span>
                       </div>
                     </div>
 
@@ -437,10 +433,10 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   ======================================================== */}
               <div className="flex flex-col gap-1.5">
                 <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  Appearance & Atmosphere
+                  Appearance
                 </span>
 
-                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6">
                   {/* Themes Studio */}
                   <div className="p-3.5">
                     <div className="flex items-center gap-2 mb-2">
@@ -505,13 +501,13 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       </div>
                       <div className="flex flex-col">
                         <span className="text-xs font-semibold text-white">Haptic Vibration</span>
-                        <span className="text-[10px] text-zinc-400">Tactile pulses on buttons & routines</span>
                       </div>
                     </div>
 
                     <button
                       type="button"
                       role="switch"
+                      aria-label="Haptic vibration"
                       aria-checked={settings.hapticFeedback !== false}
                       onClick={async () => {
                         const nextVal = !(settings.hapticFeedback !== false);
@@ -527,7 +523,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         initial={false}
                         animate={{ x: settings.hapticFeedback !== false ? 20 : 0 }}
                         transition={SIGNATURE_TRANSITIONS.micro}
-                        className="w-5 h-5 rounded-full bg-white shadow-md"
+                        className="w-5 h-5 rounded-full bg-white shadow-sm"
                       />
                     </button>
                   </div>
@@ -539,7 +535,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <div className="w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
                           <Volume2 className="w-3.5 h-3.5" />
                         </div>
-                        <span className="text-xs font-semibold text-white">Tactile Click Sound</span>
+                        <span className="text-xs font-semibold text-white">Click Sound</span>
                       </div>
                     </div>
 
@@ -564,9 +560,9 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                               feedback.playClick();
                               await updateSettings({ hapticSound: sound.id });
                             }}
-                            className={`py-1 px-1.5 rounded-xl text-xs font-medium border text-center transition-all pressable cursor-pointer truncate ${
+                            className={`py-1.5 px-1.5 rounded-xl text-xs font-medium border text-center transition-colors pressable cursor-pointer truncate ${
                               isSelected
-                                ? 'bg-white/15 text-white border-white/25 shadow-sm font-bold'
+                                ? 'bg-white/15 text-white border-white/25 font-bold'
                                 : 'text-zinc-400 hover:text-white border-white/6 hover:bg-white/[0.04]'
                             }`}
                           >
@@ -585,13 +581,13 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                           <Vibrate className="w-3.5 h-3.5 text-zinc-400" />
                           <span className="text-xs font-semibold text-white">Vibration Strength</span>
                         </div>
-                        <span className="font-mono text-xs font-bold text-white bg-white/10 px-2 py-0.5 rounded-md border border-white/10">
+                        <span className="font-mono text-xs font-bold tabular-nums text-white bg-white/10 px-2 py-0.5 rounded-md border border-white/10">
                           {localHapticIntensity === 0 ? 'Off' : `${localHapticIntensity}%`}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-3 pt-1">
-                        <span className="text-[10px] font-mono text-zinc-500">Soft</span>
+                        <span className="text-[11px] text-zinc-400">Soft</span>
                         <input
                           type="range"
                           min="0"
@@ -611,26 +607,35 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                           onKeyUp={() => commitHapticIntensity(localHapticIntensity)}
                           className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
                         />
-                        <span className="text-[10px] font-mono text-zinc-500">Max</span>
+                        <span className="text-[11px] text-zinc-400">Max</span>
                       </div>
                     </div>
                   )}
+                </div>
+              </div>
 
+              {/* ========================================================
+                  SECTION 3B: FOCUS TIMER (Minimal — auto-fits bezels)
+                  ======================================================== */}
+              <div className="flex flex-col gap-1.5">
+                <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                  Focus Timer
+                </span>
+
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6">
                   {/* Focus Edge Progress Glow Toggle */}
                   <div className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/25 flex items-center justify-center text-orange-400 shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/25 flex items-center justify-center text-[var(--accent-primary)] shrink-0">
                         <Sparkles className="w-3.5 h-3.5" />
                       </div>
-                      <div className="flex flex-col">
-                        <span className="text-xs font-semibold text-white">Screen Edge Progress Glow</span>
-                        <span className="text-[10px] text-zinc-400">Glowing perimeter contour during timer</span>
-                      </div>
+                      <span className="text-xs font-semibold text-white">Edge Progress Glow</span>
                     </div>
 
                     <button
                       type="button"
                       role="switch"
+                      aria-label="Edge progress glow"
                       aria-checked={settings.focusEdgeProgress !== false}
                       onClick={async () => {
                         const nextVal = !(settings.focusEdgeProgress !== false);
@@ -638,33 +643,37 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         await updateSettings({ focusEdgeProgress: nextVal });
                       }}
                       className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
-                        settings.focusEdgeProgress !== false ? 'bg-[#F26A36]' : 'bg-zinc-700'
+                        settings.focusEdgeProgress !== false ? '' : 'bg-zinc-700'
                       }`}
+                      style={{
+                        backgroundColor: settings.focusEdgeProgress !== false ? 'var(--accent-primary)' : undefined,
+                      }}
                     >
                       <motion.div
                         initial={false}
                         animate={{ x: settings.focusEdgeProgress !== false ? 20 : 0 }}
                         transition={SIGNATURE_TRANSITIONS.micro}
-                        className="w-5 h-5 rounded-full bg-white shadow-md"
+                        className="w-5 h-5 rounded-full bg-white shadow-sm"
                       />
                     </button>
                   </div>
 
                   {/* 5s Auto Screen-Off */}
-                  <div className="p-3.5 flex items-center justify-between gap-3 border-t border-white/[0.06]">
+                  <div className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
-                        <Moon className="w-4 h-4" />
+                      <div className="w-7 h-7 rounded-lg bg-zinc-800 border border-white/10 flex items-center justify-center shrink-0 text-zinc-300">
+                        <Moon className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col">
                         <span className="text-xs font-semibold text-white">5s Auto Screen-Off</span>
-                        <span className="text-[10px] text-zinc-400">Dim timer pitch-black after 5s idle</span>
+                        <span className="text-[10px] text-zinc-400">Dim display while running</span>
                       </div>
                     </div>
 
                     <button
                       type="button"
                       role="switch"
+                      aria-label="5s Auto Screen-Off"
                       aria-checked={settings.focusAutoDim !== false}
                       onClick={async () => {
                         const nextVal = !(settings.focusAutoDim !== false);
@@ -672,14 +681,17 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         await updateSettings({ focusAutoDim: nextVal });
                       }}
                       className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
-                        settings.focusAutoDim !== false ? 'bg-[#F26A36]' : 'bg-zinc-700'
+                        settings.focusAutoDim !== false ? '' : 'bg-zinc-700'
                       }`}
+                      style={{
+                        backgroundColor: settings.focusAutoDim !== false ? 'var(--accent-primary)' : undefined,
+                      }}
                     >
                       <motion.div
                         initial={false}
                         animate={{ x: settings.focusAutoDim !== false ? 20 : 0 }}
                         transition={SIGNATURE_TRANSITIONS.micro}
-                        className="w-5 h-5 rounded-full bg-white shadow-md"
+                        className="w-5 h-5 rounded-full bg-white shadow-sm"
                       />
                     </button>
                   </div>
@@ -691,10 +703,10 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   ======================================================== */}
               <div className="flex flex-col gap-1.5">
                 <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  Data Sovereignty & Backup
+                  Data & Sync
                 </span>
 
-                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6">
                   {importStatus && (
                     <div className="p-3 bg-white/5 text-xs text-white text-center font-mono">
                       {importStatus}
@@ -753,8 +765,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <Download className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-xs font-semibold text-white">Export Local Backup (JSON)</span>
-                        <span className="text-[10px] text-zinc-400">100% offline-first Dexie.js database</span>
+                        <span className="text-xs font-semibold text-white">Export Backup</span>
                       </div>
                     </div>
 
@@ -768,8 +779,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                         <Upload className="w-3.5 h-3.5" />
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-xs font-semibold text-white">Restore from Backup</span>
-                        <span className="text-[10px] text-zinc-400">Select previously exported .json file</span>
+                        <span className="text-xs font-semibold text-white">Restore Backup</span>
                       </div>
                     </div>
 
@@ -792,7 +802,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       <div className="w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
                         <RotateCcw className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-xs font-semibold">Reset to Starter Database</span>
+                      <span className="text-xs font-semibold">Reset Data</span>
                     </div>
 
                     <ChevronRight className="w-4 h-4 text-rose-500/50" />
@@ -808,28 +818,35 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                   Software Updates
                 </span>
 
-                <div className="rounded-2xl glassy-ios-surface border overflow-hidden p-3.5 flex flex-col gap-3 shadow-lg">
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden p-3.5 flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border shadow-sm"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
                         style={{
-                          backgroundColor: 'color-mix(in srgb, var(--accent-primary) 16%, transparent)',
-                          borderColor: 'color-mix(in srgb, var(--accent-primary) 32%, transparent)',
+                          backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                          borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
                           color: 'var(--accent-primary)',
                         }}
                       >
                         <Download className="w-3.5 h-3.5" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-white">App Version</span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/6 text-zinc-300">
-                            v{APP_VERSION}
-                          </span>
+                          <span className="text-xs font-semibold text-white">Taskify v{APP_VERSION}</span>
                         </div>
-                        <span className="text-[10px] text-zinc-500 font-mono">
-                          {getPlatformLabel(detectPlatform())}
+                        <span className="text-[11px] font-mono text-zinc-400 truncate block">
+                          {updateStatusNotice ? (
+                            <span className="text-emerald-400">{updateStatusNotice}</span>
+                          ) : updaterError ? (
+                            <span className="text-rose-400">{updaterError}</span>
+                          ) : updateResult?.hasUpdate ? (
+                            <span className="text-amber-400">v{updateResult.latestVersion} available</span>
+                          ) : isCheckingUpdates ? (
+                            'Checking...'
+                          ) : (
+                            'Up to date'
+                          )}
                         </span>
                       </div>
                     </div>
@@ -838,133 +855,83 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       type="button"
                       onClick={handleManualCheckUpdates}
                       disabled={isCheckingUpdates}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/6 hover:bg-white/10 border border-white/8 text-[11px] font-semibold text-zinc-200 pressable transition-all cursor-pointer disabled:opacity-50 shrink-0"
-                      title="Check for new releases"
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/6 hover:bg-white/10 border border-white/8 text-[11px] font-semibold text-zinc-200 pressable transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       <RefreshCw className={`w-3 h-3 ${isCheckingUpdates ? 'animate-spin' : ''}`} />
-                      <span>{isCheckingUpdates ? 'Checking...' : 'Refresh'}</span>
+                      <span>{isCheckingUpdates ? 'Checking' : 'Check'}</span>
                     </button>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/5 flex flex-col gap-2">
-                    {updaterStatus === 'downloading' || updaterStatus === 'verifying' || updaterStatus === 'restarting' ? (
-                      <div className="flex flex-col gap-2 w-full">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-white flex items-center gap-1.5 text-[11px]">
-                            <RefreshCw className="w-3 h-3 animate-spin text-[var(--accent-primary)]" />
-                            <span>
-                              {updaterStatus === 'verifying'
-                                ? 'Verifying package...'
-                                : updaterStatus === 'restarting'
-                                ? 'Restarting to apply...'
-                                : 'Downloading update...'}
-                            </span>
-                          </span>
-                          <span className="font-mono text-[11px] font-bold text-[var(--accent-primary)]">
-                            {updaterStatus === 'verifying' || updaterStatus === 'restarting'
-                              ? '100%'
-                              : updateProgress > 0
-                              ? `${updateProgress}%`
-                              : 'Starting...'}
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden relative">
-                          <div
-                            className="h-full rounded-full transition-all duration-200"
-                            style={{
-                              width: `${updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100}%`,
-                              backgroundColor: 'var(--accent-primary)',
-                            }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                          <span>
-                            {updateBytesDownloaded > 0 ? formatDownloadSize(updateBytesDownloaded) : '0 MB'} /{' '}
-                            {updateTotalBytes > 0 ? formatDownloadSize(updateTotalBytes) : 'Calculating...'}
-                          </span>
-                          <span>{updaterStatus === 'restarting' ? 'Auto-relaunches' : 'Auto-installs'}</span>
-                        </div>
+                  {(updaterStatus === 'downloading' || updaterStatus === 'verifying' || updaterStatus === 'restarting') && (
+                    <div className="p-2.5 rounded-xl bg-black/25 border border-white/6 flex flex-col gap-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white text-[11px]">
+                          {updaterStatus === 'verifying'
+                            ? 'Verifying...'
+                            : updaterStatus === 'restarting'
+                            ? 'Restarting...'
+                            : 'Downloading...'}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--accent-primary)]">
+                          {updaterStatus === 'verifying' || updaterStatus === 'restarting'
+                            ? '100%'
+                            : updateProgress > 0
+                            ? `${updateProgress}%`
+                            : '...'}
+                        </span>
                       </div>
-                    ) : updaterStatus === 'installing' || updaterStatus === 'completed' ? (
-                      <div className="flex flex-col gap-2 w-full">
-                        <div className="flex items-center gap-2">
-                          <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                          <div className="flex flex-col">
-                            <span className="text-xs font-semibold text-white">
-                              {updaterStatus === 'installing' ? 'Launching Installer...' : 'Ready to Install'}
-                            </span>
-                            <span className="text-[10px] text-zinc-400 font-mono">
-                              Update downloaded in background
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={relaunchInstaller}
-                          className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer w-full"
-                          style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Install Update (v{updateResult?.latestVersion || APP_VERSION})</span>
-                        </button>
+                      <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full w-full rounded-full origin-left transition-transform duration-200"
+                          style={{
+                            transform: `scaleX(${updaterStatus === 'downloading' ? Math.max(0.05, updateProgress / 100) : 1})`,
+                            backgroundColor: 'var(--accent-primary)',
+                          }}
+                        />
                       </div>
-                    ) : (
-                      <>
-                        <div className="text-[11px] font-mono">
-                          {updateStatusNotice ? (
-                            <span className="text-emerald-400 font-semibold">{updateStatusNotice}</span>
-                          ) : updaterError ? (
-                            <span className="text-rose-400 font-semibold">{updaterError}</span>
-                          ) : updateResult?.hasUpdate ? (
-                            <span className="text-amber-400 font-semibold">
-                              Update v{updateResult.latestVersion} available!
-                            </span>
-                          ) : isCheckingUpdates ? (
-                            <span className="text-zinc-400">Checking for updates...</span>
-                          ) : (
-                            <span className="text-zinc-400">Up to date (v{APP_VERSION})</span>
-                          )}
-                        </div>
+                      <div className="text-[10px] font-mono text-zinc-400 tabular-nums">
+                        {updateBytesDownloaded > 0 ? formatDownloadSize(updateBytesDownloaded) : '0 MB'} /{' '}
+                        {updateTotalBytes > 0 ? formatDownloadSize(updateTotalBytes) : '—'}
+                      </div>
+                    </div>
+                  )}
 
-                        {updateResult?.hasUpdate && updateResult.release?.downloadUrl && (
-                          <button
-                            type="button"
-                            onClick={handleDownloadUpdate}
-                            className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-bold text-xs pressable shadow-lg transition-all cursor-pointer"
-                            style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download Update (v{updateResult.latestVersion})</span>
-                          </button>
-                        )}
-                      </>
+                  {(updaterStatus === 'installing' || updaterStatus === 'completed') && (
+                    <button
+                      type="button"
+                      onClick={relaunchInstaller}
+                      className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl font-semibold text-xs pressable cursor-pointer w-full"
+                      style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Install v{updateResult?.latestVersion || APP_VERSION}</span>
+                    </button>
+                  )}
+
+                  {updaterStatus !== 'downloading' &&
+                    updaterStatus !== 'verifying' &&
+                    updaterStatus !== 'restarting' &&
+                    updaterStatus !== 'installing' &&
+                    updaterStatus !== 'completed' &&
+                    updateResult?.hasUpdate &&
+                    updateResult.release?.downloadUrl && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadUpdate}
+                        className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-semibold text-xs pressable cursor-pointer w-full"
+                        style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download v{updateResult.latestVersion}</span>
+                      </button>
                     )}
-                  </div>
                 </div>
               </div>
 
               {/* ========================================================
-                  SECTION 6: KEYBOARD SHORTCUTS
+                  SECTION 6: KEYBOARD SHORTCUTS (desktop only)
                   ======================================================== */}
               <KeyboardShortcutsSection compact />
-
-              {/* ========================================================
-                  SECTION 7: ABOUT & SPECS
-                  ======================================================== */}
-              <div className="rounded-2xl glassy-ios-surface border p-4 flex flex-col gap-2.5 text-center text-xs text-zinc-400 font-mono">
-                <div className="flex items-center justify-center gap-4 text-zinc-400">
-                  <span className="flex items-center gap-1.5">
-                    <Smartphone className="w-3.5 h-3.5" /> Capacitor Mobile
-                  </span>
-                  <span>•</span>
-                  <span className="flex items-center gap-1.5">
-                    <Laptop className="w-3.5 h-3.5" /> Electron Desktop
-                  </span>
-                </div>
-                <p className="text-[10px] text-zinc-500">
-                  Taskify v{APP_VERSION} • Offline-First Dexie.js • MIT License
-                </p>
-              </div>
             </div>
           </motion.aside>
         </div>
@@ -972,9 +939,11 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
         </AnimatePresence>,
         document.body
       )}
-      {isPairingSheetOpen && (
-        <PairingSheet onClose={() => setIsPairingSheetOpen(false)} zIndexClass="z-[90]" />
-      )}
+      <AnimatePresence>
+        {isPairingSheetOpen && (
+          <PairingSheet onClose={() => setIsPairingSheetOpen(false)} zIndexClass="z-[90]" />
+        )}
+      </AnimatePresence>
     </>
   );
 };

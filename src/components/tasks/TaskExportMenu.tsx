@@ -47,9 +47,8 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
   return (
     <div ref={menuRef} className={`relative select-none ${className}`}>
       {/* 44px Minimum Touch Target Ergonomic Button */}
-      <motion.button
+      <button
         type="button"
-        whileTap={{ scale: 0.97 }}
         onClick={toggleMenu}
         aria-expanded={isOpen}
         aria-haspopup="true"
@@ -58,7 +57,7 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
           backgroundColor: 'var(--bg-subtle)',
           borderColor: 'var(--border-subtle)',
         }}
-        title="Export tasks backlog"
+        title="Export tasks"
       >
         <Download className="w-3.5 h-3.5 text-zinc-300" />
         <span className="hidden sm:inline text-xs font-medium text-zinc-300">Export</span>
@@ -67,7 +66,7 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
             isOpen ? 'rotate-180 text-white' : ''
           }`}
         />
-      </motion.button>
+      </button>
 
       {/* Floating Spring Popover */}
       <AnimatePresence>
@@ -83,9 +82,9 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
               borderColor: 'var(--border-card)',
             }}
           >
-            <div className="px-3 py-1.5 border-b border-white/5">
+            <div className="px-3 py-1.5 hairline-b">
               <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 block">
-                Export Backlog ({tasks.length})
+                Export ({tasks.length})
               </span>
             </div>
 
@@ -99,10 +98,10 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-xs font-semibold text-white group-hover:text-[var(--accent-primary)] transition-colors">
-                  Export as CSV
+                  CSV (.csv)
                 </span>
                 <span className="text-[10px] text-zinc-400 truncate">
-                  RFC 4180 spreadsheet table
+                  Spreadsheet table
                 </span>
               </div>
             </button>
@@ -117,10 +116,10 @@ export const TaskExportMenu: React.FC<TaskExportMenuProps> = ({ tasks, className
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-xs font-semibold text-white group-hover:text-[var(--accent-primary)] transition-colors">
-                  Export as Markdown
+                  Markdown (.md)
                 </span>
                 <span className="text-[10px] text-zinc-400 truncate">
-                  Obsidian & GitHub checklist
+                  Checklist format
                 </span>
               </div>
             </button>

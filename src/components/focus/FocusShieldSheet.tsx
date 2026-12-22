@@ -205,20 +205,20 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
           onClose={onClose}
           zIndexClass="z-[110]"
           maxWidthClass="max-w-lg"
-          className="px-5 pb-5 pt-2 sm:p-6 gap-4"
+          className="px-5 pt-2 sm:p-6 gap-4"
         >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 hairline-b shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-10 h-10 rounded-2xl flex items-center justify-center border shrink-0 shadow-sm"
+                className="w-9 h-9 rounded-xl flex items-center justify-center border shrink-0"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--accent-primary) 16%, transparent)',
-                  borderColor: 'color-mix(in srgb, var(--accent-primary) 32%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
                   color: 'var(--accent-primary)',
                 }}
               >
-                {isCurrentlyLocked ? <Lock className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
+                {isCurrentlyLocked ? <Lock className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -226,20 +226,17 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                     Focus Shield
                   </h3>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
                       isCurrentlyLocked
                         ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                         : isEnabled
-                        ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                        ? 'bg-white/8 text-zinc-200 border-white/15'
                         : 'bg-white/5 text-zinc-400 border-white/10'
                     }`}
                   >
-                    {isCurrentlyLocked ? 'LOCKED NOW' : isEnabled ? 'ARMED' : 'OFF'}
+                    {isCurrentlyLocked ? 'Locked' : isEnabled ? 'Armed' : 'Off'}
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                  Pauses distracting apps automatically while Focus runs.
-                </p>
               </div>
             </div>
 
@@ -258,20 +255,21 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-3.5 pr-0.5">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-3 pr-0.5">
             {/* Master Controls Card */}
-            <div className="rounded-2xl glassy-ios-surface border divide-y divide-white/6">
+            <div className="rounded-2xl bg-white/[0.03] border border-white/8 divide-y divide-white/6">
               {/* Toggle Focus Shield */}
               <div className="p-3.5 flex items-center justify-between gap-3">
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-semibold text-white">Enable Focus Shield</span>
-                  <span className="text-[10px] text-zinc-400 leading-tight mt-0.5">
-                    Activates during Focus timer & lifts immediately on breaks or completion.
+                  <span className="text-xs font-semibold text-white">Enable Shield</span>
+                  <span className="text-[11px] text-zinc-400 mt-0.5">
+                    Blocks selected apps while Focus runs
                   </span>
                 </div>
                 <button
                   type="button"
                   role="switch"
+                  aria-label="Enable Focus Shield"
                   aria-checked={isEnabled}
                   onClick={() => {
                     feedback.playClick();
@@ -285,7 +283,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                     initial={false}
                     animate={{ x: isEnabled ? 20 : 0 }}
                     transition={SIGNATURE_TRANSITIONS.micro}
-                    className="w-5 h-5 rounded-full bg-white shadow-md"
+                    className="w-5 h-5 rounded-full bg-white shadow-sm"
                   />
                 </button>
               </div>
@@ -293,14 +291,15 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
               {/* Strict Mode Toggle */}
               <div className="p-3.5 flex items-center justify-between gap-3">
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-semibold text-white">Strict Lock Mode</span>
-                  <span className="text-[10px] text-zinc-400 leading-tight mt-0.5">
-                    Hides "End Focus" bypass until timer reaches 00:00.
+                  <span className="text-xs font-semibold text-white">Strict Lock</span>
+                  <span className="text-[11px] text-zinc-400 mt-0.5">
+                    Hide bypass until timer ends
                   </span>
                 </div>
                 <button
                   type="button"
                   role="switch"
+                  aria-label="Strict lock mode"
                   aria-checked={isStrictMode}
                   onClick={() => {
                     feedback.playClick();
@@ -314,7 +313,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                     initial={false}
                     animate={{ x: isStrictMode ? 20 : 0 }}
                     transition={SIGNATURE_TRANSITIONS.micro}
-                    className="w-5 h-5 rounded-full bg-white shadow-md"
+                    className="w-5 h-5 rounded-full bg-white shadow-sm"
                   />
                 </button>
               </div>
@@ -322,14 +321,12 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
               {isNativeAndroid && (
                 <div className="p-3.5 flex items-center justify-between gap-3">
                   <div className="flex flex-col min-w-0">
-                    <span className="text-xs font-semibold text-white">Control Center Auto-Start</span>
-                    <span className="text-[10px] text-zinc-400 leading-tight mt-0.5">
-                      Tapping the Quick Settings tile starts Focus Timer immediately.
-                    </span>
+                    <span className="text-xs font-semibold text-white">Quick Tile Auto-Start</span>
                   </div>
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Quick tile auto-start"
                     aria-checked={isTileAutoStart}
                     onClick={() => {
                       feedback.playClick();
@@ -343,7 +340,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                       initial={false}
                       animate={{ x: isTileAutoStart ? 20 : 0 }}
                       transition={SIGNATURE_TRANSITIONS.micro}
-                      className="w-5 h-5 rounded-full bg-white shadow-md"
+                      className="w-5 h-5 rounded-full bg-white shadow-sm"
                     />
                   </button>
                 </div>
@@ -352,11 +349,11 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
 
             {/* Android Native Permissions + Control Center Quick Settings Tile */}
             {isNativeAndroid && (
-              <div className="rounded-2xl glassy-ios-surface border p-3.5 space-y-3">
+              <div className="rounded-2xl bg-white/[0.03] border border-white/8 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Smartphone className="w-3.5 h-3.5 text-orange-400" />
-                    <span className="text-xs font-bold text-white">Android Control Center & Guard</span>
+                    <Smartphone className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                    <span className="text-xs font-bold text-white">Android Guard</span>
                   </div>
                   {permStatus.usageAccess && permStatus.overlay ? (
                     <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
@@ -370,16 +367,10 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                 </div>
 
                 <div className="space-y-2">
-                  {/* Usage Access Row */}
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.03] border border-white/6">
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-white block">App Usage Access</span>
-                      <span className="text-[10px] text-zinc-400 block truncate">
-                        Detects when a blocked app opens
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black/25 border border-white/6">
+                    <span className="text-xs font-semibold text-white truncate">Usage Access</span>
                     {permStatus.usageAccess ? (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
                         Granted
                       </span>
                     ) : (
@@ -395,16 +386,10 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                     )}
                   </div>
 
-                  {/* Overlay Display Row */}
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.03] border border-white/6">
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-white block">Display Over Other Apps</span>
-                      <span className="text-[10px] text-zinc-400 block truncate">
-                        Shows the instant Focus Lock Shield screen
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black/25 border border-white/6">
+                    <span className="text-xs font-semibold text-white truncate">Display Over Apps</span>
                     {permStatus.overlay ? (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 shrink-0">
                         Granted
                       </span>
                     ) : (
@@ -421,49 +406,54 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                   </div>
                 </div>
 
-                <div className="pt-1 flex flex-col gap-2">
-                  <GlassButton
-                    size="sm"
-                    variant="prominent"
-                    onClick={handlePinControlTile}
-                    className="w-full h-9 rounded-xl text-xs"
-                  >
-                    <PanelTop className="w-3.5 h-3.5" />
-                    <span>Add Control Center Quick Tile</span>
-                  </GlassButton>
+                <GlassButton
+                  size="sm"
+                  variant="prominent"
+                  onClick={handlePinControlTile}
+                  className="w-full h-9 rounded-xl text-xs"
+                >
+                  <PanelTop className="w-3.5 h-3.5" />
+                  <span>Pin Quick Tile</span>
+                </GlassButton>
 
+                <AnimatePresence>
                   {tileNotice && (
-                    <p className="text-[11px] font-mono text-zinc-300 leading-relaxed px-1">
+                    <motion.p
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={SIGNATURE_TRANSITIONS.micro}
+                      className="text-[11px] text-zinc-300 leading-snug px-1"
+                    >
                       {tileNotice}
-                    </p>
+                    </motion.p>
                   )}
-                </div>
+                </AnimatePresence>
               </div>
             )}
 
-            {/* Desktop System Tray & Process Guard Notice */}
+            {/* Desktop System Tray & Process Guard */}
             {!isNativeAndroid && (
-              <div className="rounded-2xl glassy-ios-surface border p-3.5 space-y-2.5">
+              <div className="rounded-2xl bg-white/[0.03] border border-white/8 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Monitor className="w-3.5 h-3.5 text-orange-400" />
-                    <span className="text-xs font-bold text-white">Desktop System Tray & App Guard</span>
+                    <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                    <span className="text-xs font-bold text-white">Desktop App Guard</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/6 text-zinc-300 border border-white/10">
-                    {isElectronDesktop ? 'Tray Active' : 'Desktop Ready'}
-                  </span>
+                  {isElectronDesktop && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/12 text-emerald-300 border border-emerald-500/25">
+                      Tray Active
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Control Focus Shield from your taskbar System Tray. Focusing a blocked desktop app during Focus Mode returns Taskify to the front automatically.
-                </p>
 
-                <form onSubmit={handleAddCustomApp} className="flex items-center gap-2 pt-0.5">
+                <form onSubmit={handleAddCustomApp} className="flex items-center gap-2">
                   <input
                     type="text"
                     value={customAppInput}
                     onChange={(e) => setCustomAppInput(e.target.value)}
-                    placeholder="Add app process (e.g. discord, spotify, steam)..."
-                    className="flex-1 h-9 px-3 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    placeholder="Process name (e.g. discord, steam)"
+                    className="flex-1 h-9 px-3 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none"
                   />
                   <GlassButton
                     size="sm"
@@ -475,18 +465,29 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                     <span>Add</span>
                   </GlassButton>
                 </form>
-
-                {inputNotice && (
-                  <p className="text-[11px] text-amber-400 font-mono">{inputNotice}</p>
-                )}
               </div>
             )}
 
+            {/* Notice shown on both Android & Desktop */}
+            <AnimatePresence>
+              {inputNotice && (
+                <motion.p
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
+                  className="text-[11px] text-amber-400 font-medium px-1"
+                >
+                  {inputNotice}
+                </motion.p>
+              )}
+            </AnimatePresence>
+
             {/* App Selection List */}
-            <div className="rounded-2xl glassy-ios-surface border p-3.5 space-y-2.5">
+            <div className="rounded-2xl bg-white/[0.03] border border-white/8 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-white">
-                  Apps Blocked During Focus ({blockedApps.length})
+                  Blocked Apps ({blockedApps.length})
                 </span>
                 <GlassButton
                   size="sm"
@@ -500,22 +501,22 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search installed apps..."
-                  className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+                  placeholder="Search apps..."
+                  className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none"
                 />
               </div>
 
               <div className="max-h-56 overflow-y-auto no-scrollbar space-y-1.5 pr-0.5">
                 {filteredApps.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-zinc-500">
+                  <div className="py-6 text-center text-xs text-zinc-400">
                     {isLoadingApps
                       ? 'Scanning installed apps...'
-                      : 'No matching apps found. On Desktop, add a process name above.'}
+                      : 'No apps detected. Type a process name above to add one.'}
                   </div>
                 ) : (
                   filteredApps.map((app) => {
@@ -527,7 +528,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                         onClick={() => toggleAppBlocked(app.packageName)}
                         className={`w-full flex items-center justify-between gap-3 p-2 rounded-xl border transition-colors text-left glassy-pressable cursor-pointer ${
                           isChecked
-                            ? 'bg-orange-500/12 border-orange-500/35'
+                            ? 'bg-white/[0.08] border-[var(--accent-primary)]/45'
                             : 'bg-white/[0.02] border-white/6 hover:bg-white/[0.05]'
                         }`}
                       >
@@ -547,7 +548,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
                             <span className="text-xs font-semibold text-white block truncate">
                               {app.label}
                             </span>
-                            <span className="text-[10px] font-mono text-zinc-500 block truncate">
+                            <span className="text-[10px] font-mono text-zinc-400 block truncate">
                               {app.packageName}
                             </span>
                           </div>
@@ -571,7 +572,7 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between gap-3 pt-3 hairline-t shrink-0">
+          <div className="flex items-center justify-between gap-3 pt-3 pb-4 sm:pb-0 hairline-t shrink-0">
             <GlassButton
               size="sm"
               variant="subtle"

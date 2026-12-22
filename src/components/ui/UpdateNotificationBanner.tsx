@@ -11,6 +11,7 @@ import {
 } from '../../utils/updater';
 import { feedback } from '../../utils/feedback';
 import { AppLogoMark } from './BrandLogo';
+import { SPRING_PILL } from '../../utils/motion';
 
 export const UpdateNotificationBanner: React.FC = () => {
   const { activeReminderAlert } = useApp();
@@ -111,12 +112,11 @@ export const UpdateNotificationBanner: React.FC = () => {
             initial={{ y: -90, opacity: 0, scale: 0.94 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: -90, opacity: 0, scale: 0.94 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 420 }}
+            transition={SPRING_PILL}
             className="pointer-events-auto w-full max-w-md rounded-[22px] p-3.5 sm:p-4 shadow-2xl border flex flex-col gap-2.5 relative overflow-hidden glass-expo"
             style={{
-              backgroundColor: 'rgba(28, 20, 18, 0.92)',
-              borderColor: 'color-mix(in srgb, var(--accent-primary) 35%, rgba(255, 255, 255, 0.15))',
-              boxShadow: '0 20px 48px -10px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.15)',
+              backgroundColor: 'color-mix(in srgb, var(--bg-card) 96%, black 4%)',
+              borderColor: 'color-mix(in srgb, var(--accent-primary) 32%, rgba(255, 255, 255, 0.14))',
             }}
           >
             {/* Top Row: App Logo + Tag + Close */}
@@ -139,8 +139,9 @@ export const UpdateNotificationBanner: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="p-1 -mr-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 pressable transition-colors cursor-pointer"
+                className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 pressable transition-colors cursor-pointer"
                 title="Dismiss"
+                aria-label="Dismiss update notification"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -170,9 +171,9 @@ export const UpdateNotificationBanner: React.FC = () => {
                 </div>
                 <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden relative">
                   <div
-                    className="h-full rounded-full transition-all duration-200"
+                    className="h-full w-full rounded-full origin-left transition-transform duration-200 ease-out"
                     style={{
-                      width: `${updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100}%`,
+                      transform: `scaleX(${(updaterStatus === 'downloading' ? Math.max(5, updateProgress) : 100) / 100})`,
                       backgroundColor: 'var(--accent-primary)',
                     }}
                   />
@@ -190,7 +191,7 @@ export const UpdateNotificationBanner: React.FC = () => {
             ) : updaterStatus === 'installing' || updaterStatus === 'completed' ? (
               <div className="flex items-center justify-between gap-3 pt-1">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                   <div className="flex flex-col min-w-0">
                     <span className="text-xs font-semibold text-white">
                       {updaterStatus === 'installing' ? 'Applying Update...' : 'Ready to Install'}
@@ -214,31 +215,31 @@ export const UpdateNotificationBanner: React.FC = () => {
               <>
                 <div>
                   <h4 className="text-sm font-display font-bold text-white tracking-tight">
-                    {updaterStatus === 'error' ? 'Update Paused' : 'One-Click Update Ready'}
+                    {updaterStatus === 'error' ? 'Update Paused' : 'Update Available'}
                   </h4>
                   <p className="text-xs text-zinc-300 mt-0.5 line-clamp-1">
                     {updaterStatus === 'error' && updaterError
                       ? updaterError
-                      : `Seamless background update for ${platformLabel}.`}
+                      : `Version ${updateResult.latestVersion} for ${platformLabel}.`}
                   </p>
                 </div>
 
-                {/* Bottom Row: Direct One-Click Update Action Button */}
+                {/* Bottom Row: Direct Update Action Button */}
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={handleDownload}
-                    className="flex-1 flex items-center justify-center gap-2 py-2 px-3.5 rounded-xl font-bold text-xs pressable shadow-md transition-all cursor-pointer"
+                    className="flex-1 flex items-center justify-center gap-2 py-2 px-3.5 rounded-xl font-bold text-xs pressable transition-colors cursor-pointer"
                     style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{updaterStatus === 'error' ? 'Retry Update' : 'Update Now'}</span>
+                    <span>{updaterStatus === 'error' ? 'Retry' : 'Update Now'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleDismiss}
-                    className="py-2 px-3 rounded-xl bg-white/6 hover:bg-white/10 text-xs font-semibold text-zinc-300 pressable transition-all cursor-pointer"
+                    className="py-2 px-3 rounded-xl bg-white/6 hover:bg-white/10 text-xs font-semibold text-zinc-300 pressable transition-colors cursor-pointer"
                   >
                     Later
                   </button>

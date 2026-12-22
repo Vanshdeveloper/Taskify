@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Wallet,
   TrendingUp,
@@ -26,6 +26,7 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { GlassButton } from '../glassyui/GlassButton';
+import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
 
 function getAmountTypographyClass(amountStr: string): string {
   const len = amountStr.length;
@@ -58,6 +59,7 @@ export const FinanceView: React.FC = () => {
   } = useAppNavigation();
 
   const today = getTodayString();
+  const isPerfTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
 
   // View state: Bento Cards vs Swiss Compact Ledger
   const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
@@ -200,7 +202,7 @@ export const FinanceView: React.FC = () => {
                 </span>
               );
             })()}
-            <p className="text-[10px] text-zinc-500 mt-0.5 truncate">per day remaining</p>
+            <p className="text-[10px] text-zinc-400 mt-0.5 truncate">per day</p>
           </div>
         </div>
 
@@ -211,7 +213,7 @@ export const FinanceView: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
-              Monthly Inflow
+              Income
             </span>
             <TrendingUp className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-secondary)' }} />
           </div>
@@ -228,7 +230,6 @@ export const FinanceView: React.FC = () => {
                 </span>
               );
             })()}
-            <p className="text-[10px] text-zinc-500 mt-0.5 truncate">Recorded inflow</p>
           </div>
         </div>
 
@@ -239,7 +240,7 @@ export const FinanceView: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
-              Monthly Outflow
+              Expenses
             </span>
             <TrendingDown className="w-4 h-4 text-zinc-400 shrink-0" />
           </div>
@@ -255,7 +256,6 @@ export const FinanceView: React.FC = () => {
                 </span>
               );
             })()}
-            <p className="text-[10px] text-zinc-500 mt-0.5 truncate">Recorded outflow</p>
           </div>
         </div>
 
@@ -266,7 +266,7 @@ export const FinanceView: React.FC = () => {
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 truncate">
-              Net Surplus
+              Balance
             </span>
             <PieChart className="w-4 h-4 text-zinc-400 shrink-0" />
           </div>
@@ -285,7 +285,6 @@ export const FinanceView: React.FC = () => {
                 </span>
               );
             })()}
-            <p className="text-[10px] text-zinc-500 mt-0.5 truncate">Net capital delta</p>
           </div>
         </div>
       </div>
@@ -329,7 +328,7 @@ export const FinanceView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsEditingBudget(false)}
-                className="px-2 py-1 text-xs text-zinc-500 hover:text-zinc-300"
+                className="px-2 py-1 text-xs text-zinc-400 hover:text-zinc-200 pressable transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -341,9 +340,9 @@ export const FinanceView: React.FC = () => {
                 setBudgetInput(settings.monthlyBudget.toString());
                 setIsEditingBudget(true);
               }}
-              className="text-xs text-zinc-400 hover:text-white font-medium pressable self-start sm:self-auto"
+              className="text-xs text-zinc-400 hover:text-white font-medium pressable self-start sm:self-auto cursor-pointer transition-colors"
             >
-              Adjust Target
+              Edit Budget
             </button>
           )}
         </div>
@@ -351,9 +350,11 @@ export const FinanceView: React.FC = () => {
         {/* Progress Bar */}
         <div className="w-full bg-black/40 rounded-full h-1.5 overflow-hidden">
           <motion.div
-            className="h-full rounded-full transition-all duration-300"
+            initial={false}
+            animate={{ scaleX: budgetUsagePercent / 100 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="h-full w-full rounded-full origin-left"
             style={{
-              width: `${budgetUsagePercent}%`,
               backgroundColor: budgetUsagePercent > 90 ? '#f43f5e' : 'var(--accent-primary)',
             }}
           />
@@ -394,7 +395,7 @@ export const FinanceView: React.FC = () => {
               >
                 {isActive && (
                   <motion.div
-                    layoutId="financeFilterActiveChip"
+                    layoutId={isPerfTier ? undefined : 'financeFilterActiveChip'}
                     transition={SPRING_PILL}
                     className="absolute inset-0 rounded-xl"
                     style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -409,13 +410,13 @@ export const FinanceView: React.FC = () => {
         {/* Search, Export CSV & View Switcher - Harmonized H-9 Geometry */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 sm:w-52 h-9">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
             <input
               type="text"
               placeholder="Search records..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+              className="w-full h-9 pl-8 pr-3 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none"
             />
           </div>
 
@@ -449,7 +450,7 @@ export const FinanceView: React.FC = () => {
             >
               {viewMode === 'cards' && (
                 <motion.div
-                  layoutId="financeViewModePill"
+                  layoutId={isPerfTier ? undefined : 'financeViewModePill'}
                   transition={SPRING_PILL}
                   className="absolute inset-0 rounded-lg"
                   style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -468,7 +469,7 @@ export const FinanceView: React.FC = () => {
             >
               {viewMode === 'compact' && (
                 <motion.div
-                  layoutId="financeViewModePill"
+                  layoutId={isPerfTier ? undefined : 'financeViewModePill'}
                   transition={SPRING_PILL}
                   className="absolute inset-0 rounded-lg"
                   style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -480,110 +481,106 @@ export const FinanceView: React.FC = () => {
         </div>
       </div>
 
-      {/* 5. Transactions (Dual Modes: Bento Cards vs Swiss Compact) */}
+      {/* 5. Transactions */}
       {filteredTransactions.length === 0 ? (
         <div
           className="solid-card py-16 px-4 text-center flex flex-col items-center justify-center border"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
         >
           <Wallet className="w-8 h-8 stroke-[1.5] mb-2" style={{ color: 'var(--accent-primary)' }} />
-          <span className="font-display text-sm font-semibold text-zinc-300">
-            No transactions recorded
+          <span className="font-display text-sm font-semibold text-zinc-200">
+            No transactions yet
           </span>
-          <p className="text-xs text-zinc-500 mt-1">Tap "Log Record" above to record your first inflow or expense.</p>
+          <p className="text-xs text-zinc-400 mt-1">Tap "New Record" to add an income or expense.</p>
         </div>
-      ) : (
-        <AnimatePresence mode="wait">
-          {viewMode === 'cards' ? (
-            <motion.div
-              key={`finance-cards-${filterType}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
-            >
-              {filteredTransactions.map((tx) => {
-                const isIncome = tx.type === 'income';
-
-                return (
-                  <div
-                    key={tx.id}
-                    onClick={() => openEditFinanceModal(tx)}
-                    className="solid-card p-4 sm:p-5 flex flex-col justify-between shadow-lg border transition-all cursor-pointer hover:border-white/20"
-                    style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
-                  >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
-                          style={{
-                            backgroundColor: isIncome ? 'rgba(52, 211, 153, 0.12)' : 'rgba(255, 255, 255, 0.04)',
-                            color: isIncome ? '#34d399' : 'var(--text-secondary)',
-                            borderColor: isIncome ? 'rgba(52, 211, 153, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                          }}
-                        >
-                          {isIncome ? (
-                            <ArrowUpRight className="w-4 h-4" />
-                          ) : (
-                            <ArrowDownRight className="w-4 h-4" />
-                          )}
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-black/30 text-zinc-300 border border-white/6">
-                          {tx.category}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteTransaction(tx.id, tx.description);
-                        }}
-                        className="opacity-40 hover:opacity-100 p-1 rounded-lg text-zinc-500 hover:text-rose-400 pressable transition-opacity cursor-pointer"
-                        title="Delete record"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="mt-3 min-w-0">
-                      <span className="text-sm font-bold text-white block line-clamp-1">
-                        {tx.description}
-                      </span>
-                      {(() => {
-                        const txAmountStr = `${isIncome ? '+' : '-'}${settings.currency}${tx.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                        return (
-                          <span
-                            className={`font-display font-bold font-mono tabular-nums block mt-1 truncate max-w-full ${
-                              txAmountStr.length > 14 ? 'text-base' : 'text-xl'
-                            } ${isIncome ? 'text-emerald-400' : 'text-zinc-100'}`}
-                            title={txAmountStr}
-                          >
-                            {txAmountStr}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 mt-3 hairline-t text-[10px] font-mono text-zinc-500">
-                    <span>{tx.date}</span>
-                    <span>{formatPaymentMethod(tx.paymentMethod)}</span>
-                  </div>
-                </div>
-              );
-            })}
-        </motion.div>
-      ) : (
-        /* CREATIVE VIEW 2: ULTRA-REFINED LEDGER COMPACT ROWS */
+      ) : viewMode === 'cards' ? (
         <motion.div
-          key={`finance-compact-${filterType}`}
+          key="finance-cards"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.12, ease: 'easeOut' }}
+          transition={{ duration: 0.14, ease: 'easeOut' }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+        >
+          {filteredTransactions.map((tx) => {
+            const isIncome = tx.type === 'income';
+
+            return (
+              <div
+                key={tx.id}
+                onClick={() => openEditFinanceModal(tx)}
+                className="solid-card p-4 sm:p-5 flex flex-col justify-between shadow-lg border transition-colors pressable cursor-pointer hover:border-white/20"
+                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
+              >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border"
+                      style={{
+                        backgroundColor: isIncome ? 'rgba(52, 211, 153, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+                        color: isIncome ? '#34d399' : 'var(--text-secondary)',
+                        borderColor: isIncome ? 'rgba(52, 211, 153, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                      }}
+                    >
+                      {isIncome ? (
+                        <ArrowUpRight className="w-4 h-4" />
+                      ) : (
+                        <ArrowDownRight className="w-4 h-4" />
+                      )}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-black/30 text-zinc-300 border border-white/6">
+                      {tx.category}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteTransaction(tx.id, tx.description);
+                    }}
+                    className="opacity-65 hover:opacity-100 p-1 rounded-lg text-zinc-400 hover:text-rose-400 pressable transition-colors cursor-pointer"
+                    title="Delete record"
+                    aria-label="Delete record"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-3 min-w-0">
+                  <span className="text-sm font-bold text-white block line-clamp-1">
+                    {tx.description}
+                  </span>
+                  {(() => {
+                    const txAmountStr = `${isIncome ? '+' : '-'}${settings.currency}${tx.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                    return (
+                      <span
+                        className={`font-display font-bold font-mono tabular-nums block mt-1 truncate max-w-full ${
+                          txAmountStr.length > 14 ? 'text-base' : 'text-xl'
+                        } ${isIncome ? 'text-emerald-400' : 'text-zinc-100'}`}
+                        title={txAmountStr}
+                      >
+                        {txAmountStr}
+                      </span>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 mt-3 hairline-t text-[10px] font-mono text-zinc-400">
+                <span>{tx.date}</span>
+                <span>{formatPaymentMethod(tx.paymentMethod)}</span>
+              </div>
+            </div>
+          );
+        })}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="finance-compact"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14, ease: 'easeOut' }}
           className="solid-card divide-y divide-white/[0.06] rounded-2xl sm:rounded-3xl shadow-xl overflow-hidden border"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
         >
@@ -594,9 +591,8 @@ export const FinanceView: React.FC = () => {
               <div
                 key={tx.id}
                 onClick={() => openEditFinanceModal(tx)}
-                className="group flex items-center justify-between p-3.5 sm:p-4 text-zinc-200 hover:bg-white/[0.03] transition-colors cursor-pointer gap-3 sm:gap-4"
+                className="group flex items-center justify-between p-3.5 sm:p-4 text-zinc-200 hover:bg-white/[0.03] transition-colors pressable cursor-pointer gap-3 sm:gap-4"
               >
-                  {/* Left Column: Direction Indicator Icon + 2-Line Clear Descriptor */}
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
                       className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 border transition-transform group-hover:scale-105"
@@ -631,7 +627,6 @@ export const FinanceView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Right Column: Prominent Monospace Amount & Fast Delete Action */}
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0 text-right">
                     {(() => {
                       const txAmountStr = `${isIncome ? '+' : '-'}${settings.currency}${tx.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -653,8 +648,9 @@ export const FinanceView: React.FC = () => {
                         e.stopPropagation();
                         handleDeleteTransaction(tx.id, tx.description);
                       }}
-                      className="opacity-40 group-hover:opacity-100 w-8 h-8 rounded-xl flex items-center justify-center text-zinc-500 hover:text-rose-400 hover:bg-white/[0.06] pressable transition-all shrink-0 cursor-pointer"
+                      className="opacity-65 group-hover:opacity-100 w-8 h-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-white/[0.06] pressable transition-colors shrink-0 cursor-pointer"
                       title="Delete record"
+                      aria-label="Delete record"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -662,10 +658,8 @@ export const FinanceView: React.FC = () => {
                 </div>
               );
             })}
-          </motion.div>
-        )}
-    </AnimatePresence>
-  )}
+        </motion.div>
+      )}
     </div>
   );
 };

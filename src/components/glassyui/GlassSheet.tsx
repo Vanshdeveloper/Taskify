@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
+import { FLUID_SPRINGS, SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import { detectGlassyHardwareTier } from './GlassSurface';
 
 function cn(...inputs: ClassValue[]) {
@@ -29,13 +29,6 @@ function useIsPhoneViewport(): boolean {
   return isPhone;
 }
 
-const SHEET_SPRING = {
-  type: 'spring' as const,
-  stiffness: 380,
-  damping: 33,
-  mass: 0.85,
-};
-
 /**
  * Responsive iPhone GlassyUI Sheet:
  * - On phones (< 640px): docks cleanly as an iOS bottom sheet with grabber pill & pull-down dismiss.
@@ -52,6 +45,18 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
   const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
   const dragControls = useDragControls();
 
+  // Unified Escape key dismissal for every sheet/modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   return (
     <div className={cn('fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-6 select-none', zIndexClass)}>
       {/* Lightweight compositor dimming layer (0 blur readbacks during open/close) */}
@@ -61,14 +66,14 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
         exit={{ opacity: 0 }}
         transition={SIGNATURE_TRANSITIONS.overlay}
         onClick={onClose}
-        className="fixed inset-0 bg-black/75"
+        className="fixed inset-0 bg-black/72"
       />
 
       <motion.div
-        initial={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 8 }}
+        initial={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
         animate={isPhone ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
         exit={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 6 }}
-        transition={isPerformanceTier ? SIGNATURE_TRANSITIONS.sheet : SHEET_SPRING}
+        transition={isPerformanceTier ? SIGNATURE_TRANSITIONS.sheet : FLUID_SPRINGS.sheet}
         drag={isPhone ? 'y' : false}
         dragControls={dragControls}
         dragListener={false}

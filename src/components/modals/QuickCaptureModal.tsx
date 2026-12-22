@@ -32,6 +32,8 @@ import { HABIT_ICON_OPTIONS } from '../habits/HabitIconRenderer';
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
+import { GlassButton } from '../glassyui/GlassButton';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 const dismissActiveKeyboard = () => {
   if (typeof document === 'undefined') return;
@@ -327,9 +329,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                     setActiveType('task');
                     setValidationError(null);
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold pressable transition-colors cursor-pointer ${
                     activeType === 'task'
-                      ? 'shadow-md'
+                      ? ''
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
@@ -338,7 +340,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   }}
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Objective</span>
+                  <span>Task</span>
                 </button>
 
                 <button
@@ -348,9 +350,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                     setActiveType('habit');
                     setValidationError(null);
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold pressable transition-colors cursor-pointer ${
                     activeType === 'habit'
-                      ? 'shadow-md'
+                      ? ''
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
@@ -359,7 +361,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   }}
                 >
                   <Repeat className="w-3.5 h-3.5" />
-                  <span>Routine</span>
+                  <span>Habit</span>
                 </button>
 
                 <button
@@ -369,9 +371,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                     setActiveType('finance');
                     setValidationError(null);
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold pressable transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold pressable transition-colors cursor-pointer ${
                     activeType === 'finance'
-                      ? 'shadow-md'
+                      ? ''
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                   style={{
@@ -380,17 +382,19 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   }}
                 >
                   <Wallet className="w-3.5 h-3.5" />
-                  <span>Cashflow</span>
+                  <span>Entry</span>
                 </button>
               </div>
 
-              <button
-                type="button"
+              <GlassButton
+                size="icon"
+                variant="subtle"
                 onClick={onClose}
-                className="p-1.5 rounded-xl text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.04] pressable transition-colors cursor-pointer"
+                className="w-8 h-8"
+                aria-label="Close Quick Capture"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </GlassButton>
             </div>
 
             {/* Scrollable Form Body */}
@@ -402,18 +406,18 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
-                    Objective Title
+                    Title
                   </label>
                   <input
                     ref={taskTitleInputRef}
                     type="text"
-                    placeholder="e.g., Deliver Quarterly Roadmap Brief"
+                    placeholder="Task title"
                     value={taskTitle}
                     onChange={(e) => {
                       setTaskTitle(e.target.value);
                       if (validationError) setValidationError(null);
                     }}
-                    className={`w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none transition-all ${
+                    className={`w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none transition-colors ${
                       validationError && activeType === 'task' ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
                     }`}
                   />
@@ -423,9 +427,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                         initial={{ opacity: 0, y: -4, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                        className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                        transition={SIGNATURE_TRANSITIONS.micro}
+                        className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold"
                       >
-                        <span className="shrink-0 text-sm">💀</span>
                         <span>{validationError}</span>
                       </motion.div>
                     )}
@@ -507,68 +511,79 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                 {/* Task Subtasks / Checklist Section */}
                 <SubtaskList subtasks={taskSubtasks} onChange={setTaskSubtasks} />
 
-                {/* Task Reminder Configuration */}
-                <div className="solid-card p-3 rounded-xl flex flex-col gap-2.5 border bg-white/[0.01]">
+                {/* Task Reminder */}
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/8 flex flex-col gap-2.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Bell className={`w-4 h-4 ${taskReminderEnabled ? 'text-amber-400' : 'text-zinc-500'}`} />
-                      <span className="text-xs font-bold text-zinc-200">Task Reminder Alert</span>
+                      <Bell className={`w-4 h-4 ${taskReminderEnabled ? 'text-amber-400' : 'text-zinc-400'}`} />
+                      <span className="text-xs font-bold text-zinc-200">Reminder</span>
                     </div>
                     <button
                       type="button"
+                      role="switch"
+                      aria-label="Enable task reminder"
+                      aria-checked={taskReminderEnabled}
                       onClick={handleToggleTaskReminder}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                        taskReminderEnabled
-                          ? 'text-white shadow-md'
-                          : 'bg-white/[0.05] text-zinc-400 hover:text-zinc-200'
+                      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer flex items-center pressable ${
+                        taskReminderEnabled ? 'bg-amber-500' : 'bg-white/14'
                       }`}
-                      style={{
-                        backgroundColor: taskReminderEnabled ? 'var(--accent-primary)' : undefined,
-                      }}
                     >
-                      {taskReminderEnabled ? 'Enabled' : 'Off'}
+                      <motion.div
+                        initial={false}
+                        animate={{ x: taskReminderEnabled ? 20 : 0 }}
+                        transition={SIGNATURE_TRANSITIONS.micro}
+                        className="w-5 h-5 rounded-full bg-white shadow-sm"
+                      />
                     </button>
                   </div>
 
-                  {taskReminderEnabled && (
-                    <div className="pt-2 hairline-t flex flex-col gap-2">
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
-                        {(
-                          [
-                            { id: 'at_due', label: 'At Due' },
-                            { id: '15m_before', label: '15m Prior' },
-                            { id: '1h_before', label: '1h Prior' },
-                            { id: '1d_before', label: '1d Prior' },
-                            { id: 'custom', label: 'Custom' },
-                          ] as const
-                        ).map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => handleTaskPresetSelect(preset.id)}
-                            className={`py-1 rounded-md text-[10px] font-bold transition-colors ${
-                              taskReminderPreset === preset.id
-                                ? 'bg-white/10 text-white border border-white/20'
-                                : 'text-zinc-500 hover:text-zinc-300'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {taskReminderPreset === 'custom' && (
-                        <div className="pt-1">
-                          <CustomTimePicker
-                            value={taskReminderTime}
-                            onChange={setTaskReminderTime}
-                            placeholder="Set specific reminder time"
-                            align="right"
-                          />
+                  <AnimatePresence initial={false}>
+                    {taskReminderEnabled && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={SIGNATURE_TRANSITIONS.overlay}
+                        className="pt-2 hairline-t flex flex-col gap-2"
+                      >
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
+                          {(
+                            [
+                              { id: 'at_due', label: 'At Due' },
+                              { id: '15m_before', label: '15m' },
+                              { id: '1h_before', label: '1h' },
+                              { id: '1d_before', label: '1d' },
+                              { id: 'custom', label: 'Custom' },
+                            ] as const
+                          ).map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => handleTaskPresetSelect(preset.id)}
+                              className={`py-1 rounded-md text-[10px] font-bold transition-colors pressable cursor-pointer ${
+                                taskReminderPreset === preset.id
+                                  ? 'bg-white/12 text-white border border-white/20'
+                                  : 'text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
                         </div>
-                      )}
-                    </div>
-                  )}
+
+                        {taskReminderPreset === 'custom' && (
+                          <div className="pt-1">
+                            <CustomTimePicker
+                              value={taskReminderTime}
+                              onChange={setTaskReminderTime}
+                              placeholder="Select time"
+                              align="right"
+                            />
+                          </div>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
               )}
@@ -580,18 +595,18 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
               <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
-                      Routine Name
+                      Name
                     </label>
                     <input
                       ref={habitNameInputRef}
                       type="text"
-                      placeholder="e.g., Deep Focus Meditation"
+                      placeholder="Habit name"
                       value={habitName}
                       onChange={(e) => {
                         setHabitName(e.target.value);
                         if (validationError) setValidationError(null);
                       }}
-                      className={`w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none transition-all ${
+                      className={`w-full h-10 px-3.5 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none transition-colors ${
                         validationError && activeType === 'habit' ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
                       }`}
                     />
@@ -601,9 +616,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                           initial={{ opacity: 0, y: -4, scale: 0.98 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                          className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                          transition={SIGNATURE_TRANSITIONS.micro}
+                          className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold"
                         >
-                          <span className="shrink-0 text-sm">💀</span>
                           <span>{validationError}</span>
                         </motion.div>
                       )}
@@ -668,9 +683,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                               feedback.playClick();
                               setHabitTimeOfDay(item.id as HabitTimeOfDay);
                             }}
-                            className={`p-2 rounded-xl border flex flex-col items-center justify-center gap-1 pressable transition-all cursor-pointer ${
+                            className={`p-2 rounded-xl border flex flex-col items-center justify-center gap-1 pressable transition-colors cursor-pointer ${
                               isSelected
-                                ? 'border-white/30 shadow-md'
+                                ? 'border-white/25'
                                 : 'border-white/8 hover:border-white/16 bg-white/[0.02] text-zinc-400 hover:text-zinc-200'
                             }`}
                             style={{
@@ -693,16 +708,11 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
 
                   {/* Habit Icon Selection */}
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
-                        Habit Icon
-                      </label>
-                      <span className="text-[10px] font-mono text-zinc-400">
-                        {HABIT_ICON_OPTIONS.find((i) => i.id === habitIcon)?.label || 'Target'}
-                      </span>
-                    </div>
+                    <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
+                      Icon
+                    </label>
                     <div
-                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 scroll-smooth touch-pan-x select-none"
+                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 touch-pan-x select-none scroll-edge-x"
                       style={{ touchAction: 'pan-x' }}
                       onWheel={(e) => {
                         if (e.deltaY !== 0) {
@@ -721,10 +731,10 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                               feedback.playClick();
                               setHabitIcon(item.id);
                             }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium shrink-0 transition-all cursor-pointer ${
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium shrink-0 transition-colors pressable cursor-pointer ${
                               isSelected
-                                ? 'border-white/40 shadow-sm'
-                                : 'text-zinc-400 hover:text-white border-white/6 hover:border-white/20 bg-white/[0.02]'
+                                ? 'border-white/30'
+                                : 'text-zinc-400 hover:text-white border-white/8 hover:border-white/18 bg-white/[0.02]'
                             }`}
                             style={{
                               backgroundColor: isSelected ? 'var(--accent-primary)' : undefined,
@@ -739,19 +749,12 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                     </div>
                   </div>
 
-                  {/* Habit Color Swatches */}
-                  {/* Habit Accent Color Picker */}
+                  {/* Habit Color Picker */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
-                      Accent Color
+                      Color
                     </label>
-                    <div
-                      className="flex items-center gap-3 bg-black/30 p-2.5 rounded-xl border border-white/8 overflow-x-auto no-scrollbar scroll-smooth"
-                      style={{ touchAction: 'pan-x' }}
-                      onWheel={(e) => {
-                        if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
-                      }}
-                    >
+                    <div className="flex items-center gap-3 bg-black/25 p-2.5 rounded-xl border border-white/8">
                       {habitColors.map((c) => (
                         <button
                           key={c.hex}
@@ -760,105 +763,113 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                             feedback.playClick();
                             setHabitColor(c.hex);
                           }}
+                          aria-label={c.name}
+                          aria-pressed={habitColor === c.hex}
                           className={`w-7 h-7 rounded-full transition-transform pressable cursor-pointer shrink-0 ${
-                            habitColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-60 hover:opacity-100'
+                            habitColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-65 hover:opacity-100'
                           }`}
                           style={{ backgroundColor: c.hex }}
-                          title={c.name}
                         />
                       ))}
-                      <span className="text-xs text-zinc-400 font-mono ml-auto shrink-0">
-                        {habitColors.find((c) => c.hex === habitColor)?.name || 'Custom'}
-                      </span>
                     </div>
                   </div>
 
-                  {/* Habit Daily Reminders Configuration */}
-                  <div className="solid-card p-3 rounded-xl flex flex-col gap-2.5 border bg-white/[0.01]">
+                  {/* Habit Daily Reminders */}
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/8 flex flex-col gap-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Bell className={`w-4 h-4 ${habitReminderEnabled ? 'text-amber-400' : 'text-zinc-500'}`} />
+                        <Bell className={`w-4 h-4 ${habitReminderEnabled ? 'text-amber-400' : 'text-zinc-400'}`} />
                         <span className="text-xs font-bold text-zinc-200">Daily Reminders</span>
                       </div>
                       <button
                         type="button"
+                        role="switch"
+                        aria-label="Enable daily reminders"
+                        aria-checked={habitReminderEnabled}
                         onClick={handleToggleHabitReminder}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                          habitReminderEnabled
-                            ? 'text-white shadow-md'
-                            : 'bg-white/[0.05] text-zinc-400 hover:text-zinc-200'
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer flex items-center pressable ${
+                          habitReminderEnabled ? 'bg-amber-500' : 'bg-white/14'
                         }`}
-                        style={{
-                          backgroundColor: habitReminderEnabled ? 'var(--accent-primary)' : undefined,
-                        }}
                       >
-                        {habitReminderEnabled ? 'Enabled' : 'Off'}
+                        <motion.div
+                          initial={false}
+                          animate={{ x: habitReminderEnabled ? 20 : 0 }}
+                          transition={SIGNATURE_TRANSITIONS.micro}
+                          className="w-5 h-5 rounded-full bg-white shadow-sm"
+                        />
                       </button>
                     </div>
 
-                    {habitReminderEnabled && (
-                      <div className="pt-2 hairline-t flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] text-zinc-400 font-mono">Daily Frequency:</span>
-                          <div className="flex items-center gap-1">
-                            {[1, 2, 3, 4, 5].map((freq) => (
-                              <button
-                                key={freq}
-                                type="button"
-                                onClick={() => handleSelectHabitFreq(freq)}
-                                className={`w-7 h-7 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
-                                  habitReminderFreq === freq
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
-                                    : 'bg-white/[0.04] text-zinc-400 hover:text-white border border-white/6'
-                                }`}
-                              >
-                                {freq}x
-                              </button>
+                    <AnimatePresence initial={false}>
+                      {habitReminderEnabled && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={SIGNATURE_TRANSITIONS.overlay}
+                          className="pt-2 hairline-t flex flex-col gap-3"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] text-zinc-400 font-mono">Times/day:</span>
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((freq) => (
+                                <button
+                                  key={freq}
+                                  type="button"
+                                  onClick={() => handleSelectHabitFreq(freq)}
+                                  className={`w-7 h-7 rounded-lg text-xs font-mono font-bold transition-colors pressable cursor-pointer ${
+                                    habitReminderFreq === freq
+                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                      : 'bg-white/[0.04] text-zinc-400 hover:text-white border border-white/8'
+                                  }`}
+                                >
+                                  {freq}x
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col gap-2">
+                            {habitReminderTimes.map((timeStr, idx) => (
+                              <div key={idx} className="flex items-center gap-2">
+                                <span className="w-6 text-[11px] font-mono text-zinc-400 font-bold text-center shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <div className="flex-1">
+                                  <CustomTimePicker
+                                    value={timeStr || '09:00'}
+                                    onChange={(newTime) => handleUpdateHabitTimeSlot(idx, newTime)}
+                                    placeholder="09:00 AM"
+                                    align="right"
+                                  />
+                                </div>
+                                {habitReminderTimes.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveHabitTimeSlot(idx)}
+                                    aria-label="Remove reminder time"
+                                    className="p-2 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors pressable cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             ))}
                           </div>
-                        </div>
 
-                        {/* Configured Time Slots */}
-                        <div className="flex flex-col gap-2">
-                          {habitReminderTimes.map((timeStr, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <span className="w-7 text-[11px] font-mono text-zinc-400 font-bold text-center shrink-0">
-                                #{idx + 1}
-                              </span>
-                              <div className="flex-1">
-                                <CustomTimePicker
-                                  value={timeStr || '09:00'}
-                                  onChange={(newTime) => handleUpdateHabitTimeSlot(idx, newTime)}
-                                  placeholder="09:00 AM"
-                                  align="right"
-                                />
-                              </div>
-                              {habitReminderTimes.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveHabitTimeSlot(idx)}
-                                  className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                                  title="Remove slot"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        {habitReminderTimes.length < 5 && (
-                          <button
-                            type="button"
-                            onClick={handleAddHabitTimeSlot}
-                            className="self-start flex items-center gap-1.5 text-[11px] font-bold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer py-1"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Add Daily Alert Slot ({habitReminderTimes.length}/5)</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
+                          {habitReminderTimes.length < 5 && (
+                            <button
+                              type="button"
+                              onClick={handleAddHabitTimeSlot}
+                              className="self-start flex items-center gap-1.5 text-[11px] font-bold text-amber-400 hover:text-amber-300 transition-colors pressable cursor-pointer py-1"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add time ({habitReminderTimes.length}/5)</span>
+                            </button>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
               </div>
               )}
@@ -881,13 +892,13 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                           setTxType('expense');
                           setTxCategory('Food & Dining');
                         }}
-                        className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                        className={`py-2 rounded-lg text-xs font-bold transition-colors pressable cursor-pointer ${
                           txType === 'expense'
-                            ? 'bg-rose-500 text-white shadow-md'
+                            ? 'bg-rose-500 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
-                        Expense (-)
+                        Expense
                       </button>
                       <button
                         type="button"
@@ -896,13 +907,13 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                           setTxType('income');
                           setTxCategory('Salary');
                         }}
-                        className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                        className={`py-2 rounded-lg text-xs font-bold transition-colors pressable cursor-pointer ${
                           txType === 'income'
-                            ? 'bg-emerald-500 text-white shadow-md'
+                            ? 'bg-emerald-500 text-white'
                             : 'text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
-                        Income (+)
+                        Income
                       </button>
                     </div>
                   </div>
@@ -910,10 +921,14 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   {/* Amount Input */}
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider font-mono">
-                      Amount ({settings.currency})
+                      Amount
                     </label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 font-mono text-base font-bold">
+                    <div
+                      className={`flex items-center h-11 px-3.5 rounded-xl solid-input gap-2 ${
+                        validationError && activeType === 'finance' ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
+                      }`}
+                    >
+                      <span className="text-zinc-400 font-mono text-base font-bold shrink-0">
                         {settings.currency}
                       </span>
                       <input
@@ -926,9 +941,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                           setTxAmount(e.target.value);
                           if (validationError) setValidationError(null);
                         }}
-                        className={`w-full h-11 pl-8 pr-3.5 rounded-xl solid-input text-base font-mono font-bold text-white placeholder-zinc-500 focus:outline-none transition-all ${
-                          validationError && activeType === 'finance' ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
-                        }`}
+                        className="flex-1 min-w-0 bg-transparent text-base font-mono font-bold tabular-nums text-white placeholder-zinc-400 focus:outline-none"
                       />
                     </div>
                     <AnimatePresence>
@@ -937,9 +950,9 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                           initial={{ opacity: 0, y: -4, scale: 0.98 }}
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                          className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                          transition={SIGNATURE_TRANSITIONS.micro}
+                          className="mt-1 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold"
                         >
-                          <span className="shrink-0 text-sm">💀</span>
                           <span>{validationError}</span>
                         </motion.div>
                       )}
@@ -997,27 +1010,21 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
               )}
 
               {/* Bottom Footer Actions */}
-              <div className="flex items-center justify-between pt-3 hairline-t shrink-0">
-                <span className="text-[11px] text-zinc-500 font-mono hidden sm:inline">
-                  ESC to dismiss
-                </span>
-
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
+              <div className="flex items-center justify-end pt-3 hairline-t shrink-0">
+                <button
                   type="submit"
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs pressable shadow-lg ml-auto cursor-pointer"
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-xs pressable cursor-pointer"
                   style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   <span>
                     {activeType === 'task'
-                      ? 'Create Objective'
+                      ? 'Add Task'
                       : activeType === 'habit'
-                      ? 'Establish Routine'
-                      : 'Log Record'}
+                      ? 'Add Habit'
+                      : 'Save Entry'}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </motion.button>
+                </button>
               </div>
             </form>
     </>

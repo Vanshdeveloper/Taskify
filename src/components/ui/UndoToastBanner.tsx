@@ -21,7 +21,7 @@ export const UndoToastBanner: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.95 }}
             transition={SPRING_PILL}
-            className="pointer-events-auto max-w-sm w-auto min-w-[240px] rounded-full pl-4 pr-2 py-2 flex items-center justify-between gap-3 border shadow-[0_14px_34px_-8px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+            className="pointer-events-auto max-w-sm w-auto min-w-[240px] rounded-full pl-4 pr-2 py-2 flex items-center justify-between gap-3 border shadow-[0_14px_34px_-8px_rgba(0,0,0,0.65)]"
             style={{
               backgroundColor: 'color-mix(in srgb, var(--bg-card) 94%, black 6%)',
               borderColor: 'var(--border-card, rgba(255, 255, 255, 0.16))',
@@ -55,7 +55,7 @@ export const UndoToastBanner: React.FC = () => {
                   feedback.playClick();
                   undoToastStore.dismiss(toast.id);
                 }}
-                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/10 pressable transition-colors cursor-pointer"
                 style={{ color: 'var(--text-secondary)' }}
                 aria-label="Dismiss notification"
               >

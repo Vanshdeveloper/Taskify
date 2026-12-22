@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { addDaysToLocalDate, formatLocalDate } from '../../db';
 import { useTodayString } from '../../hooks/useTodayString';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface CalendarStripProps {
   selectedDate: string; // YYYY-MM-DD
@@ -51,15 +52,18 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
     year: 'numeric',
   });
 
-  // Auto-scroll selected button into center view smoothly on mount and date change
+  // Center the selected day inside ONLY this strip (never scrollIntoView, which drags parent tabs/page horizontally)
   useEffect(() => {
-    if (activeButtonRef.current && scrollContainerRef.current) {
-      activeButtonRef.current.scrollIntoView({
-        behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest',
-      });
-    }
+    const container = scrollContainerRef.current;
+    const button = activeButtonRef.current;
+    if (!container || !button) return;
+    const containerRect = container.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    const deltaToCenter =
+      buttonRect.left - containerRect.left - (containerRect.width - buttonRect.width) / 2;
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+    const targetLeft = Math.max(0, Math.min(maxScroll, container.scrollLeft + deltaToCenter));
+    container.scrollTo({ left: targetLeft, behavior: 'smooth' });
   }, [selectedDate]);
 
   const handlePrevDay = () => {
@@ -78,8 +82,9 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
           <button
             type="button"
             onClick={handlePrevDay}
-            className="p-1 rounded-lg text-zinc-500 hover:text-white pressable"
+            className="p-1 rounded-lg text-zinc-400 hover:text-white pressable transition-colors cursor-pointer"
             title="Previous Day"
+            aria-label="Previous Day"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -91,28 +96,35 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
           <button
             type="button"
             onClick={handleNextDay}
-            className="p-1 rounded-lg text-zinc-500 hover:text-white pressable"
+            className="p-1 rounded-lg text-zinc-400 hover:text-white pressable transition-colors cursor-pointer"
             title="Next Day"
+            aria-label="Next Day"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {selectedDate !== todayStr && (
-          <button
-            type="button"
-            onClick={() => onSelectDate(todayStr)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold pressable transition-colors border"
-            style={{
-              backgroundColor: 'rgba(242, 106, 54, 0.15)',
-              borderColor: 'rgba(242, 106, 54, 0.3)',
-              color: 'var(--accent-primary)',
-            }}
-          >
-            <RotateCcw className="w-2.5 h-2.5" />
-            <span>Back to Today</span>
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {selectedDate !== todayStr && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              transition={SIGNATURE_TRANSITIONS.micro}
+              onClick={() => onSelectDate(todayStr)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold pressable transition-colors border cursor-pointer"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--accent-primary) 15%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--accent-primary) 30%, transparent)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              <span>Today</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Horizontal Scrollable Day Strip with Auto-centering */}
@@ -128,14 +140,13 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
         {days.map((item) => {
           const isSelected = item.dateStr === selectedDate;
           return (
-            <motion.button
+            <button
               key={item.dateStr}
               ref={isSelected ? activeButtonRef : undefined}
               type="button"
               data-no-swipe="true"
-              whileTap={{ scale: 0.94 }}
               onClick={() => onSelectDate(item.dateStr)}
-              className={`flex flex-col items-center justify-center min-w-[3.35rem] h-[4.5rem] px-2 rounded-2xl pressable transition-all relative shrink-0 overflow-hidden calendar-day-card ${
+              className={`flex flex-col items-center justify-center min-w-[3.35rem] h-[4.5rem] px-2 rounded-2xl pressable transition-colors relative shrink-0 overflow-hidden calendar-day-card cursor-pointer ${
                 isSelected
                   ? 'glass-expo-accent text-white font-bold'
                   : 'bg-white/[0.03] hover:bg-white/[0.07] text-zinc-400 border border-white/6 hover:border-white/12'
@@ -149,13 +160,13 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
                         ? 'text-white'
                         : 'text-amber-400 font-extrabold'
                       : isSelected
-                      ? 'text-white/80'
-                      : 'text-zinc-500'
+                      ? 'text-white/85'
+                      : 'text-zinc-400'
                   }`}
                 >
                   {item.isToday ? 'Today' : item.dayLabel}
                 </span>
-                <span className="text-sm font-bold tracking-tight font-mono leading-none mt-1.5">
+                <span className="text-sm font-bold tracking-tight font-mono tabular-nums leading-none mt-1.5">
                   {item.dayNum}
                 </span>
               </div>
@@ -171,7 +182,7 @@ export const CalendarStrip: React.FC<CalendarStripProps> = ({
                   />
                 )}
               </div>
-            </motion.button>
+            </button>
           );
         })}
       </div>

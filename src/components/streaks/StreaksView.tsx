@@ -1,48 +1,43 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Flame,
   Shield,
+  ShieldCheck,
   Trophy,
   Award,
   Zap,
   Crown,
+  Gem,
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { db } from '../../db';
+import { useTodayString } from '../../hooks/useTodayString';
 import { StreakHeatmap } from '../habits/StreakHeatmap';
 import { feedback } from '../../utils/feedback';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { GlassButton } from '../glassyui/GlassButton';
-import { SPRING_PILL } from '../../utils/motion';
+import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
+import { SPRING_PILL, SIGNATURE_TRANSITIONS } from '../../utils/motion';
 
 interface StreaksViewProps {
   onClose?: () => void;
 }
 
 export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
-  const { habits, habitLogs, setActiveTab, getHabitStreak } = useApp();
+  const { habits, habitLogs, setActiveTab, getHabitStreak, freezeShields, frozenDates, activateFreezeShield } = useApp();
+  const todayStr = useTodayString();
+  const isTodayProtected = frozenDates.includes(todayStr);
 
   const [activeSection, setActiveSection] = useState<'pure' | 'lab'>('pure');
-  const [freezeShields, setFreezeShields] = useState(2);
   const [shieldNotice, setShieldNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPerfTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
 
   useEffect(() => {
-    let mounted = true;
-    db.settings
-      .get('freezeShields')
-      .then((entry) => {
-        if (mounted && typeof entry?.value === 'number') {
-          setFreezeShields(entry.value);
-        }
-      })
-      .catch(() => {});
     return () => {
-      mounted = false;
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, []);
@@ -55,36 +50,43 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
   const maxStreak = habitStreaks.reduce((max, h) => Math.max(max, h.streak), 0);
   const totalCheckIns = habitLogs.filter((l) => l.completed).length;
 
-  // Determine Hall of Fame Rank
   const getRank = (streak: number) => {
     if (streak >= 60)
-      return { title: 'Diamond Titan', tier: 'Diamond', color: '#38bdf8', icon: '💎', nextThreshold: 100 };
+      return { tier: 'Diamond', color: '#38bdf8', Icon: Gem, nextThreshold: 100 };
     if (streak >= 21)
-      return { title: 'Gold Champion', tier: 'Gold', color: '#e5a42f', icon: '🥇', nextThreshold: 60 };
+      return { tier: 'Gold', color: '#e5a42f', Icon: Trophy, nextThreshold: 60 };
     if (streak >= 7)
-      return { title: 'Silver Striker', tier: 'Silver', color: '#94a3b8', icon: '🥈', nextThreshold: 21 };
-    return { title: 'Bronze Pioneer', tier: 'Bronze', color: '#f26a36', icon: '🥉', nextThreshold: 7 };
+      return { tier: 'Silver', color: '#94a3b8', Icon: Award, nextThreshold: 21 };
+    return { tier: 'Bronze', color: 'var(--accent-primary)', Icon: Flame, nextThreshold: 7 };
   };
 
   const currentRank = getRank(maxStreak);
+  const RankIcon = currentRank.Icon;
   const rankProgress = Math.min(100, Math.round((maxStreak / currentRank.nextThreshold) * 100));
 
   const handleUseShield = async () => {
-    if (freezeShields <= 0) return;
+    const result = await activateFreezeShield(todayStr);
+    if (!result.ok) {
+      if (result.reason === 'already-protected') {
+        setShieldNotice('Today is already protected.');
+      } else {
+        setShieldNotice('No Freeze Shields left.');
+      }
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = setTimeout(() => setShieldNotice(null), 3000);
+      return;
+    }
     feedback.playSuccessChime();
-    const next = Math.max(0, freezeShields - 1);
-    setFreezeShields(next);
-    await db.settings.put({ key: 'freezeShields', value: next }).catch(() => {});
-    setShieldNotice('Streak Freeze Shield activated! Today is protected.');
+    setShieldNotice('Freeze Shield active. Today is protected.');
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setShieldNotice(null), 3000);
   };
 
   const milestones = [
-    { title: '7-Day Ignition', days: 7, desc: 'Ignite atomic momentum with a 7-day run', icon: Award, unlocked: maxStreak >= 7 },
-    { title: '21-Day Habit Loop', days: 21, desc: 'Lock routine into neuroplastic habituation', icon: Trophy, unlocked: maxStreak >= 21 },
-    { title: '50-Day Momentum Titan', days: 50, desc: 'Unshakable discipline sustained over half a century', icon: Zap, unlocked: maxStreak >= 50 },
-    { title: '100-Day Centurion', days: 100, desc: 'Elite consistency hall of fame induction', icon: Crown, unlocked: maxStreak >= 100 },
+    { title: '7-Day Streak', days: 7, desc: 'One full week consistent', icon: Award, unlocked: maxStreak >= 7 },
+    { title: '21-Day Streak', days: 21, desc: 'Three straight weeks', icon: Trophy, unlocked: maxStreak >= 21 },
+    { title: '50-Day Streak', days: 50, desc: '50 days running', icon: Zap, unlocked: maxStreak >= 50 },
+    { title: '100-Day Streak', days: 100, desc: '100 consecutive days', icon: Crown, unlocked: maxStreak >= 100 },
   ];
 
   const handleBack = () => {
@@ -121,13 +123,13 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
           >
             {activeSection === 'pure' && (
               <motion.div
-                layoutId="streaksTabPill"
+                layoutId={isPerfTier ? undefined : 'streaksTabPill'}
                 transition={SPRING_PILL}
                 className="absolute inset-0 rounded-lg segmented-thumb-active"
               />
             )}
             <Flame className="w-3.5 h-3.5 fill-current relative z-10 text-amber-400 shrink-0" />
-            <span className="relative z-10">Pure Streak</span>
+            <span className="relative z-10">Streak</span>
           </button>
 
           <button
@@ -142,283 +144,279 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
           >
             {activeSection === 'lab' && (
               <motion.div
-                layoutId="streaksTabPill"
+                layoutId={isPerfTier ? undefined : 'streaksTabPill'}
                 transition={SPRING_PILL}
                 className="absolute inset-0 rounded-lg segmented-thumb-active"
               />
             )}
             <Zap className="w-3.5 h-3.5 relative z-10 text-sky-400 shrink-0" />
-            <span className="relative z-10">Lab & Heatmap</span>
+            <span className="relative z-10">Heatmap</span>
           </button>
         </div>
       </div>
 
-      {/* Main Horizontally Switchable / Swipeable Sections */}
+      {/* Main Sections */}
       <div className="relative overflow-hidden w-full flex-1">
-        <AnimatePresence mode="popLayout">
-          {activeSection === 'pure' ? (
-            /* ========================================================
-               SECTION 1: UNREAL GRAPHICS PURE STREAK
-               ======================================================== */
-            <motion.div
-              key="pure-section"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="solid-card p-6 sm:p-12 min-h-[480px] flex flex-col items-center justify-between text-center relative overflow-hidden shadow-2xl border"
+        {activeSection === 'pure' ? (
+          <motion.div
+            key="pure-section"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="solid-card p-6 sm:p-12 min-h-[460px] flex flex-col items-center justify-between text-center relative overflow-hidden shadow-2xl border"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-card)',
+            }}
+          >
+            <div
+              className="absolute inset-0 pointer-events-none opacity-15"
               style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border-card)',
+                background:
+                  'radial-gradient(circle at 50% 50%, var(--accent-primary) 0%, transparent 65%)',
               }}
-            >
-              {/* Concentric Subtle Radiant Flame Core (Hardware-accelerated) */}
+            />
+
+            {/* Rank Pill */}
+            <div className="relative z-10 max-w-full flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/12 bg-black/35 whitespace-nowrap">
+              <RankIcon className="w-3.5 h-3.5 shrink-0" style={{ color: currentRank.color }} />
+              <span className="text-[11px] font-mono font-semibold text-zinc-200">
+                {currentRank.tier} Tier
+              </span>
+            </div>
+
+            {/* Monumental Streak Numeral */}
+            <div className="relative z-10 flex flex-col items-center my-auto py-6">
               <div
-                className="absolute inset-0 pointer-events-none opacity-20"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center border mb-4"
                 style={{
-                  background:
-                    'radial-gradient(circle at 50% 50%, var(--accent-primary) 0%, transparent 65%)',
+                  backgroundColor: `color-mix(in srgb, ${currentRank.color} 14%, transparent)`,
+                  borderColor: `color-mix(in srgb, ${currentRank.color} 28%, transparent)`,
+                  color: currentRank.color,
                 }}
-              />
+              >
+                <RankIcon className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
+              </div>
 
-              {/* Status Pill */}
-              <div className="relative z-10 max-w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full border border-white/12 bg-black/40 whitespace-nowrap">
-                <Flame className="w-3.5 h-3.5 text-amber-500 fill-current shrink-0" />
-                <span className="text-[10px] sm:text-xs font-mono font-bold tracking-wider sm:tracking-widest uppercase text-white shrink-0">
-                  ACTIVE MOMENTUM
-                </span>
-                <span className="text-zinc-500 shrink-0">•</span>
-                <span className="text-[10px] sm:text-xs font-mono text-zinc-300 truncate">
-                  {currentRank.title}
+              <span className="font-display text-8xl sm:text-9xl font-black tracking-tight select-none text-white tabular-nums leading-none">
+                <NumberTicker value={maxStreak} />
+              </span>
+
+              <span className="font-display text-base sm:text-lg font-bold tracking-wider text-zinc-300 uppercase mt-3">
+                Day Streak
+              </span>
+              <span className="font-mono text-xs text-zinc-400 mt-1 tabular-nums">
+                {totalCheckIns} check-ins logged
+              </span>
+            </div>
+
+            {/* Bottom Row */}
+            <div className="relative z-10 w-full flex items-center justify-between gap-3 pt-4 hairline-t">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono text-zinc-400 whitespace-nowrap min-w-0">
+                <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="truncate">
+                  {freezeShields} Shield{freezeShields === 1 ? '' : 's'}
                 </span>
               </div>
 
-              {/* Monumental Streak Numeral & Precision Crest */}
-              <div className="relative z-10 flex flex-col items-center my-auto py-6">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl glassy-ios-surface flex items-center justify-center text-2xl sm:text-3xl shadow-xl border mb-3">
-                  {currentRank.icon}
-                </div>
-
-                {/* Monumental Number */}
-                <div className="relative flex items-center justify-center">
-                  <span
-                    className="font-display text-8xl sm:text-9xl font-black tracking-tight select-none text-white drop-shadow-[0_8px_30px_rgba(242,106,54,0.4)]"
-                  >
-                    <NumberTicker value={maxStreak} />
-                  </span>
-                </div>
-
-                <span className="font-display text-lg sm:text-xl font-bold tracking-wider text-zinc-300 uppercase mt-2">
-                  Days Unbroken Run
-                </span>
-                <span className="font-mono text-xs text-zinc-500 mt-1">
-                  {totalCheckIns} Total Life Routines Recorded
-                </span>
-              </div>
-
-              {/* Bottom Quick Swipe Action */}
-              <div className="relative z-10 w-full flex items-center justify-between gap-3 pt-4 hairline-t">
-                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono text-zinc-400 whitespace-nowrap min-w-0">
-                  <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate">
-                    {freezeShields} Shield{freezeShields === 1 ? '' : 's'}
-                    <span className="hidden sm:inline"> Available</span>
-                  </span>
-                </div>
-
-                <GlassButton
-                  size="sm"
-                  variant="prominent"
-                  onClick={() => {
-                    feedback.playClick();
-                    setActiveSection('lab');
-                  }}
-                  className="h-9 px-3.5 sm:px-4 rounded-full text-xs whitespace-nowrap shrink-0"
-                >
-                  <span>Lab & Heatmap</span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                </GlassButton>
-              </div>
-            </motion.div>
-          ) : (
-            /* ========================================================
-               SECTION 2: CONSISTENCY LAB, HEATMAP, RANK & SHIELDS
-               ======================================================== */
-            <motion.div
-              key="lab-section"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="flex flex-col gap-5 w-full"
-            >
-              {/* Notice Banner */}
+              <GlassButton
+                size="sm"
+                variant="prominent"
+                onClick={() => {
+                  feedback.playClick();
+                  setActiveSection('lab');
+                }}
+                className="h-9 px-3.5 sm:px-4 rounded-full text-xs whitespace-nowrap shrink-0"
+              >
+                <span>View Heatmap</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </GlassButton>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="lab-section"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="flex flex-col gap-5 w-full"
+          >
+            {/* Notice Banner */}
+            <AnimatePresence initial={false}>
               {shieldNotice && (
                 <motion.div
-                  initial={{ opacity: 0, y: -8 }}
+                  initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
                   className="p-3.5 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-medium flex items-center gap-2"
                 >
                   <Shield className="w-4 h-4 text-sky-400 shrink-0" />
                   <span>{shieldNotice}</span>
                 </motion.div>
               )}
+            </AnimatePresence>
 
-              {/* Bento Grid: Rank Progress (7 cols) + Freeze Shield (5 cols) */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                {/* Tier Progression Hero Card (7 cols) */}
-                <div
-                  className="md:col-span-7 solid-card p-5 sm:p-6 flex flex-col justify-between"
-                  style={{ backgroundColor: 'var(--bg-card)' }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Flame className="w-4 h-4 text-amber-500" />
-                      <span className="font-display text-sm font-bold text-white">
-                        Tier Momentum Progress
-                      </span>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-amber-400">
-                      {maxStreak} / {currentRank.nextThreshold} Days
-                    </span>
-                  </div>
-
-                  <div className="my-5 flex items-baseline justify-between flex-wrap gap-2">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-display text-5xl sm:text-6xl font-black text-white tracking-tight">
-                        {maxStreak}
-                      </span>
-                      <span className="text-sm font-mono text-zinc-400">Day Record Run</span>
-                    </div>
-                    <div className="px-3 py-1 rounded-full bg-white/[0.04] border border-white/8 text-xs font-mono text-zinc-300">
-                      {totalCheckIns} Total Logs
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5 font-mono">
-                      <span>Progress to {currentRank.tier === 'Diamond' ? 'Maximum' : 'next tier'}</span>
-                      <span className="font-bold text-white">{rankProgress}%</span>
-                    </div>
-                    <div className="w-full bg-black/40 rounded-full h-2 overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${rankProgress}%` }}
-                        transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-                        className="h-full rounded-full"
-                        style={{ backgroundColor: 'var(--accent-primary)' }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Freeze Shield Power-Up Card (5 cols) */}
-                <div
-                  className="md:col-span-5 solid-card p-5 sm:p-6 flex flex-col justify-between"
-                  style={{ backgroundColor: 'var(--bg-card)' }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-sky-400" />
-                      <span className="font-display text-sm font-bold text-white">
-                        Streak Freeze Shield
-                      </span>
-                    </div>
-                    <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/25">
-                      {freezeShields} available
-                    </span>
-                  </div>
-
-                  <div className="my-4">
-                    <p className="text-xs text-zinc-400 leading-relaxed font-body">
-                      Shield your consistency. If you miss a routine day, an active shield prevents streak reset.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={freezeShields <= 0}
-                    onClick={handleUseShield}
-                    className="w-full py-2.5 rounded-xl font-bold text-xs pressable transition-all flex items-center justify-center gap-2 disabled:opacity-30 border"
-                    style={{
-                      backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                      borderColor: 'rgba(56, 189, 248, 0.35)',
-                      color: '#38bdf8',
-                    }}
-                  >
-                    <Shield className="w-4 h-4" />
-                    <span>{freezeShields > 0 ? 'Activate Shield For Today' : 'No Shields Left'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 14-Week GitHub Style Heatmap Grid */}
-              <StreakHeatmap
-                habitLogs={habitLogs}
-                habitTitle="14-Week Consistency"
-                accentColor="var(--accent-primary)"
-              />
-
-              {/* Milestone Achievements Grid */}
-              <div className="solid-card p-5 sm:p-6 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg-card)' }}>
+            {/* Bento Grid: Rank Progress (7 cols) + Freeze Shield (5 cols) */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              {/* Tier Progression Card */}
+              <div
+                className="md:col-span-7 solid-card p-5 sm:p-6 flex flex-col justify-between"
+                style={{ backgroundColor: 'var(--bg-card)' }}
+              >
                 <div className="flex items-center justify-between">
-                  <span className="font-display font-bold text-sm text-white">
-                    Milestone Badges
-                  </span>
-                  <span className="text-xs font-mono text-zinc-400">
-                    {milestones.filter((m) => m.unlocked).length} / {milestones.length} Unlocked
+                  <div className="flex items-center gap-2">
+                    <Flame className="w-4 h-4 text-amber-500" />
+                    <span className="font-display text-sm font-bold text-white">
+                      Rank Progress
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-amber-400 tabular-nums">
+                    {maxStreak} / {currentRank.nextThreshold} days
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {milestones.map((m) => {
-                    const Icon = m.icon;
-                    return (
-                      <div
-                        key={m.days}
-                        className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all ${
-                          m.unlocked
-                            ? 'bg-white/[0.04] border-white/12'
-                            : 'bg-black/20 border-white/5 opacity-40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm border"
-                            style={{
-                              backgroundColor: m.unlocked ? 'rgba(242, 106, 54, 0.2)' : 'rgba(255, 255, 255, 0.04)',
-                              color: m.unlocked ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                              borderColor: m.unlocked ? 'rgba(242, 106, 54, 0.35)' : 'rgba(255, 255, 255, 0.08)',
-                            }}
-                          >
-                            <Icon className="w-4 h-4" />
-                          </div>
+                <div className="my-5 flex items-baseline justify-between flex-wrap gap-2">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-5xl sm:text-6xl font-black text-white tracking-tight tabular-nums">
+                      {maxStreak}
+                    </span>
+                    <span className="text-sm font-mono text-zinc-400">days</span>
+                  </div>
+                  <div className="px-3 py-1 rounded-full bg-white/[0.04] border border-white/8 text-xs font-mono text-zinc-300 tabular-nums">
+                    {totalCheckIns} check-ins
+                  </div>
+                </div>
 
-                          {m.unlocked && (
-                            <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1 font-mono">
-                              <CheckCircle2 className="w-3 h-3" />
-                              UNLOCKED
-                            </span>
-                          )}
-                        </div>
-
-                        <div>
-                          <span className="font-display font-bold text-xs text-white block">
-                            {m.title}
-                          </span>
-                          <p className="text-[11px] text-zinc-400 mt-0.5 leading-tight font-body">
-                            {m.desc}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div>
+                  <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5 font-mono">
+                    <span>{currentRank.tier === 'Diamond' ? 'Top tier' : 'Next tier'}</span>
+                    <span className="font-bold text-white tabular-nums">{rankProgress}%</span>
+                  </div>
+                  <div className="w-full bg-black/40 rounded-full h-2 overflow-hidden">
+                    <motion.div
+                      initial={false}
+                      animate={{ scaleX: rankProgress / 100 }}
+                      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                      className="h-full w-full rounded-full origin-left"
+                      style={{ backgroundColor: 'var(--accent-primary)' }}
+                    />
+                  </div>
                 </div>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+
+              {/* Freeze Shield Card */}
+              <div
+                className="md:col-span-5 solid-card p-5 sm:p-6 flex flex-col justify-between"
+                style={{ backgroundColor: 'var(--bg-card)' }}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-sky-400" />
+                    <span className="font-display text-sm font-bold text-white">
+                      Freeze Shield
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/25 tabular-nums">
+                    {freezeShields} left
+                  </span>
+                </div>
+
+                <div className="my-4">
+                  <p className="text-xs text-zinc-400 leading-relaxed font-body">
+                    Protect today if you miss a habit.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={freezeShields <= 0 || isTodayProtected}
+                  onClick={handleUseShield}
+                  className="w-full py-2.5 rounded-xl font-bold text-xs pressable transition-colors flex items-center justify-center gap-2 disabled:opacity-60 border cursor-pointer disabled:cursor-default"
+                  style={{
+                    backgroundColor: isTodayProtected ? 'rgba(16, 185, 129, 0.14)' : 'rgba(56, 189, 248, 0.15)',
+                    borderColor: isTodayProtected ? 'rgba(16, 185, 129, 0.35)' : 'rgba(56, 189, 248, 0.35)',
+                    color: isTodayProtected ? '#34d399' : '#38bdf8',
+                  }}
+                >
+                  {isTodayProtected ? <ShieldCheck className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
+                  <span>
+                    {isTodayProtected
+                      ? 'Protected Today'
+                      : freezeShields > 0
+                      ? 'Use Shield Today'
+                      : 'No Shields Left'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 14-Week Heatmap Grid */}
+            <StreakHeatmap
+              habitLogs={habitLogs}
+              habitTitle="14-Week Consistency"
+              accentColor="var(--accent-primary)"
+            />
+
+            {/* Milestones Grid */}
+            <div className="solid-card p-5 sm:p-6 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg-card)' }}>
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-white">
+                  Milestones
+                </span>
+                <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                  {milestones.filter((m) => m.unlocked).length} / {milestones.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {milestones.map((m) => {
+                  const Icon = m.icon;
+                  return (
+                    <div
+                      key={m.days}
+                      className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-colors ${
+                        m.unlocked
+                          ? 'bg-white/[0.04] border-white/14'
+                          : 'bg-black/25 border-white/8'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div
+                          className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm border"
+                          style={{
+                            backgroundColor: m.unlocked
+                              ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
+                              : 'rgba(255, 255, 255, 0.04)',
+                            color: m.unlocked ? 'var(--accent-primary)' : 'rgb(161, 161, 170)',
+                            borderColor: m.unlocked
+                              ? 'color-mix(in srgb, var(--accent-primary) 32%, transparent)'
+                              : 'rgba(255, 255, 255, 0.1)',
+                          }}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+
+                        {m.unlocked && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-label="Unlocked" />
+                        )}
+                      </div>
+
+                      <div>
+                        <span className={`font-display font-bold text-xs block ${m.unlocked ? 'text-white' : 'text-zinc-300'}`}>
+                          {m.title}
+                        </span>
+                        <p className="text-[11px] text-zinc-400 mt-0.5 leading-tight font-body">
+                          {m.desc}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </motion.div>
+        )}
       </div>
     </div>
   );

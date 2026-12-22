@@ -19,122 +19,71 @@ export interface PokeMessage {
  * Perfectly spaced every 2 hours from 09:30 AM to 09:30 PM.
  */
 export const DAILY_POKE_SCHEDULE = [
-  { time: '09:30', hour: 9, minute: 30, slotId: 'morning-kickoff', label: 'Morning Ignition' },
+  { time: '09:30', hour: 9, minute: 30, slotId: 'morning-kickoff', label: 'Morning Check-in' },
   { time: '11:30', hour: 11, minute: 30, slotId: 'mid-morning', label: 'Mid-Morning Focus' },
-  { time: '13:30', hour: 13, minute: 30, slotId: 'post-lunch', label: 'Post-Lunch Push' },
-  { time: '15:30', hour: 15, minute: 30, slotId: 'afternoon-slump', label: 'Afternoon Slump Buster' },
-  { time: '17:30', hour: 17, minute: 30, slotId: 'evening-wrap', label: 'Evening Momentum' },
+  { time: '13:30', hour: 13, minute: 30, slotId: 'post-lunch', label: 'Afternoon Focus' },
+  { time: '15:30', hour: 15, minute: 30, slotId: 'afternoon-slump', label: 'Mid-Afternoon Check-in' },
+  { time: '17:30', hour: 17, minute: 30, slotId: 'evening-wrap', label: 'Late Afternoon Wrap' },
   { time: '19:30', hour: 19, minute: 30, slotId: 'evening-review', label: 'Evening Review' },
-  { time: '21:30', hour: 21, minute: 30, slotId: 'night-reflection', label: 'Night Reflection' },
+  { time: '21:30', hour: 21, minute: 30, slotId: 'night-reflection', label: 'Night Wrap-Up' },
 ] as const;
 
 export const DAILY_POKE_TIMES: readonly string[] = DAILY_POKE_SCHEDULE.map((s) => s.time);
 
 const PENDING_TASKS_POKES = [
   (name: string, pending: number, topTask?: string) => ({
-    emoji: '🛑',
-    title: 'Stop doing the other things!',
+    emoji: '',
+    title: 'Back to your focus',
     body: topTask
-      ? `Hey ${name}, put down the distractions and complete "${topTask}"! You've got ${pending} tasks waiting.`
-      : `Hey ${name}, stop doing other things and complete this task! You have ${pending} pending objectives waiting.`,
+      ? `${name}, "${topTask}" is next. ${pending} open today.`
+      : `${name}, you have ${pending} open ${pending === 1 ? 'task' : 'tasks'} today.`,
+  }),
+  (name: string, pending: number, topTask?: string) => ({
+    emoji: '',
+    title: 'Quick focus check',
+    body: topTask
+      ? `Make progress on "${topTask}", ${name}.`
+      : `Pick one of your ${pending} open tasks and finish it.`,
+  }),
+  (name: string, pending: number) => ({
+    emoji: '',
+    title: 'One task at a time',
+    body: `${name}, finishing one item now clears ${pending > 1 ? 'the way for the rest' : 'your list'}.`,
   }),
   (name: string, _pending: number, topTask?: string) => ({
-    emoji: '📱',
-    title: 'Drop the doomscrolling!',
+    emoji: '',
+    title: 'Five minutes helps',
     body: topTask
-      ? `Close those other tabs, ${name}! Lock in on "${topTask}" before procrastination wins.`
-      : `Close that other app, ${name}! Knock out your next task before procrastination wins.`,
+      ? `Spend 5 minutes on "${topTask}", ${name}.`
+      : `Spend 5 minutes on your next task, ${name}.`,
   }),
   (name: string, pending: number) => ({
-    emoji: '⚡',
-    title: 'Stop multitasking and lock in!',
-    body: `Hey ${name}, stop juggling ten things at once. One task done right now is 100% less stress tonight (${pending} pending).`,
-  }),
-  (name: string, _pending: number, topTask?: string) => ({
-    emoji: '🍕',
-    title: 'Work first, pizza later!',
-    body: topTask
-      ? `50% discount on guilt, ${name}, if you stop other stuff and conquer "${topTask}" right now!`
-      : `50% discount on guilt, ${name}, if you stop doing other stuff and conquer your next task right now!`,
-  }),
-  (name: string, pending: number) => ({
-    emoji: '👀',
-    title: 'We see you procrastinating...',
-    body: `Take 3 minutes, ${name}! Complete this pending task and cross it off before the afternoon slump hits (${pending} left).`,
-  }),
-  (name: string, pending: number, topTask?: string) => ({
-    emoji: '🛵',
-    title: 'Priority delivery for your focus!',
-    body: topTask
-      ? `Your goals won't complete themselves, ${name}! Clear "${topTask}" and claim your momentum.`
-      : `Your goals won't complete themselves, ${name}! Knock out this task (${pending} left) and claim your momentum.`,
-  }),
-  (name: string, pending: number) => ({
-    emoji: '🎯',
-    title: 'Time to conquer this task!',
-    body: `Hey ${name}, drop whatever else you're doing. Knock out one objective right now and feel like a champion (${pending} pending).`,
-  }),
-  (name: string, pending: number, topTask?: string) => ({
-    emoji: '🚀',
-    title: 'Momentum is calling!',
-    body: topTask
-      ? `Hey ${name}, 5 minutes on "${topTask}" right now beats 2 hours of regret later.`
-      : `Hey ${name}, 5 minutes on your next objective right now beats 2 hours of regret later (${pending} left).`,
-  }),
-  (name: string, pending: number) => ({
-    emoji: '🔥',
-    title: 'Protect your streak today!',
-    body: `Don't let today slip away, ${name}. Knock out one pending task now and keep the winning streak alive (${pending} waiting).`,
-  }),
-  (name: string, pending: number, topTask?: string) => ({
-    emoji: '⏰',
-    title: 'Two-minute rule check-in!',
-    body: topTask
-      ? `If "${topTask}" takes under 5 minutes, finish it right now ${name}!`
-      : `If your next task takes under 5 minutes, knock it out right now ${name} (${pending} left)!`,
+    emoji: '',
+    title: 'Still on your list',
+    body: `${pending} ${pending === 1 ? 'task' : 'tasks'} remaining today, ${name}.`,
   }),
 ];
 
 const ALL_COMPLETED_POKES = [
   (name: string) => ({
-    emoji: '🏖️',
-    title: 'You own this rest!',
-    body: `All work is done, ${name}! Kick back, relax, and enjoy pure zero-guilt chill time.`,
+    emoji: '',
+    title: 'All clear for today',
+    body: `Everything on your list is finished, ${name}.`,
   }),
   (name: string) => ({
-    emoji: '👑',
-    title: 'Clean sweep!',
-    body: `Zero tasks pending, ${name}. Have a restful evening.`,
+    emoji: '',
+    title: 'Clean sweep',
+    body: `Zero pending tasks, ${name}. Enjoy your evening.`,
   }),
   (name: string) => ({
-    emoji: '🍕',
+    emoji: '',
     title: 'Done for the day',
-    body: `Every objective is finished today, ${name}. Time to relax.`,
+    body: `Every task is finished, ${name}. Time to rest.`,
   }),
   (name: string) => ({
-    emoji: '🛋️',
-    title: 'All done tonight',
-    body: `Your list is clear, ${name}. Enjoy your evening.`,
-  }),
-  (name: string) => ({
-    emoji: '🏆',
-    title: 'Day complete',
-    body: `Nothing left on your to-do list, ${name}. Rest well.`,
-  }),
-  (name: string) => ({
-    emoji: '🎉',
-    title: 'All clear for the day',
-    body: `Every task is finished, ${name}. Enjoy the rest of your day.`,
-  }),
-  (name: string) => ({
-    emoji: '🧘',
-    title: 'Unbothered, moisturized, in your lane!',
-    body: `All objectives cleared, ${name}. Breathe easy and bask in the bliss of a finished day.`,
-  }),
-  (name: string) => ({
-    emoji: '⭐',
-    title: 'Masterclass in execution today!',
-    body: `You crushed every single priority on the agenda, ${name}. Take the night off, legend!`,
+    emoji: '',
+    title: 'List complete',
+    body: `Nothing left on your list, ${name}. Rest well.`,
   }),
 ];
 

@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
+import { SIGNATURE_TRANSITIONS } from '../../../utils/motion';
 
 export interface FloatInputProps {
   placeholder?: string;
@@ -15,7 +16,6 @@ export const FloatInput: React.FC<FloatInputProps> = ({
 }) => {
   const [focused, setFocused] = useState(false);
   const [val, setVal] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,10 +25,8 @@ export const FloatInput: React.FC<FloatInputProps> = ({
   };
 
   return (
-    <motion.form
+    <form
       onSubmit={handleSubmit}
-      layout
-      transition={{ type: 'spring', damping: 26, stiffness: 260 }}
       className={`flex items-center gap-2 rounded-2xl border transition-colors ${
         focused
           ? 'bg-zinc-900/95 border-white/25 shadow-xl ring-2 ring-white/10'
@@ -36,29 +34,30 @@ export const FloatInput: React.FC<FloatInputProps> = ({
       } px-3.5 py-2.5 ${className}`}
     >
       <input
-        ref={inputRef}
         type="text"
         value={val}
         onChange={(e) => setVal(e.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder={placeholder}
-        className="w-full bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+        className="w-full bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none"
       />
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {val.trim() && (
           <motion.button
-            initial={{ scale: 0.8, opacity: 0 }}
+            initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.8, opacity: 0 }}
+            exit={{ scale: 0.85, opacity: 0 }}
+            transition={SIGNATURE_TRANSITIONS.micro}
             type="submit"
-            className="w-6 h-6 rounded-lg bg-[var(--accent-primary)] flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Add task"
+            className="w-6 h-6 rounded-lg bg-[var(--accent-primary)] flex items-center justify-center shrink-0 pressable cursor-pointer"
             style={{ color: 'var(--accent-foreground, #ffffff)' }}
           >
             <ArrowRight className="w-3.5 h-3.5" />
           </motion.button>
         )}
       </AnimatePresence>
-    </motion.form>
+    </form>
   );
 };

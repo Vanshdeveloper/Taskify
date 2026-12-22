@@ -428,13 +428,13 @@ export function ScrollableCardStack<T>({
                   aria-selected={selected}
                   aria-label={`Focus card ${idx + 1} of ${items.length}`}
                   onClick={() => goToIndex(idx)}
-                  className="relative h-2 rounded-full cursor-pointer focus:outline-none"
+                  className="relative h-2 w-4 rounded-full cursor-pointer focus:outline-none overflow-hidden"
                   style={{
-                    width: selected ? 20 : 8,
+                    transform: selected ? 'scaleX(1.25)' : 'scaleX(0.5)',
                     backgroundColor: selected ? 'var(--accent-primary)' : 'var(--border-card)',
                     opacity: selected ? 1 : 0.7,
                     transition:
-                      'width 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease',
+                      'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, opacity 140ms ease',
                   }}
                 />
               );

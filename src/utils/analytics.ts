@@ -1,5 +1,5 @@
 import type { Habit, HabitLog, Task, Transaction } from '../types';
-import { addDaysToLocalDate, formatLocalDate } from './date';
+import { computeCurrentStreak, formatLocalDate } from './date';
 
 export type HabitAnalyticsPeriod = 7 | 14 | 30 | 'all';
 
@@ -45,7 +45,8 @@ export function computeHabitAnalytics(
   habit: Pick<Habit, 'id' | 'createdAt'>,
   habitLogs: HabitLog[],
   todayStr: string,
-  period: HabitAnalyticsPeriod = 30
+  period: HabitAnalyticsPeriod = 30,
+  frozenDates?: ReadonlySet<string>
 ): HabitAnalyticsResult {
   const completedDates = new Set<string>();
   let totalUnitsLogged = 0;
@@ -61,7 +62,7 @@ export function computeHabitAnalytics(
     }
   }
 
-  return computeFromCompletedDates(habit.id, habit.createdAt, completedDates, totalUnitsLogged, todayStr, period);
+  return computeFromCompletedDates(habit.id, habit.createdAt, completedDates, totalUnitsLogged, todayStr, period, frozenDates);
 }
 
 /**
@@ -71,7 +72,8 @@ export function computeAllHabitAnalytics(
   habits: Array<Pick<Habit, 'id' | 'createdAt'>>,
   habitLogs: HabitLog[],
   todayStr: string,
-  period: HabitAnalyticsPeriod = 30
+  period: HabitAnalyticsPeriod = 30,
+  frozenDates?: ReadonlySet<string>
 ): Map<string, HabitAnalyticsResult> {
   const completedByHabit = new Map<string, Set<string>>();
   const unitsByHabit = new Map<string, number>();
@@ -102,7 +104,8 @@ export function computeAllHabitAnalytics(
         completedByHabit.get(h.id) ?? new Set<string>(),
         unitsByHabit.get(h.id) ?? 0,
         todayStr,
-        period
+        period,
+        frozenDates
       )
     );
   }
@@ -115,30 +118,34 @@ function computeFromCompletedDates(
   completedDates: Set<string>,
   totalUnitsLogged: number,
   todayStr: string,
-  period: HabitAnalyticsPeriod
+  period: HabitAnalyticsPeriod,
+  frozenDates?: ReadonlySet<string>
 ): HabitAnalyticsResult {
+  const currentStreak = computeCurrentStreak(completedDates, todayStr, frozenDates);
 
-  // Current streak (allowing today or yesterday to keep run alive)
-  let currentStreak = 0;
-  let cursor = completedDates.has(todayStr) ? todayStr : addDaysToLocalDate(todayStr, -1);
-  while (completedDates.has(cursor)) {
-    currentStreak++;
-    cursor = addDaysToLocalDate(cursor, -1);
-  }
-
-  // Sort unique completed dates once for O(D) bestStreak calculation
+  // Merge completed and frozen dates so freeze shields bridge gaps in bestStreak without inflating count
   const sortedDates = Array.from(completedDates).sort();
+  const timelineSet = new Set<string>(completedDates);
+  if (frozenDates) {
+    frozenDates.forEach((d) => {
+      if (d) timelineSet.add(d);
+    });
+  }
+  const sortedTimeline = Array.from(timelineSet).sort();
   let bestStreak = 0;
   let running = 0;
   let prevTs = NaN;
 
-  for (let i = 0; i < sortedDates.length; i++) {
-    const ts = parseLocalMiddayTs(sortedDates[i]);
+  for (let i = 0; i < sortedTimeline.length; i++) {
+    const dateKey = sortedTimeline[i];
+    const ts = parseLocalMiddayTs(dateKey);
     if (!Number.isFinite(ts)) continue;
-    if (Number.isFinite(prevTs) && Math.round((ts - prevTs) / 86400000) === 1) {
-      running++;
+    const isConsecutive = Number.isFinite(prevTs) && Math.round((ts - prevTs) / 86400000) === 1;
+    const isDone = completedDates.has(dateKey);
+    if (isConsecutive) {
+      if (isDone) running++;
     } else {
-      running = 1;
+      running = isDone ? 1 : 0;
     }
     if (running > bestStreak) bestStreak = running;
     prevTs = ts;

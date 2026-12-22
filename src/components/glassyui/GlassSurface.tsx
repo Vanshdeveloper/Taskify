@@ -31,12 +31,22 @@ export function detectGlassyHardwareTier(): GlassTier {
   return 'rich';
 }
 
+let hasBoundTierListeners = false;
+
 export function initGlassyThemeAttributes(): GlassTier {
   const tier = detectGlassyHardwareTier();
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
     root.setAttribute('data-lg-theme', 'dark');
     root.setAttribute('data-lg-tier', tier);
+  }
+  if (!hasBoundTierListeners && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    hasBoundTierListeners = true;
+    const syncTier = () => {
+      document.documentElement.setAttribute('data-lg-tier', detectGlassyHardwareTier());
+    };
+    window.matchMedia('(prefers-reduced-transparency: reduce)').addEventListener?.('change', syncTier);
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', syncTier);
   }
   return tier;
 }

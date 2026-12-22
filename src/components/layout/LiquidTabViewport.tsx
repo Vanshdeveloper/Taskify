@@ -47,10 +47,11 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
   }, []);
 
   // On performance-tier low-end phones keep only current tab mounted at rest so offscreen trees never waste RAM/VRAM;
-  // on desktop/rich devices pre-warm adjacent tabs for instant horizontal preview.
+  // during an active horizontal drag, mount the neighbor in the drag direction so users never swipe into a blank column.
   const [mountedTabs, setMountedTabs] = useState<Set<ActiveTab>>(
     () => new Set<ActiveTab>([currentSlideTab])
   );
+  const [dragNeighbor, setDragNeighbor] = useState<ActiveTab | null>(null);
 
   useEffect(() => {
     setMountedTabs((prev) => {
@@ -172,6 +173,13 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       if (velocityHistory.current.length > 5) velocityHistory.current.shift();
 
       // 1:1 Direct Manipulation with fluid boundary rubber-banding
+      if (isPerformanceTier) {
+        const neighborIdx = dx < 0 ? activeSlideIndex + 1 : dx > 0 ? activeSlideIndex - 1 : -1;
+        const neighborTab = neighborIdx >= 0 && neighborIdx < MAIN_SLIDE_TABS.length ? MAIN_SLIDE_TABS[neighborIdx] : null;
+        if (neighborTab && neighborTab !== dragNeighbor) {
+          setDragNeighbor(neighborTab);
+        }
+      }
       const isAtLeftBoundary = activeSlideIndex === 0 && dx > 0;
       const isAtRightBoundary = activeSlideIndex === MAIN_SLIDE_TABS.length - 1 && dx < 0;
       const offset = isAtLeftBoundary || isAtRightBoundary ? dx * 0.28 : dx;
@@ -267,6 +275,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       if (trackRef.current) {
         trackRef.current.style.willChange = 'auto';
       }
+      if (dragNeighbor) setDragNeighbor(null);
     }
   };
 
@@ -294,8 +303,9 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
         {MAIN_SLIDE_TABS.map((tab, idx) => {
           const isCurrent = idx === activeSlideIndex;
           const isAdjacent = Math.abs(idx - activeSlideIndex) <= 1;
+          const isDragVisible = isPerformanceTier && dragNeighbor === tab;
           const shouldRender = isPerformanceTier
-            ? isCurrent
+            ? isCurrent || isDragVisible
             : mountedTabs.has(tab) && (isAdjacent || isCurrent);
 
           return (
@@ -308,10 +318,19 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
                 WebkitOverflowScrolling: 'touch',
                 contain: 'layout paint',
                 pointerEvents: isCurrent ? 'auto' : 'none',
-                visibility: isPerformanceTier ? (isCurrent ? 'visible' : 'hidden') : (isAdjacent ? 'visible' : 'hidden'),
+                visibility: isPerformanceTier
+                  ? isCurrent || isDragVisible
+                    ? 'visible'
+                    : 'hidden'
+                  : isAdjacent
+                    ? 'visible'
+                    : 'hidden',
               }}
             >
-              <div data-tab-content={tab} className="w-full h-full">
+              <div
+                data-tab-content={tab}
+                className={`w-full h-full ${isPerformanceTier && isCurrent && !dragNeighbor ? 'tab-content-enter' : ''}`}
+              >
                 {shouldRender && (
                   <Suspense fallback={null}>
                     {tab === 'today' && <MemoTodayView onOpenSearch={openSearchModal} />}
