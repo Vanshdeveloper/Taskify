@@ -1,6 +1,8 @@
 package com.taskify.app;
 
+import android.app.AlarmManager;
 import android.app.AppOpsManager;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -37,6 +39,8 @@ public final class TaskifyFocusShieldManager {
     public static final String KEY_BOUND_TASK_TITLE = "focus_bound_task_title";
     public static final String KEY_FOCUS_LOCK_ACTIVE = "focus_lock_active";
     public static final int SHIELD_OVERLAY_BACKGROUND_COLOR = 0xFF09090B;
+    private static final int COMPLETION_ALARM_REQUEST_CODE = 42021;
+    private static final int MAX_PENDING_ACTIONS = 40;
 
     private static final Set<String> PROTECTED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "com.taskify.app",
@@ -302,8 +306,80 @@ public final class TaskifyFocusShieldManager {
             if (minutes > 0) obj.put("minutes", minutes);
             obj.put("timestamp", System.currentTimeMillis());
             arr.put(obj);
+            while (arr.length() > MAX_PENDING_ACTIONS) {
+                arr.remove(0);
+            }
             prefs.edit().putString("pending_actions", arr.toString()).apply();
         } catch (Exception ignored) {}
+    }
+
+    public static void recordBlockedAppEvent(Context context, String packageName, String appLabel) {
+        if (context == null || packageName == null || packageName.trim().isEmpty()) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            String actionsJson = prefs.getString("pending_actions", "[]");
+            JSONArray arr = new JSONArray(actionsJson);
+            JSONObject obj = new JSONObject();
+            obj.put("action", "shield-block");
+            obj.put("appId", packageName.trim());
+            obj.put("appLabel", (appLabel != null && !appLabel.trim().isEmpty()) ? appLabel.trim() : packageName.trim());
+            obj.put("timestamp", System.currentTimeMillis());
+            arr.put(obj);
+            while (arr.length() > MAX_PENDING_ACTIONS) {
+                arr.remove(0);
+            }
+            prefs.edit().putString("pending_actions", arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void scheduleCompletionAlarm(Context context, long endTimeElapsed, String mode) {
+        if (context == null || endTimeElapsed <= 0L) return;
+        try {
+            Context appCtx = context.getApplicationContext();
+            AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+
+            TaskifyLiveTimerNotification.ensureCompletionChannel(appCtx);
+
+            Intent intent = new Intent(appCtx, TaskifyTimerCompleteReceiver.class);
+            intent.setAction(TaskifyTimerCompleteReceiver.ACTION_TIMER_COMPLETE_ALARM);
+            intent.putExtra(TaskifyTimerCompleteReceiver.EXTRA_MODE, mode != null ? mode : "focus");
+
+            int pFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(appCtx, COMPLETION_ALARM_REQUEST_CODE, intent, pFlags);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endTimeElapsed, pi);
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endTimeElapsed, pi);
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endTimeElapsed, pi);
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, endTimeElapsed, pi);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void cancelCompletionAlarm(Context context) {
+        if (context == null) return;
+        try {
+            Context appCtx = context.getApplicationContext();
+            AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Intent intent = new Intent(appCtx, TaskifyTimerCompleteReceiver.class);
+            intent.setAction(TaskifyTimerCompleteReceiver.ACTION_TIMER_COMPLETE_ALARM);
+            int pFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(appCtx, COMPLETION_ALARM_REQUEST_CODE, intent, pFlags);
+            am.cancel(pi);
+        } catch (Throwable ignored) {}
     }
 
     public static void reconcileBlockerService(Context context) {
@@ -354,6 +430,7 @@ public final class TaskifyFocusShieldManager {
                 .putLong("timer_end_time", 0L)
                 .apply();
         TaskifyLiveTimerNotification.cancel(context);
+        cancelCompletionAlarm(context);
         requestTileRefresh(context);
     }
 

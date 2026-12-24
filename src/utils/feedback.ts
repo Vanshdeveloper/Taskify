@@ -44,17 +44,23 @@ class AudioFeedbackEngine {
       : Math.round(50 + (this.hapticIntensity / 100) * 70);
 
     // 1. On native Android/iOS, dispatch a SINGLE native haptic command with explicit
-    //    VibrationAttributes (USAGE_MEDIA on Android 13+) so OEM ROMs / Silent mode never
-    //    drop or self-cancel overlapping vibration calls.
+    //    VibrationAttributes (USAGE_TOUCH on Android 13+) so OEM ROMs never silently drop UI taps
+    //    or self-cancel overlapping vibration calls.
     if (Capacitor.isNativePlatform()) {
       if (Capacitor.getPlatform() === 'android' && TaskifyNativeWidget.triggerHaptic) {
         TaskifyNativeWidget.triggerHaptic({
           type,
           pulseMs,
           intensity: this.hapticIntensity,
-        }).catch(() => {
-          Haptics.vibrate({ duration: pulseMs }).catch(() => {});
-        });
+        })
+          .then((result) => {
+            if (result && result.success === false && result.reason !== 'in_call' && result.reason !== 'muted') {
+              Haptics.vibrate({ duration: pulseMs }).catch(() => {});
+            }
+          })
+          .catch(() => {
+            Haptics.vibrate({ duration: pulseMs }).catch(() => {});
+          });
         return;
       }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -44,6 +44,8 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
   const isPhone = useIsPhoneViewport();
   const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
   const dragControls = useDragControls();
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const useLightweightTween = isPerformanceTier || isPhone;
 
   // Unified Escape key dismissal for every sheet/modal
   useEffect(() => {
@@ -70,10 +72,17 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
       />
 
       <motion.div
+        ref={sheetRef}
         initial={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 10 }}
         animate={isPhone ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
         exit={isPhone ? { y: '100%' } : { opacity: 0, scale: 0.97, y: 6 }}
-        transition={isPerformanceTier ? SIGNATURE_TRANSITIONS.sheet : FLUID_SPRINGS.sheet}
+        transition={useLightweightTween ? SIGNATURE_TRANSITIONS.sheet : FLUID_SPRINGS.sheet}
+        onAnimationStart={() => {
+          if (sheetRef.current) sheetRef.current.style.willChange = 'transform';
+        }}
+        onAnimationComplete={() => {
+          if (sheetRef.current) sheetRef.current.style.willChange = 'auto';
+        }}
         drag={isPhone ? 'y' : false}
         dragControls={dragControls}
         dragListener={false}
@@ -94,6 +103,7 @@ export const GlassSheet: React.FC<GlassSheetProps> = ({
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-card)',
+          contain: 'layout paint style',
         }}
       >
         {/* Iconic iPhone Sheet Drag Handle Pill (triggers pull-down dismiss without blocking inner form scroll) */}

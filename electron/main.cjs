@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -13,6 +13,7 @@ let localSyncHub = null;
 let mainWindow = null;
 let tray = null;
 let desktopShieldInterval = null;
+let desktopTimerAlertTimeout = null;
 let shieldCheckInFlight = false;
 let lastShieldAlertAt = 0;
 
@@ -166,6 +167,38 @@ function queryForegroundProcessName() {
   });
 }
 
+function clearDesktopTimerAlert() {
+  if (desktopTimerAlertTimeout) {
+    clearTimeout(desktopTimerAlertTimeout);
+    desktopTimerAlertTimeout = null;
+  }
+}
+
+function scheduleDesktopTimerAlert({ running, remainingMs, mode, boundTaskTitle }) {
+  clearDesktopTimerAlert();
+  if (!running || typeof remainingMs !== 'number' || remainingMs <= 0) return;
+  const safeDelay = Math.max(250, Math.min(2147483647, Math.round(remainingMs)));
+  desktopTimerAlertTimeout = setTimeout(() => {
+    desktopTimerAlertTimeout = null;
+    const isFocus = !mode || mode === 'focus';
+    const title = isFocus ? 'Focus session complete' : 'Break finished';
+    const body = isFocus
+      ? (boundTaskTitle ? `Finished: ${boundTaskTitle}` : 'Time for a well-deserved break.')
+      : 'Ready for your next focus session.';
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title, body, silent: false }).show();
+      }
+    } catch {}
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop-timer-completed', {
+        mode: mode || 'focus',
+        timestamp: Date.now(),
+      });
+    }
+  }, safeDelay);
+}
+
 function stopDesktopShieldWatcher() {
   if (desktopShieldInterval) {
     clearInterval(desktopShieldInterval);
@@ -207,6 +240,15 @@ function reconcileDesktopShieldWatcher() {
         if (matched && Date.now() - lastShieldAlertAt > 2500) {
           lastShieldAlertAt = Date.now();
           focusShieldState.lastBlockedApp = fgRaw;
+          try {
+            if (Notification.isSupported()) {
+              new Notification({
+                title: `${fgRaw || matched} paused`,
+                body: 'Focus Shield is active until your timer ends.',
+                silent: false,
+              }).show();
+            }
+          } catch {}
           showAndFocusMainWindow();
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('desktop-shield-blocked', {
@@ -586,6 +628,17 @@ ipcMain.handle('install-downloaded-update', async (event, filePath) => {
   return { success: false, error: 'File does not exist' };
 });
 
+ipcMain.handle('sync-timer-alert', async (event, payload) => {
+  const safe = payload && typeof payload === 'object' ? payload : {};
+  scheduleDesktopTimerAlert({
+    running: Boolean(safe.running),
+    remainingMs: typeof safe.remainingMs === 'number' ? safe.remainingMs : 0,
+    mode: typeof safe.mode === 'string' ? safe.mode : 'focus',
+    boundTaskTitle: typeof safe.boundTaskTitle === 'string' ? safe.boundTaskTitle : focusShieldState.boundTaskTitle,
+  });
+  return { success: true };
+});
+
 ipcMain.handle('sync-focus-shield', async (event, payload) => {
   const safePayload = payload && typeof payload === 'object' ? payload : {};
   const incomingApps = Array.isArray(safePayload.blockedApps)
@@ -639,6 +692,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  clearDesktopTimerAlert();
   stopDesktopShieldWatcher();
   if (localSyncHub) {
     localSyncHub.stop();

@@ -30,4 +30,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('desktop-shield-blocked', handler);
     return () => ipcRenderer.removeListener('desktop-shield-blocked', handler);
   },
+  syncTimerAlert: (payload) => ipcRenderer.invoke('sync-timer-alert', payload),
+  onDesktopTimerCompleted: (callback) => {
+    const handler = (event, data) => callback(data);
+    ipcRenderer.on('desktop-timer-completed', handler);
+    return () => ipcRenderer.removeListener('desktop-timer-completed', handler);
+  },
 });

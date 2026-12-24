@@ -25,6 +25,9 @@ interface LiquidTabViewportProps {
 
 const MemoTodayView = React.memo(TodayView);
 const MemoTasksView = React.memo(TasksView);
+const MemoHabitsView = React.memo(HabitsView);
+const MemoFinanceView = React.memo(FinanceView);
+const MemoScratchpadView = React.memo(ScratchpadView);
 
 export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearchModal }) => {
   const { activeTab, setActiveTab } = useAppNavigation();
@@ -36,29 +39,25 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
 
   const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
 
-  // Quietly warm lazy tab chunks after cold boot settles so switching tabs never stutters on first visit
+  // Quietly warm lazy tab chunks immediately after first paint so switching tabs never flashes blank
   useEffect(() => {
     const timer = setTimeout(() => {
       import('../habits/HabitsView').catch(() => {});
       import('../finance/FinanceView').catch(() => {});
       import('../scratchpad/ScratchpadView').catch(() => {});
-    }, 950);
+    }, 80);
     return () => clearTimeout(timer);
   }, []);
 
-  // On performance-tier low-end phones keep only current tab mounted at rest so offscreen trees never waste RAM/VRAM;
-  // during an active horizontal drag, mount the neighbor in the drag direction so users never swipe into a blank column.
+  // Keep visited and adjacent tabs mounted in place (never unmount on swipe/switch) so mobile tab
+  // changes are instant with zero whole-screen reload flash, zero scroll reset, and zero mid-drag stall.
   const [mountedTabs, setMountedTabs] = useState<Set<ActiveTab>>(
     () => new Set<ActiveTab>([currentSlideTab])
   );
-  const [dragNeighbor, setDragNeighbor] = useState<ActiveTab | null>(null);
+  const transitionSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setMountedTabs((prev) => {
-      if (isPerformanceTier) {
-        if (prev.size === 1 && prev.has(currentSlideTab)) return prev;
-        return new Set<ActiveTab>([currentSlideTab]);
-      }
       let changed = false;
       const next = new Set(prev);
       MAIN_SLIDE_TABS.forEach((t, i) => {
@@ -69,7 +68,25 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       });
       return changed ? next : prev;
     });
-  }, [activeSlideIndex, currentSlideTab, isPerformanceTier]);
+  }, [activeSlideIndex]);
+
+  // Pre-mount remaining tabs on idle right after boot so every swipe/click renders on frame 0
+  useEffect(() => {
+    const mountAll = () => {
+      setMountedTabs((prev) => {
+        if (prev.size === MAIN_SLIDE_TABS.length) return prev;
+        return new Set<ActiveTab>(MAIN_SLIDE_TABS);
+      });
+    };
+    const timer = setTimeout(mountAll, 320);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
+    };
+  }, []);
 
   // Gesture state stored in refs to prevent ANY React re-rendering during drag
   const isPointerDown = useRef(false);
@@ -97,17 +114,24 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
 
     if (trackRef.current && !isDragging.current) {
       const distance = Math.abs(activeSlideIndex - prevIndex);
-      if (isPerformanceTier || distance > 1) {
-        // Snap track without sweeping over blank unmounted columns on performance tier or multi-tab jumps
+      if (distance > 1 || !mountedTabs.has(currentSlideTab)) {
+        // Snap cleanly across multi-tab jumps without sweeping past unrelated columns
         trackRef.current.style.transition = 'none';
+        trackRef.current.style.willChange = 'auto';
         trackRef.current.style.transform = `translate3d(-${activeSlideIndex * 100}%, 0, 0)`;
         return;
       }
       trackRef.current.style.willChange = 'transform';
-      trackRef.current.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+      trackRef.current.style.transition = isPerformanceTier
+        ? 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1)';
       trackRef.current.style.transform = `translate3d(-${activeSlideIndex * 100}%, 0, 0)`;
+      if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
+      transitionSafetyTimerRef.current = setTimeout(() => {
+        if (trackRef.current) trackRef.current.style.willChange = 'auto';
+      }, 240);
     }
-  }, [activeSlideIndex, isPerformanceTier]);
+  }, [activeSlideIndex, currentSlideTab, isPerformanceTier, mountedTabs]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     // Only primary button (mouse left-click or touch)
@@ -172,14 +196,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       velocityHistory.current.push({ x: e.clientX, t: now });
       if (velocityHistory.current.length > 5) velocityHistory.current.shift();
 
-      // 1:1 Direct Manipulation with fluid boundary rubber-banding
-      if (isPerformanceTier) {
-        const neighborIdx = dx < 0 ? activeSlideIndex + 1 : dx > 0 ? activeSlideIndex - 1 : -1;
-        const neighborTab = neighborIdx >= 0 && neighborIdx < MAIN_SLIDE_TABS.length ? MAIN_SLIDE_TABS[neighborIdx] : null;
-        if (neighborTab && neighborTab !== dragNeighbor) {
-          setDragNeighbor(neighborTab);
-        }
-      }
+      // 1:1 Direct Manipulation with fluid boundary rubber-banding (zero React state updates mid-drag)
       const isAtLeftBoundary = activeSlideIndex === 0 && dx > 0;
       const isAtRightBoundary = activeSlideIndex === MAIN_SLIDE_TABS.length - 1 && dx < 0;
       const offset = isAtLeftBoundary || isAtRightBoundary ? dx * 0.28 : dx;
@@ -244,20 +261,25 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       // Mark that a swipe transition is running so useEffect won't reset/restart it
       isSwipeTransitioning.current = true;
 
-      // Brisk GPU settle duration scaled by release speed
-      const duration = Math.max(0.18, Math.min(0.26, 0.24 - Math.abs(velocity) / 6000));
+      // Ultra-responsive GPU settle duration scaled by release speed
+      const duration = Math.max(0.11, Math.min(0.17, 0.16 - Math.abs(velocity) / 9000));
       const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
       // Settle flat 2D track cleanly into resting position
+      trackRef.current.style.willChange = 'transform';
       trackRef.current.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
       trackRef.current.style.transform = `translate3d(-${targetIndex * 100}%, 0, 0)`;
 
+      if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
+      transitionSafetyTimerRef.current = setTimeout(() => {
+        isSwipeTransitioning.current = false;
+        if (trackRef.current) trackRef.current.style.willChange = 'auto';
+      }, Math.round(duration * 1000) + 60);
+
       if (targetIndex !== activeSlideIndex) {
         feedback.playClick();
-        // Synchronize bottom nav bar tab simultaneously on the exact same frame as the slide
-        React.startTransition(() => {
-          setActiveTab(MAIN_SLIDE_TABS[targetIndex]);
-        });
+        // Switch tab immediately on the exact same frame so the bottom dock pill glides in lockstep
+        setActiveTab(MAIN_SLIDE_TABS[targetIndex]);
       }
     }
 
@@ -271,11 +293,14 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
 
   const handleTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
     if (e.target === trackRef.current) {
+      if (transitionSafetyTimerRef.current) {
+        clearTimeout(transitionSafetyTimerRef.current);
+        transitionSafetyTimerRef.current = null;
+      }
       isSwipeTransitioning.current = false;
       if (trackRef.current) {
         trackRef.current.style.willChange = 'auto';
       }
-      if (dragNeighbor) setDragNeighbor(null);
     }
   };
 
@@ -303,10 +328,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
         {MAIN_SLIDE_TABS.map((tab, idx) => {
           const isCurrent = idx === activeSlideIndex;
           const isAdjacent = Math.abs(idx - activeSlideIndex) <= 1;
-          const isDragVisible = isPerformanceTier && dragNeighbor === tab;
-          const shouldRender = isPerformanceTier
-            ? isCurrent || isDragVisible
-            : mountedTabs.has(tab) && (isAdjacent || isCurrent);
+          const isMounted = mountedTabs.has(tab);
 
           return (
             <div
@@ -316,28 +338,19 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
                 touchAction: 'pan-y',
                 overscrollBehaviorY: 'contain',
                 WebkitOverflowScrolling: 'touch',
-                contain: 'layout paint',
+                contain: 'layout style paint',
                 pointerEvents: isCurrent ? 'auto' : 'none',
-                visibility: isPerformanceTier
-                  ? isCurrent || isDragVisible
-                    ? 'visible'
-                    : 'hidden'
-                  : isAdjacent
-                    ? 'visible'
-                    : 'hidden',
+                visibility: isAdjacent || isCurrent ? 'visible' : 'hidden',
               }}
             >
-              <div
-                data-tab-content={tab}
-                className={`w-full h-full ${isPerformanceTier && isCurrent && !dragNeighbor ? 'tab-content-enter' : ''}`}
-              >
-                {shouldRender && (
+              <div data-tab-content={tab} className="w-full h-full">
+                {isMounted && (
                   <Suspense fallback={null}>
                     {tab === 'today' && <MemoTodayView onOpenSearch={openSearchModal} />}
                     {tab === 'tasks' && <MemoTasksView />}
-                    {tab === 'habits' && <HabitsView />}
-                    {tab === 'finance' && <FinanceView />}
-                    {tab === 'scratchpad' && <ScratchpadView />}
+                    {tab === 'habits' && <MemoHabitsView />}
+                    {tab === 'finance' && <MemoFinanceView />}
+                    {tab === 'scratchpad' && <MemoScratchpadView />}
                   </Suspense>
                 )}
               </div>

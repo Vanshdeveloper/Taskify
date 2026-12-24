@@ -54,9 +54,12 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     long remaining = endTime - SystemClock.elapsedRealtime();
 
                     if (remaining <= 0) {
+                        String mode = prefs.getString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, "focus");
+                        String boundTask = prefs.getString(TaskifyFocusShieldManager.KEY_BOUND_TASK_TITLE, "");
                         prefs.edit().putBoolean("timer_running", false).putLong("timer_duration_ms", 0).apply();
                         recordPendingAction(context, "timer-complete", 0);
                         TaskifyFocusShieldManager.reconcileBlockerService(context);
+                        TaskifyLiveTimerNotification.postTimerCompletedNotification(context, mode, boundTask);
                         updateAllWidgets(context);
                         stopLiveProgressTicker();
                         return;
@@ -135,6 +138,7 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     editor.putBoolean("timer_running", false);
                     editor.putLong("timer_duration_ms", remaining > 0 ? remaining : (long) totalSec * 1000L);
                     editor.apply();
+                    TaskifyFocusShieldManager.cancelCompletionAlarm(context);
                     stopLiveProgressTicker();
                     recordPendingAction(context, "timer-pause", 0);
                     TaskifyFocusShieldManager.reconcileBlockerService(context);
@@ -145,6 +149,8 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                     editor.putBoolean("timer_running", true);
                     editor.putLong("timer_end_time", endTime);
                     editor.apply();
+                    TaskifyLiveTimerNotification.clearTimerCompletedNotification(context);
+                    TaskifyFocusShieldManager.scheduleCompletionAlarm(context, endTime, "focus");
                     startLiveProgressTicker(context);
                     recordPendingAction(context, "timer-start", 0);
                     TaskifyFocusShieldManager.reconcileBlockerService(context);
@@ -157,6 +163,8 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                 editor.putBoolean("timer_running", false);
                 editor.putLong("timer_duration_ms", (long) totalSec * 1000L);
                 editor.apply();
+                TaskifyFocusShieldManager.cancelCompletionAlarm(context);
+                TaskifyLiveTimerNotification.clearTimerCompletedNotification(context);
                 stopLiveProgressTicker();
                 recordPendingAction(context, "timer-reset", 0);
                 TaskifyFocusShieldManager.reconcileBlockerService(context);
@@ -169,6 +177,8 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
                 editor.putBoolean("timer_running", false);
                 editor.putLong("timer_duration_ms", minutes * 60 * 1000L);
                 editor.apply();
+                TaskifyFocusShieldManager.cancelCompletionAlarm(context);
+                TaskifyLiveTimerNotification.clearTimerCompletedNotification(context);
                 stopLiveProgressTicker();
                 recordPendingAction(context, "timer-preset", minutes);
                 TaskifyFocusShieldManager.reconcileBlockerService(context);

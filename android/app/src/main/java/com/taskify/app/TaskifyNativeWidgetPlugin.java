@@ -190,9 +190,16 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 editor.putLong("timer_duration_ms", storedDurationMs);
                 if (timerRunning) {
                     long activeRemaining = remainingMs > 0L ? remainingMs : durationMs;
-                    editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + activeRemaining);
+                    long endTimeElapsed = android.os.SystemClock.elapsedRealtime() + activeRemaining;
+                    editor.putLong("timer_end_time", endTimeElapsed);
+                    TaskifyFocusShieldManager.scheduleCompletionAlarm(
+                            context,
+                            endTimeElapsed,
+                            prefs.getString(TaskifyFocusShieldManager.KEY_FOCUS_MODE, "focus")
+                    );
                     TaskifyTimerWidgetProvider.startLiveProgressTicker(context);
                 } else {
+                    TaskifyFocusShieldManager.cancelCompletionAlarm(context);
                     TaskifyTimerWidgetProvider.stopLiveProgressTicker();
                 }
             }
@@ -258,9 +265,13 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             }
             if (running) {
                 long activeRemaining = remainingMs > 0L ? remainingMs : durationMs;
-                editor.putLong("timer_end_time", android.os.SystemClock.elapsedRealtime() + activeRemaining);
+                long endTimeElapsed = android.os.SystemClock.elapsedRealtime() + activeRemaining;
+                editor.putLong("timer_end_time", endTimeElapsed);
+                TaskifyLiveTimerNotification.clearTimerCompletedNotification(context);
+                TaskifyFocusShieldManager.scheduleCompletionAlarm(context, endTimeElapsed, mode != null ? mode : "focus");
                 TaskifyTimerWidgetProvider.startLiveProgressTicker(context);
             } else {
+                TaskifyFocusShieldManager.cancelCompletionAlarm(context);
                 TaskifyTimerWidgetProvider.stopLiveProgressTicker();
             }
             editor.apply();
@@ -865,7 +876,8 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         }
         int clamped = Math.max(0, Math.min(100, intensityPct));
         if (clamped == 0) return 0;
-        return Math.max(52, Math.min(255, Math.round((clamped / 100.0f) * 255.0f)));
+        // Start above 120/255 so budget ERM/linear actuators always spin up cleanly even at low slider settings
+        return Math.max(120, Math.min(255, Math.round(120.0f + (clamped / 100.0f) * 135.0f)));
     }
 
     @PluginMethod
@@ -877,6 +889,7 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         JSObject res = new JSObject();
         if (intensity <= 0) {
             res.put("success", false);
+            res.put("reason", "muted");
             call.resolve(res);
             return;
         }
@@ -886,6 +899,7 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (am != null && am.getMode() == AudioManager.MODE_IN_CALL) {
                 res.put("success", false);
+                res.put("reason", "in_call");
                 call.resolve(res);
                 return;
             }
@@ -902,53 +916,62 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 vibrator = deprecatedVibrator;
             }
 
+            boolean vibrated = false;
             if (vibrator != null && vibrator.hasVibrator()) {
-                boolean isSuccess = "success".equalsIgnoreCase(type);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    boolean supportsAmplitude = vibrator.hasAmplitudeControl();
-                    int amp = computeHapticAmplitude(intensity, supportsAmplitude);
-                    VibrationEffect effect;
-                    if (isSuccess) {
-                        int firstPulse = Math.max(24, pulseMs / 2);
-                        if (supportsAmplitude) {
-                            int firstAmp = Math.max(52, amp - 24);
-                            effect = VibrationEffect.createWaveform(
-                                    new long[]{0L, firstPulse, 45L, pulseMs},
-                                    new int[]{0, firstAmp, 0, amp},
-                                    -1
-                            );
+                try {
+                    boolean isSuccess = "success".equalsIgnoreCase(type);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        boolean supportsAmplitude = vibrator.hasAmplitudeControl();
+                        int amp = computeHapticAmplitude(intensity, supportsAmplitude);
+                        VibrationEffect effect;
+                        if (isSuccess) {
+                            int firstPulse = Math.max(24, pulseMs / 2);
+                            if (supportsAmplitude) {
+                                int firstAmp = Math.max(110, amp - 28);
+                                effect = VibrationEffect.createWaveform(
+                                        new long[]{0L, firstPulse, 45L, pulseMs},
+                                        new int[]{0, firstAmp, 0, amp},
+                                        -1
+                                );
+                            } else {
+                                effect = VibrationEffect.createWaveform(
+                                        new long[]{0L, firstPulse, 45L, pulseMs},
+                                        -1
+                                );
+                            }
                         } else {
-                            effect = VibrationEffect.createWaveform(
-                                    new long[]{0L, firstPulse, 45L, pulseMs},
-                                    -1
-                            );
+                            effect = VibrationEffect.createOneShot(pulseMs, amp);
+                        }
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            VibrationAttributes attrs = new VibrationAttributes.Builder()
+                                    .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                    .build();
+                            vibrator.vibrate(effect, attrs);
+                        } else {
+                            @SuppressWarnings("deprecation")
+                            AudioAttributes attrs = new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build();
+                            vibrator.vibrate(effect, attrs);
                         }
                     } else {
-                        effect = VibrationEffect.createOneShot(pulseMs, amp);
-                    }
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        VibrationAttributes attrs = new VibrationAttributes.Builder()
-                                .setUsage(VibrationAttributes.USAGE_MEDIA)
-                                .build();
-                        vibrator.vibrate(effect, attrs);
-                    } else {
                         @SuppressWarnings("deprecation")
-                        AudioAttributes attrs = new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build();
-                        vibrator.vibrate(effect, attrs);
+                        long[] legacyPattern = isSuccess
+                                ? new long[]{0L, Math.max(24L, pulseMs / 2L), 45L, pulseMs}
+                                : new long[]{0L, pulseMs};
+                        @SuppressWarnings("deprecation")
+                        int repeatIndex = -1;
+                        vibrator.vibrate(legacyPattern, repeatIndex);
                     }
-                } else {
-                    @SuppressWarnings("deprecation")
-                    long[] legacyPattern = isSuccess
-                            ? new long[]{0L, Math.max(24L, pulseMs / 2L), 45L, pulseMs}
-                            : new long[]{0L, pulseMs};
-                    @SuppressWarnings("deprecation")
-                    int repeatIndex = -1;
-                    vibrator.vibrate(legacyPattern, repeatIndex);
+                    vibrated = true;
+                } catch (Throwable ignored) {
+                    vibrated = false;
                 }
+            }
+
+            if (vibrated) {
                 res.put("success", true);
                 call.resolve(res);
                 return;
@@ -961,7 +984,7 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     int constant = "success".equalsIgnoreCase(type)
                             && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                             ? HapticFeedbackConstants.CONFIRM
-                            : HapticFeedbackConstants.CLOCK_TICK;
+                            : HapticFeedbackConstants.KEYBOARD_TAP;
                     webView.performHapticFeedback(constant, flag);
                 });
                 res.put("success", true);
@@ -971,6 +994,7 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         } catch (Throwable ignored) {}
 
         res.put("success", false);
+        res.put("reason", "unavailable");
         call.resolve(res);
     }
 

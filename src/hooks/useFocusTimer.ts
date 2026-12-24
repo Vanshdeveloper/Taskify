@@ -1,11 +1,11 @@
-import { useSyncExternalStore, useEffect, useRef } from 'react';
+import { useSyncExternalStore } from 'react';
 import { focusTimerStore, type FocusTimerSnapshot } from '../utils/focusTimer';
-import { feedback, triggerCompletionConfetti } from '../utils/feedback';
 
 /**
  * Feature F14: React Hook for Focus / Pomodoro Timer
  * Provides 1:1 synchronization across TodayView, TasksView, and FocusTimerModal
  * without causing unnecessary re-renders of the AppContext tree.
+ * Completion chime, OS notification, and session persistence run once globally in AppContext.
  */
 export function useFocusTimer() {
   const snapshot: FocusTimerSnapshot = useSyncExternalStore(
@@ -13,22 +13,6 @@ export function useFocusTimer() {
     focusTimerStore.getSnapshot,
     focusTimerStore.getSnapshot
   );
-
-  const prevStatusRef = useRef(snapshot.status);
-
-  useEffect(() => {
-    if (prevStatusRef.current !== 'completed' && snapshot.status === 'completed') {
-      // 1. Play soothing Solfeggio bell chime if not muted
-      if (!snapshot.isMuted) {
-        feedback.playFocusChime(snapshot.mode === 'focus' ? 'focusComplete' : 'breakComplete');
-      }
-      // 2. Confetti burst on focus completion
-      if (snapshot.mode === 'focus') {
-        triggerCompletionConfetti();
-      }
-    }
-    prevStatusRef.current = snapshot.status;
-  }, [snapshot.status, snapshot.mode, snapshot.isMuted]);
 
   return {
     ...snapshot,

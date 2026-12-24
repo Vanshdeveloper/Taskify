@@ -59,6 +59,7 @@ public class TaskifyFocusTileService extends TileService {
                     .putLong("timer_duration_ms", remaining > 0 ? remaining : fallbackMs)
                     .apply();
 
+            TaskifyFocusShieldManager.cancelCompletionAlarm(this);
             TaskifyTimerWidgetProvider.stopLiveProgressTicker();
             TaskifyFocusShieldManager.recordPendingAction(this, "timer-pause", 0);
             TaskifyFocusShieldManager.reconcileBlockerService(this);
@@ -80,6 +81,8 @@ public class TaskifyFocusTileService extends TileService {
         editor.putLong("timer_end_time", now + runDurationMs);
         editor.apply();
 
+        TaskifyLiveTimerNotification.clearTimerCompletedNotification(this);
+        TaskifyFocusShieldManager.scheduleCompletionAlarm(this, now + runDurationMs, "focus");
         TaskifyTimerWidgetProvider.startLiveProgressTicker(this);
         TaskifyFocusShieldManager.recordPendingAction(this, "timer-start", 0);
         TaskifyFocusShieldManager.reconcileBlockerService(this);

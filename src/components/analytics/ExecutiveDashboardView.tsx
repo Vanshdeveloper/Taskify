@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Brain,
   ChevronRight,
+  Shield,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
@@ -35,6 +36,13 @@ import {
   computeFinancialPace,
   type DailyAnalyticsBucket,
 } from '../../utils/analytics';
+import {
+  computeFocusAnalytics,
+  formatFocusDuration,
+  formatReadableAppName,
+  formatRelativeEventTime,
+} from '../../utils/focusAnalytics';
+import { sanitizeBlockedApps } from '../../utils/focusShield';
 
 type AnalyticsSection = 'overview' | 'habits' | 'finance' | 'focus';
 
@@ -447,6 +455,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
     settings,
     getHabitStreak,
     frozenDates,
+    focusSessions,
+    shieldBlockEvents,
     incrementHabit,
     decrementHabit,
     toggleHabit,
@@ -492,20 +502,27 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
   }, [activeDays, dailyData.length]);
 
   const timerSnapshot = useFocusTimer();
-  const completedPomodoroSessions = timerSnapshot.completedSessions;
-
-  const totalFocusMinutes = useMemo(() => {
-    const minsPerSession = Math.max(1, Math.round((timerSnapshot.durationSeconds || 1500) / 60));
-    return completedPomodoroSessions * minsPerSession;
-  }, [completedPomodoroSessions, timerSnapshot.durationSeconds]);
-
-  const totalFocusHours = useMemo(() => (totalFocusMinutes / 60).toFixed(1), [totalFocusMinutes]);
-
-  const dailyFocusVelocity = useMemo(() => {
-    if (activeDays <= 0) return '0.0';
-    return (Number(totalFocusHours) / activeDays).toFixed(1);
-  }, [totalFocusHours, activeDays]);
-
+  const focusAnalytics = useMemo(
+    () =>
+      computeFocusAnalytics({
+        sessions: focusSessions,
+        shieldEvents: shieldBlockEvents,
+        rangeDays,
+      }),
+    [focusSessions, shieldBlockEvents, rangeDays]
+  );
+  const armedShieldApps = useMemo(
+    () => sanitizeBlockedApps(settings.focusBlockedApps),
+    [settings.focusBlockedApps]
+  );
+  const [hoveredFocusIdx, setHoveredFocusIdx] = useState<number | null>(null);
+  const maxFocusBarMinutes = useMemo(
+    () => Math.max(15, ...focusAnalytics.dailySeries.map((d) => d.minutes)),
+    [focusAnalytics.dailySeries]
+  );
+  const completedPomodoroSessions = focusAnalytics.completedSessions;
+  const totalFocusMinutes = focusAnalytics.totalFocusMinutes;
+  const totalFocusHours = focusAnalytics.totalFocusHours;
   const focusToTaskRatio = useMemo(() => {
     if (totalTasksCompleted === 0 && completedPomodoroSessions === 0) return '0%';
     if (totalTasksCompleted === 0) return '100%';
@@ -514,19 +531,22 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
   }, [completedPomodoroSessions, totalTasksCompleted]);
 
   const peakFocusWindow = useMemo(() => {
+    if (focusAnalytics.completedSessions > 0 || focusAnalytics.stoppedSessions > 0) {
+      return focusAnalytics.peakWindow;
+    }
     const buckets: Record<string, number> = {
-      '6:00 AM to 12:00 PM': 0,
-      '12:00 PM to 5:00 PM': 0,
-      '5:00 PM to 9:00 PM': 0,
-      '9:00 PM to 6:00 AM': 0,
+      '6 AM to 12 PM': 0,
+      '12 PM to 5 PM': 0,
+      '5 PM to 9 PM': 0,
+      '9 PM to 6 AM': 0,
     };
     const recordTimestamp = (ts?: number) => {
       if (!ts || !Number.isFinite(ts)) return;
       const hour = new Date(ts).getHours();
-      if (hour >= 6 && hour < 12) buckets['6:00 AM to 12:00 PM']++;
-      else if (hour >= 12 && hour < 17) buckets['12:00 PM to 5:00 PM']++;
-      else if (hour >= 17 && hour < 21) buckets['5:00 PM to 9:00 PM']++;
-      else buckets['9:00 PM to 6:00 AM']++;
+      if (hour >= 6 && hour < 12) buckets['6 AM to 12 PM']++;
+      else if (hour >= 12 && hour < 17) buckets['12 PM to 5 PM']++;
+      else if (hour >= 17 && hour < 21) buckets['5 PM to 9 PM']++;
+      else buckets['9 PM to 6 AM']++;
     };
     tasks.forEach((t) => {
       if (t.status === 'completed') recordTimestamp(t.completedAt);
@@ -536,7 +556,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
     });
     const sorted = Object.entries(buckets).sort((a, b) => b[1] - a[1]);
     return sorted[0]?.[1] > 0 ? sorted[0][0] : 'No activity yet';
-  }, [tasks, habitLogs]);
+  }, [focusAnalytics, tasks, habitLogs]);
 
   const activityBreakdown = useMemo(() => {
     const total = completedPomodoroSessions + totalTasksCompleted + totalHabitCheckins;
@@ -1169,78 +1189,319 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={SIGNATURE_TRANSITIONS.micro}
-            className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-4 min-w-0"
+            className="flex flex-col gap-4 min-w-0"
           >
-            <div className="flex items-center justify-between pb-3 hairline-b gap-3">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
-                    borderColor: 'color-mix(in srgb, var(--accent-primary) 28%, transparent)',
-                    color: 'var(--accent-primary)',
-                  }}
-                >
-                  <Timer className="w-4 h-4" />
-                </div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                  Focus Time
-                </h4>
-              </div>
-            </div>
-
+            {/* 4 Executive Focus KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-              <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
-                <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Logged</span>
-                  <Clock className="w-3.5 h-3.5 text-orange-400" />
+              <div className="glassy-ios-card p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between min-w-0">
+                <div className="flex items-center justify-between text-zinc-400 gap-1">
+                  <span className="text-[11px] font-medium truncate">Focus Time</span>
+                  <Clock className="w-4 h-4 text-orange-400 shrink-0" />
                 </div>
-                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-1.5">
-                  {totalFocusHours}h
+                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-2">
+                  {formatFocusDuration(focusAnalytics.totalFocusSeconds)}
                 </span>
-                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums">
-                  {totalFocusMinutes} min
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
-                <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Sessions</span>
-                  <Zap className="w-3.5 h-3.5 text-amber-400" />
-                </div>
-                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-1.5">
-                  {completedPomodoroSessions}
+                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums mt-0.5">
+                  Avg {focusAnalytics.avgSessionMinutes}m / session
                 </span>
               </div>
 
-              <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
-                <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Daily Avg</span>
-                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="glassy-ios-card p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between min-w-0">
+                <div className="flex items-center justify-between text-zinc-400 gap-1">
+                  <span className="text-[11px] font-medium truncate">Sessions</span>
+                  <Zap className="w-4 h-4 text-amber-400 shrink-0" />
                 </div>
-                <div className="mt-1.5">
-                  <span className="font-display font-black text-xl sm:text-2xl text-emerald-400 font-mono tabular-nums">
-                    {dailyFocusVelocity}h
-                  </span>
-                  <span className="text-xs text-zinc-400 font-mono"> / day</span>
-                </div>
+                <span className="font-display font-black text-xl sm:text-2xl text-white font-mono tabular-nums mt-2">
+                  <NumberTicker value={focusAnalytics.completedSessions} />
+                </span>
+                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums mt-0.5">
+                  {focusAnalytics.completionRatePct}% done · {focusAnalytics.stoppedSessions} stopped
+                </span>
               </div>
 
-              <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col justify-between min-w-0">
-                <div className="flex items-center justify-between text-zinc-400">
-                  <span className="text-[10px] font-mono uppercase truncate">Peak Window</span>
-                  <Brain className="w-3.5 h-3.5 text-purple-400" />
+              <div className="glassy-ios-card p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between min-w-0">
+                <div className="flex items-center justify-between text-zinc-400 gap-1">
+                  <span className="text-[11px] font-medium truncate">Apps Paused</span>
+                  <Shield className="w-4 h-4 text-sky-400 shrink-0" />
                 </div>
-                <span className="font-display font-black text-sm sm:text-base text-white tracking-tight truncate block mt-1.5">
+                <span className="font-display font-black text-xl sm:text-2xl text-sky-400 font-mono tabular-nums mt-2">
+                  <NumberTicker value={focusAnalytics.totalShieldBlocks} />
+                </span>
+                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums mt-0.5">
+                  {focusAnalytics.uniqueAppsBlocked > 0
+                    ? `${focusAnalytics.uniqueAppsBlocked} app${focusAnalytics.uniqueAppsBlocked === 1 ? '' : 's'} intercepted`
+                    : `${armedShieldApps.length} armed`}
+                </span>
+              </div>
+
+              <div className="glassy-ios-card p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between min-w-0">
+                <div className="flex items-center justify-between text-zinc-400 gap-1">
+                  <span className="text-[11px] font-medium truncate">Peak Window</span>
+                  <Brain className="w-4 h-4 text-purple-400 shrink-0" />
+                </div>
+                <span className="font-display font-black text-sm sm:text-base text-white tracking-tight truncate block mt-2">
                   {peakFocusWindow}
                 </span>
+                <span className="text-[10px] text-zinc-400 font-mono truncate tabular-nums mt-0.5">
+                  Longest {focusAnalytics.longestSessionMinutes}m · {focusAnalytics.focusStreakDays}d streak
+                </span>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl glassy-ios-surface flex flex-col gap-2.5">
+            {/* Interactive Daily Focus Duration Bar Chart */}
+            <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0">
+              <div className="flex items-baseline justify-between gap-3 pb-2.5 hairline-b">
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                    <Timer className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                    <span>
+                      {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
+                        ? focusAnalytics.dailySeries[hoveredFocusIdx].fullDate
+                        : `${rangeDays}-Day Focus Volume`}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="font-display text-2xl font-black text-white font-mono tabular-nums">
+                      {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
+                        ? formatFocusDuration(focusAnalytics.dailySeries[hoveredFocusIdx].seconds)
+                        : `${totalFocusHours}h`}
+                    </span>
+                    <span className="text-xs text-zinc-400 tabular-nums">
+                      {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
+                        ? `${focusAnalytics.dailySeries[hoveredFocusIdx].sessions} sessions · ${focusAnalytics.dailySeries[hoveredFocusIdx].blocks} paused`
+                        : `${totalFocusMinutes} min · ${focusAnalytics.dailyAvgMinutes}m avg/active day`}
+                    </span>
+                  </div>
+                </div>
+                {timerSnapshot.status === 'running' && (
+                  <span
+                    className="text-[10px] font-mono font-semibold px-2.5 py-1 rounded-full border shrink-0 tabular-nums"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--accent-primary) 30%, transparent)',
+                      color: 'var(--accent-primary)',
+                    }}
+                  >
+                    Live {timerSnapshot.formattedTime}
+                  </span>
+                )}
+              </div>
+
+              <div className="w-full overflow-x-auto no-scrollbar">
+                <div
+                  className={`grid items-end gap-1.5 pt-2 min-w-[280px] ${
+                    focusAnalytics.totalFocusSeconds > 0 ? 'h-32' : 'h-16 sm:h-20'
+                  }`}
+                  style={{
+                    gridTemplateColumns: `repeat(${focusAnalytics.dailySeries.length}, minmax(10px, 1fr))`,
+                  }}
+                >
+                  {focusAnalytics.dailySeries.map((day, idx) => {
+                    const ratio = day.minutes > 0 ? Math.max(0.08, day.minutes / maxFocusBarMinutes) : 0.03;
+                    const isSelected = hoveredFocusIdx === idx;
+                    return (
+                      <button
+                        key={day.dateStr}
+                        type="button"
+                        onMouseEnter={() => setHoveredFocusIdx(idx)}
+                        onMouseLeave={() => setHoveredFocusIdx(null)}
+                        onClick={() => setHoveredFocusIdx((prev) => (prev === idx ? null : idx))}
+                        className="flex flex-col items-center justify-end h-full gap-1.5 cursor-pointer group"
+                        aria-label={`${day.fullDate}: ${day.minutes} min focused, ${day.blocks} apps paused`}
+                      >
+                        <div className="relative w-full flex-1 flex items-end justify-center">
+                          <div
+                            className="w-full max-w-[20px] h-full rounded-t-md origin-bottom transition-transform duration-200 ease-out"
+                            style={{
+                              transform: `scaleY(${ratio})`,
+                              backgroundColor:
+                                day.minutes > 0
+                                  ? isSelected
+                                    ? '#fb923c'
+                                    : 'var(--accent-primary)'
+                                  : 'rgba(255, 255, 255, 0.08)',
+                              opacity: day.minutes > 0 ? (isSelected ? 1 : 0.85) : 0.7,
+                            }}
+                          />
+                        </div>
+                        <span className="text-[9px] font-mono text-zinc-500 group-hover:text-zinc-300 tabular-nums leading-none">
+                          {focusAnalytics.dailySeries.length <= 14 || idx % 3 === 0 || idx === focusAnalytics.dailySeries.length - 1
+                            ? day.dayNum
+                            : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Two-Column Pro Details: Paused Apps + Recent Sessions */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {/* Paused / Shielded Apps Breakdown */}
+              <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0">
+                <div className="flex items-center justify-between pb-2.5 hairline-b gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Shield className="w-4 h-4 text-sky-400 shrink-0" />
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300 truncate">
+                      Paused Apps
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-mono text-zinc-400 shrink-0 tabular-nums">
+                    {focusAnalytics.totalShieldBlocks} pause{focusAnalytics.totalShieldBlocks === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                {focusAnalytics.shieldedAppsBreakdown.length > 0 ? (
+                  <div className="flex flex-col gap-2.5">
+                    {focusAnalytics.shieldedAppsBreakdown.slice(0, 6).map((appStat) => (
+                      <div key={appStat.appId} className="p-3 rounded-xl glassy-ios-surface flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-semibold text-white truncate">
+                              {appStat.appLabel}
+                            </span>
+                            <span className="text-[10px] font-mono text-zinc-400 truncate">
+                              Last paused {formatRelativeEventTime(appStat.lastBlockedAt)}
+                            </span>
+                          </div>
+                          <div className="flex items-baseline gap-1.5 shrink-0 font-mono tabular-nums">
+                            <span className="text-xs font-bold text-sky-400">{appStat.blockCount}×</span>
+                            <span className="text-[10px] text-zinc-500">{appStat.sharePct}%</span>
+                          </div>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-black/40 overflow-hidden">
+                          <div
+                            className="h-full w-full rounded-full bg-sky-400 origin-left transition-transform duration-300 ease-out"
+                            style={{ transform: `scaleX(${Math.max(0.04, appStat.sharePct / 100)})` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl glassy-ios-surface flex flex-col gap-2.5">
+                    <span className="text-xs font-medium text-zinc-300">
+                      No distracting apps paused in this {rangeDays}-day window.
+                    </span>
+                    {armedShieldApps.length > 0 ? (
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                          Armed for next focus session
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {armedShieldApps.slice(0, 6).map((app) => (
+                            <span
+                              key={app}
+                              className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-medium text-zinc-300 truncate max-w-[160px]"
+                            >
+                              {formatReadableAppName(app)}
+                            </span>
+                          ))}
+                          {armedShieldApps.length > 6 && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/[0.04] text-[10px] font-mono text-zinc-500">
+                              +{armedShieldApps.length - 6}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-zinc-500">
+                        Arm apps in Focus Shield to automatically pause them while the timer runs.
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Recent Sessions & Top Focused Tasks */}
+              <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0">
+                <div className="flex items-center justify-between pb-2.5 hairline-b gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-300 truncate">
+                      Session Log
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-mono text-zinc-400 shrink-0 tabular-nums">
+                    {focusAnalytics.armedSessionsCount} shielded
+                  </span>
+                </div>
+
+                {focusAnalytics.recentSessions.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    {focusAnalytics.recentSessions.slice(0, 6).map((sess) => {
+                      const modeLabel =
+                        sess.mode === 'shortBreak'
+                          ? 'Short Break'
+                          : sess.mode === 'longBreak'
+                          ? 'Long Break'
+                          : 'Focus';
+                      return (
+                        <div
+                          key={sess.id}
+                          className="p-2.5 rounded-xl glassy-ios-surface flex items-center justify-between gap-3 min-w-0"
+                        >
+                          <div className="flex flex-col min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-semibold text-white truncate">
+                                {sess.taskTitle || modeLabel}
+                              </span>
+                              {sess.shieldActive && (
+                                <Shield className="w-3 h-3 text-sky-400 shrink-0" aria-label="Focus Shield active" />
+                              )}
+                            </div>
+                            <span className="text-[10px] font-mono text-zinc-400 truncate">
+                              {modeLabel} · {formatRelativeEventTime(sess.endedAt)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-xs font-mono font-bold text-white tabular-nums">
+                              {formatFocusDuration(sess.durationSeconds)}
+                            </span>
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md border ${
+                                sess.status === 'completed'
+                                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                                  : 'bg-zinc-500/15 text-zinc-300 border-white/10'
+                              }`}
+                            >
+                              {sess.status === 'completed' ? 'Done' : 'Stopped'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl glassy-ios-surface text-xs text-zinc-400">
+                    Complete a Focus session to start tracking exact duration, tasks, and streaks.
+                  </div>
+                )}
+
+                {focusAnalytics.topBoundTasks.length > 0 && (
+                  <div className="pt-2 hairline-t flex flex-col gap-1.5">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                      Top Tasks by Focus Time
+                    </span>
+                    {focusAnalytics.topBoundTasks.slice(0, 3).map((t) => (
+                      <div key={t.taskKey} className="flex items-center justify-between text-xs gap-2 min-w-0">
+                        <span className="text-zinc-300 truncate">{t.taskTitle}</span>
+                        <span className="font-mono text-zinc-400 shrink-0 tabular-nums">
+                          {formatFocusDuration(t.seconds)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Activity Mix Summary */}
+            <div className="glassy-ios-card p-4 rounded-2xl border flex flex-col gap-2.5">
               <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                <span>Breakdown</span>
-                <span className="text-zinc-400 tabular-nums">{focusToTaskRatio} focus / tasks</span>
+                <span>Work Mix</span>
+                <span className="tabular-nums">{focusToTaskRatio} focus / tasks · {focusAnalytics.totalBreakMinutes}m breaks</span>
               </div>
 
               <div className="w-full bg-black/40 rounded-full h-2.5 overflow-hidden flex">
@@ -1252,7 +1513,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
               <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-orange-500" />
-                  <span>Focus Sessions ({activityBreakdown.focusPct}%)</span>
+                  <span>Focus ({activityBreakdown.focusPct}%)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-sky-500" />

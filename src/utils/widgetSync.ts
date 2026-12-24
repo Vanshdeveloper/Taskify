@@ -39,6 +39,8 @@ export interface NativeWidgetAction {
   amount?: number;
   note?: string;
   done?: boolean;
+  appId?: string;
+  appLabel?: string;
   timestamp?: number;
 }
 
@@ -84,7 +86,7 @@ export interface NativeWidgetBridge {
     type: 'click' | 'success';
     pulseMs: number;
     intensity: number;
-  }): Promise<{ success: boolean }>;
+  }): Promise<{ success: boolean; reason?: string }>;
   downloadAndInstallUpdate?(options: {
     url: string;
     version?: string;
@@ -126,6 +128,7 @@ export interface WidgetEventHandlers {
   onQuickAction?: (action: string) => Promise<void> | void;
   onTimerAction?: (action: 'start' | 'pause' | 'reset' | 'preset' | 'complete', minutes?: number) => Promise<void> | void;
   onSyncTimerState?: (timer: { running: boolean; remainingMs: number; durationMs: number }) => void;
+  onShieldBlocked?: (event: { appId: string; appLabel: string; timestamp: number }) => Promise<void> | void;
 }
 
 export interface WidgetPillItem {
@@ -774,6 +777,12 @@ export async function pollWidgetEvents(handlers: WidgetEventHandlers): Promise<v
             await handlers.onTimerAction('preset', (act as any).minutes);
           } else if (act.action === 'timer-complete' && handlers.onTimerAction) {
             await handlers.onTimerAction('complete');
+          } else if (act.action === 'shield-block' && handlers.onShieldBlocked && (act.appId || act.appLabel)) {
+            await handlers.onShieldBlocked({
+              appId: act.appId || act.appLabel || 'app',
+              appLabel: act.appLabel || act.appId || 'App',
+              timestamp: typeof act.timestamp === 'number' ? act.timestamp : Date.now(),
+            });
           } else if (act.action === 'focus-shield-toggle' && handlers.onQuickAction) {
             await handlers.onQuickAction('focus_shield');
           }

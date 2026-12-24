@@ -111,6 +111,14 @@ export async function initializeNotificationChannel(): Promise<void> {
       visibility: 1, // Public on lockscreen
       vibration: true,
     });
+    await LocalNotifications.createChannel({
+      id: 'taskify_timer_complete',
+      name: 'Timer Completed Alerts',
+      description: 'Audible heads-up alert when a Focus or Break session finishes',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    });
   } catch (err) {
     console.warn('[Notification] Failed to create channel:', err);
   }
@@ -176,18 +184,18 @@ export async function syncNativeScheduledReminders(
     const notifications: LocalNotificationSchema[] = [];
     const nowMs = Date.now();
 
-    // Preserve active Focus/Pomodoro timer notification if running
+    // Preserve active Focus/Pomodoro timer notification if running (allowWhileIdle prevents Doze delay)
     const timerSnap = focusTimerStore.getSnapshot();
     if (timerSnap.status === 'running' && timerSnap.remainingMs > 1000) {
       notifications.push({
         id: 99901,
-        title: timerSnap.mode === 'focus' ? '🎉 Focus Session Completed!' : '☕ Break Finished!',
+        title: timerSnap.mode === 'focus' ? 'Focus session complete' : 'Break finished',
         body:
           timerSnap.mode === 'focus'
-            ? 'Great focus! Time to take a well-deserved break.'
-            : 'Ready to resume your deep work session?',
-        channelId: 'taskify_reminders',
-        schedule: { at: new Date(nowMs + timerSnap.remainingMs) },
+            ? 'Time for a well-deserved break.'
+            : 'Ready for your next focus session.',
+        channelId: 'taskify_timer_complete',
+        schedule: { at: new Date(nowMs + timerSnap.remainingMs), allowWhileIdle: true },
         smallIcon: 'ic_stat_taskify',
         iconColor: '#f26a36',
         autoCancel: true,

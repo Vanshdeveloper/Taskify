@@ -406,6 +406,8 @@ const MainLayout: React.FC = () => {
             style={{
               backgroundColor: 'var(--bg-canvas)',
               paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.5rem)',
+              contain: 'layout paint style',
+              willChange: 'transform',
             }}
           >
             <Suspense fallback={null}>
@@ -427,6 +429,8 @@ const MainLayout: React.FC = () => {
             style={{
               backgroundColor: 'var(--bg-canvas)',
               paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.5rem)',
+              contain: 'layout paint style',
+              willChange: 'transform',
             }}
           >
             <Suspense fallback={null}>

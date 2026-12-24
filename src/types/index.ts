@@ -133,6 +133,30 @@ export type AppAesthetic =
 export type HapticSoundStyle = 'precision' | 'apple' | 'mechanical' | 'pop' | 'subtle' | 'mute';
 export type SurfaceMaterial = 'classic-solid';
 
+export interface FocusSessionRecord {
+  id: string;
+  mode: 'focus' | 'shortBreak' | 'longBreak';
+  status: 'completed' | 'stopped';
+  durationSeconds: number;
+  targetDurationSeconds: number;
+  startedAt: number;
+  endedAt: number;
+  date: string; // YYYY-MM-DD local date
+  taskId?: string | null;
+  taskTitle?: string | null;
+  shieldActive?: boolean;
+  shieldedApps?: string[];
+}
+
+export interface ShieldBlockEvent {
+  id: string;
+  appId: string;
+  appLabel: string;
+  platform: 'android' | 'desktop' | 'web';
+  timestamp: number;
+  date: string; // YYYY-MM-DD local date
+}
+
 export interface UserSettings {
   monthlyBudget: number;
   currency: string;
@@ -220,6 +244,15 @@ declare global {
       ) => () => void;
       onDesktopShieldBlocked?: (
         callback: (payload: { appName: string; timestamp: number }) => void
+      ) => () => void;
+      syncTimerAlert?: (payload: {
+        running: boolean;
+        remainingMs: number;
+        mode: 'focus' | 'shortBreak' | 'longBreak';
+        boundTaskTitle?: string | null;
+      }) => Promise<{ success: boolean }>;
+      onDesktopTimerCompleted?: (
+        callback: (payload: { mode: 'focus' | 'shortBreak' | 'longBreak'; timestamp: number }) => void
       ) => () => void;
     };
   }

@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.widget.RemoteViews;
@@ -26,6 +29,10 @@ public final class TaskifyLiveTimerNotification {
 
     public static final String CHANNEL_ID = "taskify_live_timer";
     public static final int NOTIFICATION_ID = 42010;
+    public static final String COMPLETION_CHANNEL_ID = "taskify_timer_complete";
+    public static final int COMPLETION_NOTIFICATION_ID = 42020;
+    private static final String KEY_LAST_COMPLETION_ALERT_TS = "last_completion_alert_wall_ts";
+    private static final long COMPLETION_DEDUP_WINDOW_MS = 4000L;
 
     private TaskifyLiveTimerNotification() {}
 
@@ -74,6 +81,104 @@ public final class TaskifyLiveTimerNotification {
                 channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                 nm.createNotificationChannel(channel);
             }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void ensureCompletionChannel(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && nm.getNotificationChannel(COMPLETION_CHANNEL_ID) == null) {
+                Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (soundUri == null) {
+                    soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                }
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                NotificationChannel channel = new NotificationChannel(
+                        COMPLETION_CHANNEL_ID,
+                        "Timer Completed Alerts",
+                        NotificationManager.IMPORTANCE_HIGH
+                );
+                channel.setDescription("Audible heads-up alert when a Focus or Break session finishes.");
+                channel.enableVibration(true);
+                channel.setVibrationPattern(new long[]{0L, 220L, 120L, 280L});
+                channel.setSound(soundUri, attrs);
+                channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                nm.createNotificationChannel(channel);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean shouldEmitCompletionAlert(long lastAlertWallTs, long nowWallTs) {
+        return lastAlertWallTs <= 0L || nowWallTs < lastAlertWallTs || (nowWallTs - lastAlertWallTs) >= COMPLETION_DEDUP_WINDOW_MS;
+    }
+
+    public static void postTimerCompletedNotification(Context context, String mode, String boundTask) {
+        if (context == null) return;
+        Context appCtx = context.getApplicationContext();
+        SharedPreferences prefs = appCtx.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+        long nowWall = System.currentTimeMillis();
+        long lastTs = prefs.getLong(KEY_LAST_COMPLETION_ALERT_TS, 0L);
+        if (!shouldEmitCompletionAlert(lastTs, nowWall)) {
+            return;
+        }
+        prefs.edit().putLong(KEY_LAST_COMPLETION_ALERT_TS, nowWall).apply();
+
+        cancel(appCtx);
+        TaskifyFocusShieldManager.cancelCompletionAlarm(appCtx);
+        ensureCompletionChannel(appCtx);
+
+        boolean isFocus = mode == null || "focus".equalsIgnoreCase(mode);
+        String title = isFocus ? "Focus session complete" : "Break finished";
+        String cleanTask = boundTask != null ? boundTask.trim() : "";
+        String body = isFocus
+                ? (cleanTask.isEmpty() ? "Time for a well-deserved break." : "Finished: " + cleanTask)
+                : "Ready for your next focus session.";
+
+        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        if (soundUri == null) {
+            soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        }
+
+        Intent openIntent = new Intent(appCtx, MainActivity.class);
+        openIntent.putExtra("quick_action", "focus");
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+        int pFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            pFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentPending = PendingIntent.getActivity(appCtx, 42022, openIntent, pFlags);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(appCtx, COMPLETION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_taskify)
+                .setColor(0xFFF26A36)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setSound(soundUri)
+                .setVibrate(new long[]{0L, 220L, 120L, 280L})
+                .setContentIntent(contentPending);
+
+        try {
+            NotificationManagerCompat nm = NotificationManagerCompat.from(appCtx);
+            if (nm.areNotificationsEnabled()) {
+                nm.notify(COMPLETION_NOTIFICATION_ID, builder.build());
+            }
+        } catch (SecurityException ignored) {
+        } catch (Throwable ignored) {}
+    }
+
+    public static void clearTimerCompletedNotification(Context context) {
+        if (context == null) return;
+        try {
+            NotificationManagerCompat.from(context.getApplicationContext()).cancel(COMPLETION_NOTIFICATION_ID);
         } catch (Throwable ignored) {}
     }
 

@@ -15,15 +15,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAppNavigation } from '../../context/AppContext';
 import type { ActiveTab } from '../../types';
 import { feedback } from '../../utils/feedback';
-import { SIGNATURE_TRANSITIONS, SPRING_DOCK_LIQUID } from '../../utils/motion';
+import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import { GlassSurface, detectGlassyHardwareTier } from '../glassyui/GlassSurface';
-
-const ORIGIN_MENU_SPRING = {
-  type: 'spring' as const,
-  damping: 30,
-  stiffness: 430,
-  mass: 0.72,
-};
 
 export const MobileTabBar: React.FC = () => {
   const {
@@ -39,8 +32,7 @@ export const MobileTabBar: React.FC = () => {
   } = useAppNavigation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
-  const pillTransition = isPerformanceTier ? SIGNATURE_TRANSITIONS.micro : SPRING_DOCK_LIQUID;
-  const menuTransition = isPerformanceTier ? SIGNATURE_TRANSITIONS.micro : ORIGIN_MENU_SPRING;
+  const menuTransition = SIGNATURE_TRANSITIONS.micro;
 
   const tabs: { id: ActiveTab; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'today', label: 'Home', icon: Home },
@@ -49,6 +41,7 @@ export const MobileTabBar: React.FC = () => {
     { id: 'finance', label: 'Finance', icon: PieChart },
     { id: 'scratchpad', label: 'Notes', icon: NotebookPen },
   ];
+  const activeTabIndex = tabs.findIndex((t) => t.id === activeTab);
 
   const menuActions = useMemo(
     () => [
@@ -108,9 +101,8 @@ export const MobileTabBar: React.FC = () => {
     feedback.playClick();
     setIsMenuOpen(false);
     closeStreaks();
-    React.startTransition(() => {
-      setActiveTab(tabId);
-    });
+    // Synchronous update so the origin-aware pill and tab track respond on frame 0
+    setActiveTab(tabId);
   };
 
   const handleFabClick = () => {
@@ -156,7 +148,32 @@ export const MobileTabBar: React.FC = () => {
             borderColor: 'rgba(255, 255, 255, 0.16)',
           }}
         >
-          <nav className="w-full flex items-center justify-between gap-0.5" aria-label="Primary navigation">
+          <nav className="relative w-full grid grid-cols-5 items-center" aria-label="Primary navigation">
+            {/* Persistent GPU-composited origin-aware sliding pill (zero layoutId reflow on low-end phones) */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-1/5 pointer-events-none"
+              style={{
+                transform: `translate3d(${Math.max(0, activeTabIndex) * 100}%, 0, 0)`,
+                opacity: activeTabIndex >= 0 ? 1 : 0,
+                transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease-out',
+                willChange: 'transform',
+              }}
+            >
+              <div
+                className="w-full h-full rounded-full"
+                style={{
+                  background: isPerformanceTier
+                    ? 'rgba(255, 255, 255, 0.14)'
+                    : 'linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.06) 100%)',
+                  border: '1px solid rgba(255, 255, 255, 0.22)',
+                  boxShadow: isPerformanceTier
+                    ? 'inset 0 1px 0 0 rgba(255, 255, 255, 0.24)'
+                    : 'inset 0 1px 0 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(0, 0, 0, 0.3)',
+                }}
+              />
+            </div>
+
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -167,27 +184,20 @@ export const MobileTabBar: React.FC = () => {
                   type="button"
                   onClick={() => handleTabClick(tab.id)}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className={`relative flex flex-col items-center justify-center h-[46px] px-1.5 rounded-full glassy-pressable flex-1 min-w-0 cursor-pointer touch-manipulation ${
+                  className={`relative z-10 flex flex-col items-center justify-center h-[46px] px-1 rounded-full glassy-pressable min-w-0 cursor-pointer touch-manipulation ${
                     isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  {isActive && (
-                    <motion.div
-                      layoutId={isPerformanceTier ? undefined : 'mobileTabIndicator'}
-                      initial={isPerformanceTier ? { opacity: 0.7, scale: 0.9 } : false}
-                      animate={isPerformanceTier ? { opacity: 1, scale: 1 } : undefined}
-                      transition={pillTransition}
-                      className="absolute inset-0 rounded-full"
-                      style={{
-                        transformOrigin: 'center center',
-                        background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.06) 100%)',
-                        border: '1px solid rgba(255, 255, 255, 0.22)',
-                        boxShadow: 'inset 0 1px 0 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(0, 0, 0, 0.3)',
-                      }}
-                    />
-                  )}
-                  <Icon className="w-[17px] h-[17px] stroke-[2] relative z-10" />
-                  <span className="text-[10px] mt-0.5 font-semibold tracking-tight relative z-10 leading-none truncate max-w-full">
+                  <span
+                    className="flex items-center justify-center"
+                    style={{
+                      transform: isActive ? 'translate3d(0, -1px, 0) scale(1.06)' : 'translate3d(0, 0, 0) scale(1)',
+                      transition: 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    <Icon className="w-[17px] h-[17px] stroke-[2]" />
+                  </span>
+                  <span className="text-[10px] mt-0.5 font-semibold tracking-tight leading-none truncate max-w-full">
                     {tab.label}
                   </span>
                 </button>
@@ -203,15 +213,18 @@ export const MobileTabBar: React.FC = () => {
               <motion.div
                 role="menu"
                 aria-label="Quick actions"
-                initial={{ opacity: 0, scale: 0.84, y: 12 }}
+                initial={{ opacity: 0, scale: 0.9, y: 8 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.86, y: 10 }}
+                exit={{ opacity: 0, scale: 0.92, y: 6 }}
                 transition={menuTransition}
                 style={{
                   transformOrigin: 'bottom right',
+                  contain: 'layout paint style',
                   backgroundColor: 'var(--bg-card)',
                   borderColor: 'rgba(255, 255, 255, 0.16)',
-                  boxShadow: '0 20px 50px -12px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.16)',
+                  boxShadow: isPerformanceTier
+                    ? '0 8px 20px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.14)'
+                    : '0 20px 50px -12px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.16)',
                 }}
                 className="absolute right-0 bottom-[calc(100%+12px)] w-52 rounded-[22px] border p-1.5 z-20"
               >

@@ -130,7 +130,9 @@ public class FocusShieldUnitTest {
         assertEquals(android.os.VibrationEffect.DEFAULT_AMPLITUDE,
                 TaskifyNativeWidgetPlugin.computeHapticAmplitude(80, false));
         assertEquals(0, TaskifyNativeWidgetPlugin.computeHapticAmplitude(0, true));
-        assertEquals(52, TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
+        assertEquals(134, TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
+        assertTrue(TaskifyNativeWidgetPlugin.computeHapticAmplitude(70, true)
+                > TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
         assertEquals(255, TaskifyNativeWidgetPlugin.computeHapticAmplitude(100, true));
     }
 
@@ -156,5 +158,13 @@ public class FocusShieldUnitTest {
                 "Recharge before next block",
                 TaskifyLiveTimerNotification.formatNotificationSubtitle("Q4 Deck", false, 0, "shortBreak")
         );
+    }
+
+    @Test
+    public void timerCompletionAlertDeduplicatesRapidTriggers() {
+        assertTrue(TaskifyLiveTimerNotification.shouldEmitCompletionAlert(0L, 10_000L));
+        assertFalse(TaskifyLiveTimerNotification.shouldEmitCompletionAlert(10_000L, 12_500L));
+        assertTrue(TaskifyLiveTimerNotification.shouldEmitCompletionAlert(10_000L, 14_500L));
+        assertTrue(TaskifyLiveTimerNotification.shouldEmitCompletionAlert(20_000L, 15_000L));
     }
 }

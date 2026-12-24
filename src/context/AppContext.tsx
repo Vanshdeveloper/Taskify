@@ -5,7 +5,20 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getTodayString } from '../db';
 import { computeCurrentStreak } from '../utils/date';
 import { seedInitialDataIfNeeded } from '../db/seed';
-import type { Task, Habit, HabitLog, Transaction, UserSettings, ActiveTab, ReminderAlert, TaskTemplate, Subtask, ScratchCard } from '../types';
+import type {
+  Task,
+  Habit,
+  HabitLog,
+  Transaction,
+  UserSettings,
+  ActiveTab,
+  ReminderAlert,
+  TaskTemplate,
+  Subtask,
+  ScratchCard,
+  FocusSessionRecord,
+  ShieldBlockEvent,
+} from '../types';
 import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteModal';
 import { feedback, triggerCompletionConfetti } from '../utils/feedback';
 import { formatTime12Hour, sendNativeNotification, requestNotificationPermission, syncNativeScheduledReminders } from '../utils/reminder';
@@ -14,7 +27,7 @@ import { getPokeNotification, DAILY_POKE_TIMES } from '../utils/pokeMessages';
 import { DAYPART_SCHEDULE, generateDaypartGreeting } from '../utils/daypartGreetings';
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
 import { syncWidgetData, pollWidgetEvents, syncFocusShieldState, getNativeTimerStateSafe } from '../utils/widgetSync';
-import { focusTimerStore } from '../utils/focusTimer';
+import { focusTimerStore, type FocusSessionEventPayload } from '../utils/focusTimer';
 import { sanitizeBlockedApps, shouldFocusShieldBeLocked } from '../utils/focusShield';
 import { sanitizeNoteHtml } from '../utils/sanitizeHtml';
 import { undoToastStore } from '../utils/undoStore';
@@ -25,6 +38,14 @@ function syncStamp() {
     updatedAt: Date.now(),
     updatedBy: deviceSyncEngine.getDeviceId(),
   };
+}
+
+function formatDateKeyFromTimestamp(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 interface FinanceStats {
@@ -69,6 +90,10 @@ interface AppContextType {
   freezeShields: number;
   frozenDates: string[];
   activateFreezeShield: (dateStr?: string) => Promise<{ ok: boolean; reason?: 'none-left' | 'already-protected' }>;
+
+  // Focus & Shield Telemetry
+  focusSessions: FocusSessionRecord[];
+  shieldBlockEvents: ShieldBlockEvent[];
 
   // Finance
   transactions: Transaction[];
@@ -223,6 +248,8 @@ export type AppDataContextType = Pick<
   | 'freezeShields'
   | 'frozenDates'
   | 'activateFreezeShield'
+  | 'focusSessions'
+  | 'shieldBlockEvents'
   | 'transactions'
   | 'addTransaction'
   | 'updateTransaction'
@@ -790,6 +817,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [settingsEntries]);
 
   const frozenDatesSet = useMemo(() => new Set(frozenDates), [frozenDates]);
+
+  const focusSessions = useMemo<FocusSessionRecord[]>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'focusSessionsHistory');
+    if (!Array.isArray(entry?.value)) return [];
+    return entry.value.filter(
+      (item): item is FocusSessionRecord =>
+        Boolean(item) && typeof item.id === 'string' && typeof item.durationSeconds === 'number'
+    );
+  }, [settingsEntries]);
+
+  const shieldBlockEvents = useMemo<ShieldBlockEvent[]>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'focusShieldEvents');
+    if (!Array.isArray(entry?.value)) return [];
+    return entry.value.filter(
+      (item): item is ShieldBlockEvent =>
+        Boolean(item) && typeof item.id === 'string' && typeof item.appLabel === 'string'
+    );
+  }, [settingsEntries]);
+
+  const recordFocusSession = useCallback(async (payload: FocusSessionEventPayload) => {
+    try {
+      const { settings: curSettings, tasks: curTasks } = latestBackgroundStateRef.current;
+      const sanitizedApps = sanitizeBlockedApps(curSettings.focusBlockedApps);
+      const shieldActive = payload.mode === 'focus' && Boolean(curSettings.focusLockEnabled) && sanitizedApps.length > 0;
+      const boundTask = payload.taskId ? curTasks.find((t) => t.id === payload.taskId) : null;
+      const endedAt = payload.completedAt || Date.now();
+      const startedAt = payload.startedAt || endedAt - payload.durationSeconds * 1000;
+      const dateStr = formatDateKeyFromTimestamp(endedAt);
+
+      const entry = await db.settings.get('focusSessionsHistory');
+      const existing: FocusSessionRecord[] = Array.isArray(entry?.value) ? entry.value : [];
+      if (
+        existing.some(
+          (r) =>
+            r.status === payload.status &&
+            r.mode === payload.mode &&
+            Math.abs((r.endedAt || 0) - endedAt) < 5000
+        )
+      ) {
+        return;
+      }
+
+      const record: FocusSessionRecord = {
+        id: `fs-${endedAt}-${Math.random().toString(36).slice(2, 6)}`,
+        mode: payload.mode,
+        status: payload.status,
+        durationSeconds: Math.max(1, Math.round(payload.durationSeconds)),
+        targetDurationSeconds: Math.max(1, Math.round(payload.targetDurationSeconds || payload.durationSeconds)),
+        startedAt,
+        endedAt,
+        date: dateStr,
+        taskId: payload.taskId ?? null,
+        taskTitle: boundTask?.title ?? null,
+        shieldActive,
+        shieldedApps: shieldActive ? sanitizedApps : [],
+      };
+      const next = [...existing, record].slice(-500);
+      await db.settings.put({ key: 'focusSessionsHistory', value: next });
+    } catch {}
+  }, []);
+
+  const recordShieldBlockEvent = useCallback(async (params: {
+    appId: string;
+    appLabel: string;
+    platform: 'android' | 'desktop' | 'web';
+    timestamp?: number;
+  }) => {
+    try {
+      const ts = params.timestamp && Number.isFinite(params.timestamp) ? params.timestamp : Date.now();
+      const appId = (params.appId || params.appLabel || 'app').trim();
+      const appLabel = (params.appLabel || appId).trim();
+      const entry = await db.settings.get('focusShieldEvents');
+      const existing: ShieldBlockEvent[] = Array.isArray(entry?.value) ? entry.value : [];
+      if (
+        existing.some(
+          (e) =>
+            e.appId.toLowerCase() === appId.toLowerCase() &&
+            Math.abs((e.timestamp || 0) - ts) < 2000
+        )
+      ) {
+        return;
+      }
+      const event: ShieldBlockEvent = {
+        id: `sb-${ts}-${Math.random().toString(36).slice(2, 6)}`,
+        appId,
+        appLabel,
+        platform: params.platform,
+        timestamp: ts,
+        date: formatDateKeyFromTimestamp(ts),
+      };
+      const next = [...existing, event].slice(-500);
+      await db.settings.put({ key: 'focusShieldEvents', value: next });
+    } catch {}
+  }, []);
 
   const activateFreezeShield = useCallback(async (dateStr?: string): Promise<{ ok: boolean; reason?: 'none-left' | 'already-protected' }> => {
     const targetDate = dateStr || getTodayString();
@@ -1459,6 +1580,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         },
+        onShieldBlocked: async (evt) => {
+          await recordShieldBlockEvent({
+            appId: evt.appId,
+            appLabel: evt.appLabel,
+            platform: 'android',
+            timestamp: evt.timestamp,
+          });
+        },
         onQuickAction: (action) => {
           if (action === 'task') {
             setIsQuickCaptureOpen(true);
@@ -1509,11 +1638,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', handleVis);
       window.removeEventListener('focus', handleVis);
     };
-  }, [isDbReady, toggleTask, incrementHabit, toggleHabit, addTask, addHabit, addTransaction, setIsQuickCaptureOpen, setActiveTab, openPomodoro, openFocusShield]);
+  }, [isDbReady, toggleTask, incrementHabit, toggleHabit, addTask, addHabit, addTransaction, recordShieldBlockEvent, setIsQuickCaptureOpen, setActiveTab, openPomodoro, openFocusShield]);
 
-  // Focus Shield Unified Synchronization (Timer State <-> Settings <-> Android Blocker / Electron Tray)
+  // Focus Shield Unified Synchronization + Global Timer Completion Alerts & Telemetry
   useEffect(() => {
     if (!isDbReady) return;
+
+    const expired = focusTimerStore.drainPendingExpiredCompletions();
+    if (expired.length > 0) {
+      expired.forEach((rec) => {
+        void recordFocusSession(rec);
+      });
+    }
 
     const pushShieldState = (overrideActive?: boolean) => {
       const snap = focusTimerStore.getSnapshot();
@@ -1542,6 +1678,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         durationMs: snap.durationSeconds * 1000,
         boundTaskTitle: boundTask?.title ?? null,
       });
+
+      if (typeof window !== 'undefined' && window.electronAPI?.syncTimerAlert) {
+        window.electronAPI
+          .syncTimerAlert({
+            running: snap.status === 'running' && snap.remainingMs > 0,
+            remainingMs: snap.remainingMs,
+            mode: snap.mode,
+            boundTaskTitle: boundTask?.title ?? null,
+          })
+          .catch(() => {});
+      }
     };
 
     pushShieldState();
@@ -1551,15 +1698,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stopFocusLock: () => pushShieldState(false),
     });
 
-    const unsubTimer = focusTimerStore.subscribe((snap, event) => {
+    const unsubTimer = focusTimerStore.subscribe((snap, event, payload) => {
       if (event === 'sessionCompleted') {
         pushShieldState(false);
+        if (!snap.isMuted) {
+          feedback.playFocusChime(snap.mode === 'focus' ? 'focusComplete' : 'breakComplete');
+        }
+        if (snap.mode === 'focus') {
+          triggerCompletionConfetti();
+        }
+        if (payload) {
+          void recordFocusSession(payload as FocusSessionEventPayload);
+        }
         return;
+      }
+      if (event === 'sessionStopped' && payload) {
+        void recordFocusSession(payload as FocusSessionEventPayload);
       }
       if (snap.status !== 'running') {
         pushShieldState(false);
       }
     });
+
+    const unsubDesktopTimerDone =
+      typeof window !== 'undefined' && window.electronAPI?.onDesktopTimerCompleted
+        ? window.electronAPI.onDesktopTimerCompleted(() => {
+            const snap = focusTimerStore.getSnapshot();
+            if (snap.status === 'running') {
+              focusTimerStore.tick(Date.now());
+            }
+          })
+        : undefined;
 
     const unsubTray =
       typeof window !== 'undefined' && window.electronAPI?.onTrayFocusToggle
@@ -1589,6 +1758,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubDesktopBlock =
       typeof window !== 'undefined' && window.electronAPI?.onDesktopShieldBlocked
         ? window.electronAPI.onDesktopShieldBlocked((payload) => {
+            void recordShieldBlockEvent({
+              appId: payload.appName,
+              appLabel: payload.appName,
+              platform: 'desktop',
+              timestamp: payload.timestamp,
+            });
             undoToastStore.push({
               id: `focus-shield-${Date.now()}`,
               message: `${payload.appName} paused during Focus Shield`,
@@ -1603,6 +1778,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       unsubTimer();
+      unsubDesktopTimerDone?.();
       unsubTray?.();
       unsubDesktopBlock?.();
       focusTimerStore.setFocusLockHooks({});
@@ -1613,6 +1789,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings.focusBlockedApps,
     settings.focusLockStrictMode,
     settings.focusTileAutoStartTimer,
+    recordFocusSession,
+    recordShieldBlockEvent,
     openPomodoro,
     openFocusShield,
   ]);
@@ -1749,6 +1927,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       freezeShields,
       frozenDates,
       activateFreezeShield,
+      focusSessions,
+      shieldBlockEvents,
       transactions,
       addTransaction,
       updateTransaction,
@@ -1787,6 +1967,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       freezeShields,
       frozenDates,
       activateFreezeShield,
+      focusSessions,
+      shieldBlockEvents,
       transactions,
       addTransaction,
       updateTransaction,

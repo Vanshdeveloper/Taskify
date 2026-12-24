@@ -244,9 +244,10 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={SIGNATURE_TRANSITIONS.sheet}
-            className="relative w-full sm:max-w-md md:max-w-lg lg:max-w-xl h-full z-10 flex flex-col shadow-2xl border-l border-white/12 overflow-hidden"
+            className="relative w-full sm:max-w-md md:max-w-lg lg:max-w-xl h-full z-10 flex flex-col shadow-lg sm:shadow-2xl border-l border-white/12 overflow-hidden"
             style={{
               backgroundColor: 'var(--bg-canvas)',
+              contain: 'layout paint style',
             }}
           >
             {/* Opaque Header (matches Navbar safe area cleanly) */}

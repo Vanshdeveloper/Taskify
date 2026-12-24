@@ -125,36 +125,77 @@ export function calculateDriftFreeTimer({
 const FOCUS_NOTIFICATION_ID = 99901;
 
 async function scheduleTimerNotification(remainingSeconds: number, mode: FocusMode) {
-  if (!Capacitor.isNativePlatform()) return;
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFICATION_ID }] });
-    if (remainingSeconds <= 0) return;
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: FOCUS_NOTIFICATION_ID,
-          title: mode === 'focus' ? '🎉 Focus Session Completed!' : '☕ Break Finished!',
-          body:
-            mode === 'focus'
-              ? 'Great focus! Time to take a well-deserved break.'
-              : 'Ready to resume your deep work session?',
-          channelId: 'taskify_reminders',
-          schedule: { at: new Date(Date.now() + remainingSeconds * 1000) },
-          smallIcon: 'ic_stat_taskify',
-          iconColor: '#f26a36',
-        },
-      ],
-    });
-  } catch {
-    // Non-fatal if notifications not permitted
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFICATION_ID }] });
+      if (remainingSeconds <= 0) return;
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: FOCUS_NOTIFICATION_ID,
+            title: mode === 'focus' ? 'Focus session complete' : 'Break finished',
+            body:
+              mode === 'focus'
+                ? 'Time for a well-deserved break.'
+                : 'Ready for your next focus session.',
+            channelId: 'taskify_timer_complete',
+            schedule: { at: new Date(Date.now() + remainingSeconds * 1000), allowWhileIdle: true },
+            smallIcon: 'ic_stat_taskify',
+            iconColor: '#f26a36',
+            autoCancel: true,
+          },
+        ],
+      });
+    } catch {
+      // Non-fatal if notifications not permitted
+    }
+    return;
+  }
+
+  // Electron Desktop OS timer completion alert (works even when window is minimized/unfocused or Shield is off)
+  if (typeof window !== 'undefined' && window.electronAPI?.syncTimerAlert) {
+    window.electronAPI
+      .syncTimerAlert({
+        running: remainingSeconds > 0,
+        remainingMs: Math.max(0, remainingSeconds * 1000),
+        mode,
+      })
+      .catch(() => {});
   }
 }
 
 async function cancelTimerNotification() {
-  if (!Capacitor.isNativePlatform()) return;
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFICATION_ID }] });
-  } catch {}
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFICATION_ID }] });
+    } catch {}
+    return;
+  }
+
+  if (typeof window !== 'undefined' && window.electronAPI?.syncTimerAlert) {
+    window.electronAPI
+      .syncTimerAlert({ running: false, remainingMs: 0, mode: 'focus' })
+      .catch(() => {});
+  }
+}
+
+function notifyBackgroundWebCompletion(mode: FocusMode) {
+  if (Capacitor.isNativePlatform() || typeof window === 'undefined') return;
+  const isBackgrounded =
+    typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+  if (!isBackgrounded) return;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(mode === 'focus' ? 'Focus session complete' : 'Break finished', {
+        body:
+          mode === 'focus'
+            ? 'Time for a well-deserved break.'
+            : 'Ready for your next focus session.',
+        icon: '/favicon.ico',
+        tag: 'taskify-focus-complete',
+      });
+    } catch {}
+  }
 }
 
 const FOCUS_TIMER_STORAGE_KEY = 'taskify_focus_timer_state_v1';
@@ -165,10 +206,22 @@ interface PersistedFocusTimerState {
   durationSeconds: number;
   accumulatedMs: number;
   startedAt: number | null;
+  sessionStartedAt: number | null;
   completedSessions: number;
   activeTaskId: string | null;
   isMuted: boolean;
   customDurations: Record<FocusMode, number | null>;
+}
+
+export interface FocusSessionEventPayload {
+  mode: FocusMode;
+  status: 'completed' | 'stopped';
+  durationSeconds: number;
+  targetDurationSeconds: number;
+  startedAt: number;
+  completedAt: number;
+  taskId: string | null;
+  sessionNumber: number;
 }
 
 /**
@@ -181,14 +234,17 @@ export class FocusTimerStore {
   public durationSeconds: number;
   public accumulatedMs = 0;
   public startedAt: number | null = null;
+  public sessionStartedAt: number | null = null;
   public completedSessions = 0;
   public activeTaskId: string | null = null;
   public isMuted = false;
+  public pendingExpiredCompletions: FocusSessionEventPayload[] = [];
   public completionHistory: Array<{
     mode: FocusMode;
     completedAt: number;
     taskId: string | null;
     sessionNumber: number;
+    durationSeconds?: number;
   }> = [];
 
   private listeners = new Set<(snapshot: FocusTimerSnapshot, event?: string, payload?: any) => void>();
@@ -196,6 +252,7 @@ export class FocusTimerStore {
   private cachedSnapshot: FocusTimerSnapshot | null = null;
   private focusLockHooks: FocusShieldLockHooks = {};
   private persistToStorage: boolean;
+  private hasBoundVisibility = false;
   private customDurations: Record<FocusMode, number | null> = {
     focus: null,
     shortBreak: null,
@@ -208,8 +265,31 @@ export class FocusTimerStore {
     this.persistToStorage = persistToStorage;
     if (this.persistToStorage) {
       this.restoreFromStorage();
+      this.bindVisibilityRecovery();
     }
   }
+
+  private bindVisibilityRecovery() {
+    if (this.hasBoundVisibility || typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.hasBoundVisibility = true;
+    const checkNow = () => {
+      if (this.status === 'running') {
+        this.tick(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkNow();
+    });
+    window.addEventListener('focus', checkNow);
+    window.addEventListener('pageshow', checkNow);
+  }
+
+  public drainPendingExpiredCompletions = (): FocusSessionEventPayload[] => {
+    if (this.pendingExpiredCompletions.length === 0) return [];
+    const copy = [...this.pendingExpiredCompletions];
+    this.pendingExpiredCompletions = [];
+    return copy;
+  };
 
   private saveToStorage() {
     if (!this.persistToStorage || typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
@@ -220,6 +300,7 @@ export class FocusTimerStore {
         durationSeconds: this.durationSeconds,
         accumulatedMs: this.accumulatedMs,
         startedAt: this.startedAt,
+        sessionStartedAt: this.sessionStartedAt,
         completedSessions: this.completedSessions,
         activeTaskId: this.activeTaskId,
         isMuted: this.isMuted,
@@ -254,6 +335,7 @@ export class FocusTimerStore {
         this.accumulatedMs = parsed.accumulatedMs;
       }
       this.startedAt = typeof parsed.startedAt === 'number' ? parsed.startedAt : null;
+      this.sessionStartedAt = typeof parsed.sessionStartedAt === 'number' ? parsed.sessionStartedAt : this.startedAt;
       if (typeof parsed.completedSessions === 'number' && parsed.completedSessions >= 0) {
         this.completedSessions = parsed.completedSessions;
       }
@@ -269,8 +351,31 @@ export class FocusTimerStore {
           status: 'running',
         });
         if (calc.isCompleted) {
+          const completedAt = this.startedAt + Math.max(0, this.durationSeconds * 1000 - this.accumulatedMs);
+          const payload: FocusSessionEventPayload = {
+            mode: this.mode,
+            status: 'completed',
+            durationSeconds: this.durationSeconds,
+            targetDurationSeconds: this.durationSeconds,
+            startedAt: this.sessionStartedAt ?? this.startedAt,
+            completedAt,
+            taskId: this.activeTaskId,
+            sessionNumber: this.completedSessions + (this.mode === 'focus' ? 1 : 0),
+          };
+          if (this.mode === 'focus') {
+            this.completedSessions += 1;
+          }
+          this.pendingExpiredCompletions.push(payload);
+          this.completionHistory.push({
+            mode: payload.mode,
+            completedAt: payload.completedAt,
+            taskId: payload.taskId,
+            sessionNumber: payload.sessionNumber,
+            durationSeconds: payload.durationSeconds,
+          });
           this.status = 'idle';
           this.startedAt = null;
+          this.sessionStartedAt = null;
           this.accumulatedMs = 0;
         } else {
           this.status = 'running';
@@ -282,6 +387,7 @@ export class FocusTimerStore {
         this.status = 'idle';
         this.accumulatedMs = 0;
         this.startedAt = null;
+        this.sessionStartedAt = null;
       }
       this.cachedSnapshot = this.getState(now);
       return true;
@@ -420,11 +526,26 @@ export class FocusTimerStore {
 
     if (this.status === 'completed' || this.status === 'idle') {
       this.accumulatedMs = 0;
+      this.sessionStartedAt = now;
+    } else if (!this.sessionStartedAt) {
+      this.sessionStartedAt = now;
     }
     this.startedAt = now;
     this.status = 'running';
     this.startTicker();
     const state = this.getState(now);
+    // Quietly ask browser notification permission once when a user starts a timer on web/desktop
+    if (
+      !Capacitor.isNativePlatform() &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'default' &&
+      this.persistToStorage
+    ) {
+      try {
+        Notification.requestPermission().catch(() => {});
+      } catch {}
+    }
     scheduleTimerNotification(state.remainingSeconds, this.mode);
     syncNativeTimer(true, state.remainingSeconds, this.durationSeconds, undefined, this.mode);
     this.emitLockTransition(this.mode === 'focus', state);
@@ -453,49 +574,77 @@ export class FocusTimerStore {
     return this.start(now);
   };
 
+  private buildStoppedSessionPayload(now: number): FocusSessionEventPayload | null {
+    if (this.mode !== 'focus' || (this.status !== 'running' && this.status !== 'paused')) {
+      return null;
+    }
+    let elapsedMs = this.accumulatedMs;
+    if (this.status === 'running' && this.startedAt) {
+      elapsedMs += Math.max(0, now - this.startedAt);
+    }
+    const elapsedSeconds = Math.floor(Math.min(this.durationSeconds * 1000, elapsedMs) / 1000);
+    if (elapsedSeconds < 60) return null;
+    return {
+      mode: this.mode,
+      status: 'stopped',
+      durationSeconds: elapsedSeconds,
+      targetDurationSeconds: this.durationSeconds,
+      startedAt: this.sessionStartedAt ?? (now - elapsedSeconds * 1000),
+      completedAt: now,
+      taskId: this.activeTaskId,
+      sessionNumber: this.completedSessions,
+    };
+  }
+
   public reset = (now = Date.now()): FocusTimerSnapshot => {
+    const stoppedPayload = this.buildStoppedSessionPayload(now);
     cancelTimerNotification();
     this.status = 'idle';
     this.accumulatedMs = 0;
     this.startedAt = null;
+    this.sessionStartedAt = null;
     this.durationSeconds = this.customDurations[this.mode] ?? this.getDurationForMode(this.mode);
     this.stopTicker();
     syncNativeTimer(false, this.durationSeconds, this.durationSeconds, undefined, this.mode);
     const state = this.getState(now);
     this.emitLockTransition(false, state);
-    this.notify();
+    this.notify(stoppedPayload ? 'sessionStopped' : undefined, stoppedPayload ?? undefined);
     return state;
   };
 
   public switchMode = (newMode: FocusMode, now = Date.now()): FocusTimerSnapshot => {
+    const stoppedPayload = this.mode !== newMode ? this.buildStoppedSessionPayload(now) : null;
     cancelTimerNotification();
     if (this.mode === newMode && this.status === 'idle') return this.getState(now);
     this.mode = newMode;
     this.status = 'idle';
     this.accumulatedMs = 0;
     this.startedAt = null;
+    this.sessionStartedAt = null;
     this.durationSeconds = this.customDurations[newMode] ?? this.getDurationForMode(newMode);
     this.stopTicker();
     syncNativeTimer(false, this.durationSeconds, this.durationSeconds, undefined, newMode);
     const state = this.getState(now);
     this.emitLockTransition(false, state);
-    this.notify();
+    this.notify(stoppedPayload ? 'sessionStopped' : undefined, stoppedPayload ?? undefined);
     return state;
   };
 
   public setCustomDuration = (seconds: number, now = Date.now()): FocusTimerSnapshot => {
+    const stoppedPayload = this.buildStoppedSessionPayload(now);
     cancelTimerNotification();
     const validatedSeconds = Math.max(10, seconds);
     this.customDurations[this.mode] = validatedSeconds;
     this.status = 'idle';
     this.accumulatedMs = 0;
     this.startedAt = null;
+    this.sessionStartedAt = null;
     this.durationSeconds = validatedSeconds;
     this.stopTicker();
     syncNativeTimer(false, validatedSeconds, validatedSeconds, undefined, this.mode);
     const state = this.getState(now);
     this.emitLockTransition(false, state);
-    this.notify();
+    this.notify(stoppedPayload ? 'sessionStopped' : undefined, stoppedPayload ?? undefined);
     return state;
   };
 
@@ -567,8 +716,10 @@ export class FocusTimerStore {
 
     const state = this.getState(now);
     if (state.isCompleted) {
+      const startedAtForRecord = this.sessionStartedAt ?? this.startedAt ?? (now - this.durationSeconds * 1000);
       this.status = 'completed';
       this.startedAt = null;
+      this.sessionStartedAt = null;
       this.accumulatedMs = this.durationSeconds * 1000;
       cancelTimerNotification();
       this.stopTicker();
@@ -576,18 +727,29 @@ export class FocusTimerStore {
       const finishedState = this.getState(now);
       this.emitLockTransition(false, finishedState);
 
-      const completedRecord = {
+      const completedRecord: FocusSessionEventPayload = {
         mode: this.mode,
+        status: 'completed',
+        durationSeconds: this.durationSeconds,
+        targetDurationSeconds: this.durationSeconds,
+        startedAt: startedAtForRecord,
         completedAt: now,
         taskId: this.activeTaskId,
         sessionNumber: this.completedSessions + (this.mode === 'focus' ? 1 : 0),
       };
-      this.completionHistory.push(completedRecord);
+      this.completionHistory.push({
+        mode: completedRecord.mode,
+        completedAt: completedRecord.completedAt,
+        taskId: completedRecord.taskId,
+        sessionNumber: completedRecord.sessionNumber,
+        durationSeconds: completedRecord.durationSeconds,
+      });
 
       if (this.mode === 'focus') {
         this.completedSessions += 1;
       }
 
+      notifyBackgroundWebCompletion(this.mode);
       this.notify('sessionCompleted', completedRecord);
       return this.getState(now);
     }

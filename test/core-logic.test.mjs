@@ -2266,7 +2266,7 @@ test('TASK-132 Contract Test: Whole-App Unification, Segmented Analytics, Habit 
   assert.ok(dashCode.includes('<HabitAnalyticsSheet'), 'Analytics must support tapping any habit to inspect its analytics');
 
   // 3. Bottom navbar & transitions & whole-app GlassyUI unification
-  assert.ok(mobileBarCode.includes('from-[var(--bg-canvas)]') && mobileBarCode.includes('SPRING_DOCK_LIQUID'), 'MobileTabBar must include optical scroll-edge fade and calibrated spring');
+  assert.ok(mobileBarCode.includes('from-[var(--bg-canvas)]') && mobileBarCode.includes('translate3d(${Math.max(0, activeTabIndex) * 100}%, 0, 0)'), 'MobileTabBar must include optical scroll-edge fade and GPU-composited origin-aware sliding pill');
   assert.equal(inspectorCode.includes('backdrop-blur-md'), false, 'SlideOverInspector must not apply costly full-viewport backdrop-blur-md scrim');
   assert.equal(inspectorCode.includes('backdrop-blur-xl'), false, 'SlideOverInspector scroll cards must avoid stacked backdrop-blur-xl layers');
   assert.ok(streaksCode.includes('<GlassButton') && !streaksCode.includes('y: [0, -4, 0]'), 'StreaksView must unify GlassButton chrome and remove infinite bobbing badge animation');
@@ -2528,10 +2528,10 @@ test('TASK-136: Low-end Android WebView crash & task-add isolation contracts', (
   assert.ok(pressableMatch && !pressableMatch[0].includes('will-change'), '.pressable must not permanently allocate GPU layers');
   assert.ok(cssCode.includes('html[data-lg-tier="performance"]'), 'Performance tier CSS overrides must be active');
 
-  // LiquidTabViewport must not wrap full tabs in perspective: 1000 or mount inactive tabs on performance tier
+  // LiquidTabViewport must not wrap full tabs in perspective: 1000 and must isolate inactive panes without remount reload flashes
   assert.ok(!viewportCode.includes('perspective: 1000'), 'LiquidTabViewport must avoid perspective: 1000 GPU passes');
   assert.ok(viewportCode.includes("detectGlassyHardwareTier() === 'performance'") && viewportCode.includes('isPerformanceTier'));
-  assert.ok(viewportCode.includes('const shouldRender = isPerformanceTier'));
+  assert.ok(viewportCode.includes("contain: 'layout style paint'") && viewportCode.includes('const isMounted = mountedTabs.has(tab);'));
 
   // Task 4: Signature GPU-composited transitions & zero layout/blur passes on interactive elements
   const glassSheetCode = fs.readFileSync(path.resolve('src/components/glassyui/GlassSheet.tsx'), 'utf-8');
@@ -2802,7 +2802,7 @@ test('TASK-139 Step 3: Native Android haptics route cleanly with VibrationAttrib
   );
   assert.ok(
     pluginJava.includes('public void triggerHaptic(') &&
-      pluginJava.includes('VibrationAttributes.USAGE_MEDIA') &&
+      pluginJava.includes('VibrationAttributes.USAGE_TOUCH') &&
       pluginJava.includes('VibratorManager') &&
       pluginJava.includes('performHapticFeedback')
   );
@@ -3031,4 +3031,177 @@ test('TASK-154: Non-overlapping wavy dial, Freeze Shield streak bridge, Calendar
   assert.ok(electronMain.includes('list-desktop-apps.cjs'));
   const viteCfg = fs.readFileSync(path.resolve('vite.config.ts'), 'utf-8');
   assert.ok(viteCfg.includes('/api/desktop-apps') && viteCfg.includes('isLoopback'));
+});
+
+test('TASK-155: Zero-reload tab switching, origin-aware GPU dock pill, low-end sheet tuning, and Android haptic fix', () => {
+  const viewportCode = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+  const tabBarCode = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  const glassSheetCode = fs.readFileSync(path.resolve('src/components/glassyui/GlassSheet.tsx'), 'utf-8');
+  const inspectorCode = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const pomodoroCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const indexCss = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const feedbackTs = fs.readFileSync(path.resolve('src/utils/feedback.ts'), 'utf-8');
+  const pluginJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'),
+    'utf-8'
+  );
+
+  // 1. Instant zero-reload tab switching (no opacity flash, no mid-drag state mounts, no startTransition lag)
+  assert.ok(!viewportCode.includes('tab-content-enter'));
+  assert.ok(!viewportCode.includes('setDragNeighbor'));
+  assert.ok(!viewportCode.includes('React.startTransition'));
+  assert.ok(viewportCode.includes("contain: 'layout style paint'"));
+
+  // 2. Persistent GPU-composited origin-aware sliding pill in bottom dock (no layoutId reflow)
+  assert.ok(!tabBarCode.includes('layoutId='));
+  assert.ok(tabBarCode.includes('translate3d(${Math.max(0, activeTabIndex) * 100}%, 0, 0)'));
+  assert.ok(!tabBarCode.includes('React.startTransition'));
+  assert.ok(tabBarCode.includes('isPerformanceTier') && tabBarCode.includes('SIGNATURE_TRANSITIONS.micro'));
+
+  // 3. Low-end smooth bottom-to-top sheets & modals
+  assert.ok(glassSheetCode.includes('isPerformanceTier || isPhone'));
+  assert.ok(glassSheetCode.includes("contain: 'layout paint style'"));
+  assert.ok(glassSheetCode.includes('onAnimationComplete'));
+  assert.ok(indexCss.includes('@media (max-width: 639px)'));
+  assert.ok(inspectorCode.includes("contain: 'layout paint style'"));
+  assert.ok(appCode.includes("contain: 'layout paint style'"));
+  assert.ok(pomodoroCode.includes("initial={{ y: '100%' }}") && pomodoroCode.includes("contain: 'layout paint style'"));
+
+  // 4. Native Android haptic routing (USAGE_TOUCH, KEYBOARD_TAP fallback, in_call guard, higher motor floor)
+  assert.ok(pluginJava.includes('VibrationAttributes.USAGE_TOUCH'));
+  assert.ok(pluginJava.includes('HapticFeedbackConstants.KEYBOARD_TAP'));
+  assert.ok(pluginJava.includes('"in_call"') && pluginJava.includes('Math.max(120'));
+  assert.ok(feedbackTs.includes("result.reason !== 'in_call'") && feedbackTs.includes('Haptics.vibrate({ duration: pulseMs })'));
+});
+
+test('TASK-156: Background timer completion alerts, real Focus & paused-apps telemetry, and professional analytics', async () => {
+  // 1. Runtime focus analytics engine computes exact durations, completion rate, streak, top tasks & paused apps
+  const { computeFocusAnalytics, formatFocusDuration, formatReadableAppName } = await loadBundledTsModule(
+    'src/utils/focusAnalytics.ts'
+  );
+  assert.equal(formatFocusDuration(0), '0m');
+  assert.equal(formatFocusDuration(45), '45s');
+  assert.equal(formatFocusDuration(1500), '25m');
+  assert.equal(formatFocusDuration(5400), '1h 30m');
+  assert.equal(formatReadableAppName('com.instagram.android'), 'Instagram');
+  assert.equal(formatReadableAppName('Discord.exe'), 'Discord');
+
+  const now = new Date('2026-12-24T15:00:00');
+  const todayTs = now.getTime();
+  const yestTs = new Date('2026-12-23T10:00:00').getTime();
+  const result = computeFocusAnalytics({
+    rangeDays: 7,
+    now,
+    sessions: [
+      {
+        id: 's1',
+        mode: 'focus',
+        status: 'completed',
+        durationSeconds: 1500,
+        targetDurationSeconds: 1500,
+        startedAt: todayTs - 1500_000,
+        endedAt: todayTs,
+        date: '2026-12-24',
+        taskId: 't1',
+        taskTitle: 'Write spec',
+        shieldActive: true,
+        shieldedApps: ['com.instagram.android'],
+      },
+      {
+        id: 's2',
+        mode: 'focus',
+        status: 'stopped',
+        durationSeconds: 600,
+        targetDurationSeconds: 1500,
+        startedAt: yestTs - 600_000,
+        endedAt: yestTs,
+        date: '2026-12-23',
+        taskId: 't1',
+        taskTitle: 'Write spec',
+      },
+      {
+        id: 's3',
+        mode: 'focus',
+        status: 'completed',
+        durationSeconds: 3000,
+        targetDurationSeconds: 3000,
+        startedAt: yestTs - 3000_000,
+        endedAt: yestTs,
+        date: '2026-12-23',
+        taskId: 't2',
+        taskTitle: 'Deep coding',
+      },
+      {
+        id: 's4',
+        mode: 'shortBreak',
+        status: 'completed',
+        durationSeconds: 300,
+        targetDurationSeconds: 300,
+        startedAt: todayTs - 300_000,
+        endedAt: todayTs,
+        date: '2026-12-24',
+      },
+    ],
+    shieldEvents: [
+      { id: 'b1', appId: 'com.instagram.android', appLabel: 'Instagram', platform: 'android', timestamp: todayTs - 5000, date: '2026-12-24' },
+      { id: 'b2', appId: 'com.instagram.android', appLabel: 'Instagram', platform: 'android', timestamp: todayTs - 1000, date: '2026-12-24' },
+      { id: 'b3', appId: 'Discord.exe', appLabel: 'Discord', platform: 'desktop', timestamp: yestTs, date: '2026-12-23' },
+    ],
+  });
+
+  assert.equal(result.totalFocusSeconds, 5100);
+  assert.equal(result.totalFocusMinutes, 85);
+  assert.equal(result.completedSessions, 2);
+  assert.equal(result.stoppedSessions, 1);
+  assert.equal(result.completionRatePct, 67);
+  assert.equal(result.totalBreakMinutes, 5);
+  assert.equal(result.longestSessionMinutes, 50);
+  assert.equal(result.focusStreakDays, 2);
+  assert.equal(result.armedSessionsCount, 1);
+  assert.equal(result.totalShieldBlocks, 3);
+  assert.equal(result.uniqueAppsBlocked, 2);
+  assert.equal(result.shieldedAppsBreakdown[0].appLabel, 'Instagram');
+  assert.equal(result.shieldedAppsBreakdown[0].blockCount, 2);
+  assert.equal(result.topBoundTasks[0].taskTitle, 'Deep coding');
+
+  // 2. Native Android completion alarm & receiver + shield-block telemetry wiring
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const receiverJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyTimerCompleteReceiver.java'),
+    'utf-8'
+  );
+  const liveNotifJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyLiveTimerNotification.java'),
+    'utf-8'
+  );
+  const shieldMgrJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyFocusShieldManager.java'),
+    'utf-8'
+  );
+  const blockerJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyAppBlockerService.java'),
+    'utf-8'
+  );
+  assert.ok(manifest.includes('TaskifyTimerCompleteReceiver'));
+  assert.ok(receiverJava.includes('postTimerCompletedNotification'));
+  assert.ok(liveNotifJava.includes('taskify_timer_complete') && liveNotifJava.includes('IMPORTANCE_HIGH'));
+  assert.ok(shieldMgrJava.includes('scheduleCompletionAlarm') && shieldMgrJava.includes('recordBlockedAppEvent'));
+  assert.ok(blockerJava.includes('recordBlockedAppEvent') && blockerJava.includes('postTimerCompletedNotification'));
+
+  // 3. Electron & Web background completion alert + single global chime wiring
+  const electronMain = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  const focusTimerTs = fs.readFileSync(path.resolve('src/utils/focusTimer.ts'), 'utf-8');
+  const useFocusTimerTs = fs.readFileSync(path.resolve('src/hooks/useFocusTimer.ts'), 'utf-8');
+  const appTsx = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  const contextTsx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const dashTsx = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+
+  assert.ok(electronMain.includes('sync-timer-alert') && electronMain.includes('new Notification('));
+  assert.ok(focusTimerTs.includes('allowWhileIdle: true') && focusTimerTs.includes('taskify_timer_complete'));
+  assert.ok(focusTimerTs.includes('visibilitychange') && focusTimerTs.includes('sessionStopped'));
+  assert.ok(!useFocusTimerTs.includes('playFocusChime'), 'Global chime lives once in AppContext, not per-hook mount');
+  assert.ok(appTsx.includes('LiquidTabViewport'));
+  assert.ok(contextTsx.includes('playFocusChime') && contextTsx.includes('focusSessionsHistory') && contextTsx.includes('focusShieldEvents'));
+  assert.ok(dashTsx.includes('computeFocusAnalytics') && dashTsx.includes('Paused Apps') && dashTsx.includes('Session Log'));
 });

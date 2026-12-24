@@ -171,6 +171,7 @@ public class TaskifyAppBlockerService extends Service {
                     Set<String> blocked = TaskifyFocusShieldManager.getBlockedPackagesSet(TaskifyAppBlockerService.this);
 
                     if (running && endTime > 0 && nowElapsed >= endTime) {
+                        String boundTask = prefs.getString(TaskifyFocusShieldManager.KEY_BOUND_TASK_TITLE, "");
                         detachShieldOverlay();
                         prefs.edit()
                                 .putBoolean("timer_running", false)
@@ -181,6 +182,7 @@ public class TaskifyAppBlockerService extends Service {
                         TaskifyTimerWidgetProvider.stopLiveProgressTicker();
                         TaskifyTimerWidgetProvider.updateAllWidgets(TaskifyAppBlockerService.this);
                         TaskifyFocusShieldManager.requestTileRefresh(TaskifyAppBlockerService.this);
+                        TaskifyLiveTimerNotification.postTimerCompletedNotification(TaskifyAppBlockerService.this, mode, boundTask);
                         stopSelf();
                         return;
                     }
@@ -411,6 +413,7 @@ public class TaskifyAppBlockerService extends Service {
         if (!blockedPackage.equals(overlayActivePackage)) {
             overlayActivePackage = blockedPackage;
             String appLabel = resolveAppLabel(blockedPackage);
+            TaskifyFocusShieldManager.recordBlockedAppEvent(this, blockedPackage, appLabel);
             if (overlayTitleView != null) {
                 overlayTitleView.setText(appLabel != null && !appLabel.isEmpty()
                         ? appLabel + " is paused"

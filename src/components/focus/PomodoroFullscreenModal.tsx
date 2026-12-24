@@ -1235,9 +1235,9 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
         {isOpen && (
           <motion.div
           key="pomodoro-mobile-root"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 18 }}
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
           transition={SIGNATURE_TRANSITIONS.sheet}
           className="fixed inset-0 z-[90] overflow-hidden flex flex-col items-center justify-between select-none touch-manipulation cursor-pointer"
           style={{
@@ -1246,6 +1246,8 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
             paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
             paddingLeft: 'env(safe-area-inset-left, 0px)',
             paddingRight: 'env(safe-area-inset-right, 0px)',
+            contain: 'layout paint style',
+            willChange: 'transform',
           }}
           onClick={() => {
             resetInactivityTimer();
