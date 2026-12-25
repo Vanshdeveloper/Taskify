@@ -28,6 +28,7 @@ import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from './ThemeStudio';
 import { KeyboardShortcutsSection } from './KeyboardShortcutsSection';
+import { PaymentListenerControls } from './PaymentListenerControls';
 import { AppLogoMark } from '../ui/BrandLogo';
 import {
   APP_VERSION,
@@ -389,6 +390,9 @@ export const SettingsView: React.FC = () => {
           </GlassButton>
         </button>
       </div>
+
+      {/* Automatic Payment Listener (Android only) */}
+      <PaymentListenerControls variant="card" />
 
       {/* Appearance & Header */}
       <div

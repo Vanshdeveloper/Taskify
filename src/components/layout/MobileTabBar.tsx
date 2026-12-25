@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home,
   CheckSquare,
@@ -31,8 +31,23 @@ export const MobileTabBar: React.FC = () => {
     closeStreaks,
   } = useAppNavigation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const pillRef = useRef<HTMLDivElement>(null);
   const isPerformanceTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
   const menuTransition = SIGNATURE_TRANSITIONS.micro;
+
+  // Slide dock pill instantaneously during swipe settle with ZERO React re-render overhead
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onDockSlide = (evt: Event) => {
+      const idx = (evt as CustomEvent<{ index: number }>).detail?.index;
+      if (typeof idx === 'number' && pillRef.current) {
+        pillRef.current.style.transform = `translate3d(${Math.max(0, idx) * 100}%, 0, 0)`;
+        pillRef.current.style.opacity = idx >= 0 ? '1' : '0';
+      }
+    };
+    window.addEventListener('taskify:dock-slide', onDockSlide);
+    return () => window.removeEventListener('taskify:dock-slide', onDockSlide);
+  }, []);
 
   const tabs: { id: ActiveTab; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'today', label: 'Home', icon: Home },
@@ -151,12 +166,13 @@ export const MobileTabBar: React.FC = () => {
           <nav className="relative w-full grid grid-cols-5 items-center" aria-label="Primary navigation">
             {/* Persistent GPU-composited origin-aware sliding pill (zero layoutId reflow on low-end phones) */}
             <div
+              ref={pillRef}
               aria-hidden="true"
               className="absolute inset-y-0 left-0 w-1/5 pointer-events-none"
               style={{
                 transform: `translate3d(${Math.max(0, activeTabIndex) * 100}%, 0, 0)`,
                 opacity: activeTabIndex >= 0 ? 1 : 0,
-                transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease-out',
+                transition: 'transform 210ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease-out',
                 willChange: 'transform',
               }}
             >

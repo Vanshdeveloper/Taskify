@@ -240,6 +240,29 @@
                 <action android:name="com.taskify.app.ACTION_TIMER_COMPLETE_ALARM" />
             </intent-filter>
         </receiver>
+
+        <!-- Automatic Payment Listener (event-driven, zero battery when toggled OFF, no READ_SMS) -->
+        <service
+            android:name=".TaskifyPaymentListenerService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 1-Tap Confirm / Ignore / Undo receiver for detected payment notifications -->
+        <receiver
+            android:name=".TaskifyPaymentActionReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.taskify.app.ACTION_ADD_PAYMENT" />
+                <action android:name="com.taskify.app.ACTION_IGNORE_PAYMENT" />
+                <action android:name="com.taskify.app.ACTION_UNDO_PAYMENT" />
+            </intent-filter>
+        </receiver>
     </application>
 
     <!-- Permissions for Network, Wireless Debugging & Reminders -->

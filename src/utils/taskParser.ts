@@ -76,16 +76,76 @@ export function parseNaturalTaskInput(rawInput: string, now: Date = new Date()):
     return ' ';
   });
 
-  // 3. Monthly recurrence ("1st of every month", "every month on the 15th", "monthly")
+  // 3. Monthly recurrence ("1st of every month", "on first of every month", "every month on the 15th", "last day of every month")
+  const ORDINAL_WORDS: Record<string, number> = {
+    first: 1,
+    second: 2,
+    third: 3,
+    fourth: 4,
+    fifth: 5,
+    sixth: 6,
+    seventh: 7,
+    eighth: 8,
+    ninth: 9,
+    tenth: 10,
+    eleventh: 11,
+    twelfth: 12,
+    thirteenth: 13,
+    fourteenth: 14,
+    fifteenth: 15,
+    sixteenth: 16,
+    seventeenth: 17,
+    eighteenth: 18,
+    nineteenth: 19,
+    twentieth: 20,
+    'twenty-first': 21,
+    'twenty first': 21,
+    'twenty-second': 22,
+    'twenty second': 22,
+    'twenty-third': 23,
+    'twenty third': 23,
+    'twenty-fourth': 24,
+    'twenty fourth': 24,
+    'twenty-fifth': 25,
+    'twenty fifth': 25,
+    'twenty-sixth': 26,
+    'twenty sixth': 26,
+    'twenty-seventh': 27,
+    'twenty seventh': 27,
+    'twenty-eighth': 28,
+    'twenty eighth': 28,
+    'twenty-ninth': 29,
+    'twenty ninth': 29,
+    thirtieth: 30,
+    'thirty-first': 31,
+    'thirty first': 31,
+    last: 31,
+  };
+  const wordAlternation = Object.keys(ORDINAL_WORDS)
+    .sort((a, b) => b.length - a.length)
+    .map((w) => w.replace(/ /g, '\\s+'))
+    .join('|');
+  const dayTokenPattern = `(\\d{1,2}(?:st|nd|rd|th)?|${wordAlternation})`;
+
   const monthlyOrdinalMatch = working.match(
-    /\b(?:on\s+the\s+|on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?every\s+month\b/i
+    new RegExp(`\\b(?:on\\s+the\\s+|on\\s+)?${dayTokenPattern}(?:\\s+day)?\\s+(?:of\\s+)?every\\s+month\\b`, 'i')
   );
   const monthlyEveryOnMatch = working.match(
-    /\bevery\s+month\s+(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b/i
+    new RegExp(`\\bevery\\s+month\\s+(?:on\\s+)?(?:the\\s+)?${dayTokenPattern}(?:\\s+day)?\\b`, 'i')
   );
   const monthlyMatch = monthlyOrdinalMatch || monthlyEveryOnMatch;
   if (monthlyMatch) {
-    const dom = Math.max(1, Math.min(31, Number(monthlyMatch[1])));
+    const rawDayToken = monthlyMatch[1].toLowerCase().replace(/\s+/g, ' ').trim();
+    const numericDay = parseInt(rawDayToken, 10);
+    const dom = Math.max(
+      1,
+      Math.min(
+        31,
+        Number.isFinite(numericDay) && /^\d/.test(rawDayToken)
+          ? numericDay
+          : ORDINAL_WORDS[rawDayToken] || 1
+      )
+    );
     recurrence = { frequency: 'monthly', interval: 1, dayOfMonth: dom };
     const candidate = new Date(now.getFullYear(), now.getMonth(), Math.min(dom, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()), 12);
     if (formatLocalDate(candidate) < formatLocalDate(now)) {

@@ -93,6 +93,7 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
   const isDragging = useRef(false);
   const isIntentDecided = useRef(false);
   const isSwipeTransitioning = useRef(false);
+  const pendingSwipeTabRef = useRef<ActiveTab | null>(null);
   const pointerId = useRef<number | null>(null);
   const startX = useRef(0);
   const startY = useRef(0);
@@ -261,8 +262,9 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       // Mark that a swipe transition is running so useEffect won't reset/restart it
       isSwipeTransitioning.current = true;
 
-      // Ultra-responsive GPU settle duration scaled by release speed
-      const duration = Math.max(0.11, Math.min(0.17, 0.16 - Math.abs(velocity) / 9000));
+      // Continuous butter-smooth GPU settle scaled by release speed.
+      // Defer React setActiveTab until the CSS transform completes so ZERO React reconciliation blocks mid-flight!
+      const duration = Math.max(0.18, Math.min(0.25, 0.24 - Math.abs(velocity) / 10000));
       const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
       // Settle flat 2D track cleanly into resting position
@@ -270,17 +272,25 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       trackRef.current.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
       trackRef.current.style.transform = `translate3d(-${targetIndex * 100}%, 0, 0)`;
 
+      const nextTab = targetIndex !== activeSlideIndex ? MAIN_SLIDE_TABS[targetIndex] : null;
+      if (nextTab) {
+        feedback.playClick();
+        pendingSwipeTabRef.current = nextTab;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('taskify:dock-slide', { detail: { index: targetIndex } }));
+        }
+      }
+
       if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
       transitionSafetyTimerRef.current = setTimeout(() => {
         isSwipeTransitioning.current = false;
         if (trackRef.current) trackRef.current.style.willChange = 'auto';
-      }, Math.round(duration * 1000) + 60);
-
-      if (targetIndex !== activeSlideIndex) {
-        feedback.playClick();
-        // Switch tab immediately on the exact same frame so the bottom dock pill glides in lockstep
-        setActiveTab(MAIN_SLIDE_TABS[targetIndex]);
-      }
+        if (pendingSwipeTabRef.current) {
+          const commitTab = pendingSwipeTabRef.current;
+          pendingSwipeTabRef.current = null;
+          setActiveTab(commitTab);
+        }
+      }, Math.round(duration * 1000) + 45);
     }
 
     isPointerDown.current = false;
@@ -300,6 +310,11 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       isSwipeTransitioning.current = false;
       if (trackRef.current) {
         trackRef.current.style.willChange = 'auto';
+      }
+      if (pendingSwipeTabRef.current) {
+        const commitTab = pendingSwipeTabRef.current;
+        pendingSwipeTabRef.current = null;
+        setActiveTab(commitTab);
       }
     }
   };

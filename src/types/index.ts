@@ -215,6 +215,8 @@ export interface UserSettings {
   focusAutoStartBreaks?: boolean;
   focusSoundscape?: FocusSoundscapeMode;
   focusSoundscapeVolume?: number;
+  paymentListenerEnabled?: boolean;
+  paymentListenerAutoLog?: boolean;
   hasSeenTour?: boolean;
 }
 

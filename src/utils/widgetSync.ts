@@ -30,6 +30,12 @@ export interface FocusPermissionStatus {
   notifications: boolean;
 }
 
+export interface PaymentListenerStatus {
+  accessGranted: boolean;
+  enabled: boolean;
+  autoLog: boolean;
+}
+
 export interface NativeWidgetAction {
   action: string;
   id?: string;
@@ -38,6 +44,7 @@ export interface NativeWidgetAction {
   name?: string;
   amount?: number;
   note?: string;
+  paymentMethod?: 'card' | 'transfer';
   done?: boolean;
   appId?: string;
   appLabel?: string;
@@ -77,6 +84,10 @@ export interface NativeWidgetBridge {
   getFocusPermissionStatus?(): Promise<FocusPermissionStatus>;
   openFocusPermissionSettings?(options: { permission: 'usage' | 'overlay' }): Promise<{ success: boolean }>;
   requestAddQuickSettingsTile?(): Promise<{ supported: boolean; status: string }>;
+  getPaymentListenerStatus?(): Promise<PaymentListenerStatus>;
+  syncPaymentListenerConfig?(options: { enabled: boolean; autoLog: boolean }): Promise<{ success: boolean }>;
+  openNotificationAccessSettings?(): Promise<{ success: boolean }>;
+  openAppInfoSettings?(): Promise<{ success: boolean }>;
   consumePendingWidgetActions?(): Promise<{
     actions: NativeWidgetAction[];
   }>;
@@ -127,6 +138,15 @@ export interface WidgetEventHandlers {
   onAddTask?: (title: string) => Promise<void>;
   onAddHabit?: (name: string) => Promise<void>;
   onAddExpense?: (amount: number, note?: string) => Promise<void>;
+  onAddPayment?: (payload: {
+    id?: string;
+    amount: number;
+    note?: string;
+    type: 'expense' | 'income';
+    paymentMethod: 'card' | 'transfer';
+    timestamp?: number;
+  }) => Promise<void>;
+  onRemoveTransaction?: (txId: string) => Promise<void>;
   onQuickAction?: (action: string) => Promise<void> | void;
   onTimerAction?: (action: 'start' | 'pause' | 'reset' | 'preset' | 'complete', minutes?: number) => Promise<void> | void;
   onSyncTimerState?: (timer: { running: boolean; remainingMs: number; durationMs: number }) => void;
@@ -736,6 +756,65 @@ export async function requestAddQuickSettingsTileSafe(): Promise<{ supported: bo
   return { supported: false, status: 'unavailable' };
 }
 
+export async function getPaymentListenerStatusSafe(): Promise<PaymentListenerStatus> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.getPaymentListenerStatus === 'function'
+  ) {
+    try {
+      return await TaskifyNativeWidget.getPaymentListenerStatus();
+    } catch {
+      return { accessGranted: false, enabled: false, autoLog: false };
+    }
+  }
+  return { accessGranted: false, enabled: false, autoLog: false };
+}
+
+export async function syncPaymentListenerConfigSafe(enabled: boolean, autoLog: boolean): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.syncPaymentListenerConfig === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.syncPaymentListenerConfig({ enabled, autoLog });
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function openNotificationAccessSettingsSafe(): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.openNotificationAccessSettings === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.openNotificationAccessSettings();
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function openAppInfoSettingsSafe(): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.openAppInfoSettings === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.openAppInfoSettings();
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
  * Poll and acknowledge pending widget interactions (e.g. user checked off a task or habit from home screen)
  */
@@ -770,6 +849,17 @@ export async function pollWidgetEvents(handlers: WidgetEventHandlers): Promise<v
             await handlers.onAddHabit(act.name);
           } else if (act.action === 'add-expense' && typeof act.amount === 'number' && handlers.onAddExpense) {
             await handlers.onAddExpense(act.amount, act.note);
+          } else if (act.action === 'add-payment' && typeof act.amount === 'number' && handlers.onAddPayment) {
+            await handlers.onAddPayment({
+              id: act.id,
+              amount: act.amount,
+              note: act.note,
+              type: act.type === 'income' ? 'income' : 'expense',
+              paymentMethod: act.paymentMethod === 'card' ? 'card' : 'transfer',
+              timestamp: typeof act.timestamp === 'number' ? act.timestamp : Date.now(),
+            });
+          } else if (act.action === 'remove-tx' && act.id && handlers.onRemoveTransaction) {
+            await handlers.onRemoveTransaction(act.id);
           } else if (act.action === 'timer-start' && handlers.onTimerAction) {
             await handlers.onTimerAction('start');
           } else if (act.action === 'timer-pause' && handlers.onTimerAction) {

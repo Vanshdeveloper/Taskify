@@ -675,31 +675,18 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
       {/* Unified Header */}
       <div className="flex flex-col gap-3 pt-1">
         <div className="flex items-center justify-between w-full gap-2">
-          <div className="flex items-center gap-2">
-            <GlassButton
-              size="sm"
-              variant="standard"
-              onClick={() => {
-                feedback.playClick();
-                onClose();
-              }}
-              className="h-9 px-3.5 rounded-full"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back</span>
-            </GlassButton>
-            <GlassButton
-              size="sm"
-              variant="subtle"
-              onClick={() => {
-                feedback.playClick();
-                setIsWeeklyOpen(true);
-              }}
-              className="h-9 px-3 rounded-full"
-            >
-              <span>Weekly Recap</span>
-            </GlassButton>
-          </div>
+          <GlassButton
+            size="sm"
+            variant="standard"
+            onClick={() => {
+              feedback.playClick();
+              onClose();
+            }}
+            className="h-9 px-3.5 rounded-full"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
+          </GlassButton>
 
           <div className="segmented-track flex items-center gap-1 p-1">
             {([7, 14, 30] as const).map((days) => {
@@ -730,14 +717,27 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
-              Analytics
-            </h1>
-            <p className="text-xs text-zinc-400 mt-1">
-              Tasks, habits, spending, and focus.
-            </p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-3 sm:pt-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+                Analytics
+              </h1>
+              <p className="text-xs text-zinc-400 mt-1">
+                Tasks, habits, spending, and focus.
+              </p>
+            </div>
+            <GlassButton
+              size="sm"
+              variant="subtle"
+              onClick={() => {
+                feedback.playClick();
+                setIsWeeklyOpen(true);
+              }}
+              className="h-8 px-3 rounded-full shrink-0 sm:ml-2 mt-0.5"
+            >
+              <span>Weekly Recap</span>
+            </GlassButton>
           </div>
 
           {/* Segmented Apple Health Style Sub-Tabs */}

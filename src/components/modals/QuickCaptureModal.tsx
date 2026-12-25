@@ -520,10 +520,10 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   </label>
                   <textarea
                     placeholder="Add key deliverables, links, or context..."
-                    rows={2}
+                    rows={3}
                     value={taskDescription}
                     onChange={(e) => setTaskDescription(e.target.value)}
-                    className="w-full p-3 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none resize-none"
+                    className="w-full shrink-0 min-h-[76px] p-3 rounded-xl solid-input text-xs leading-relaxed text-white placeholder-zinc-500 focus:outline-none resize-none"
                   />
                 </div>
 

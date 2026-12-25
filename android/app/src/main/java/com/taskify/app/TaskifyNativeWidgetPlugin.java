@@ -588,6 +588,112 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getPaymentListenerStatus(PluginCall call) {
+        try {
+            Context context = getContext();
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            String pkg = context.getPackageName();
+            String enabledListeners = Settings.Secure.getString(
+                    context.getContentResolver(),
+                    "enabled_notification_listeners"
+            );
+            boolean accessGranted = false;
+            if (enabledListeners != null && !enabledListeners.isEmpty()) {
+                for (String flat : enabledListeners.split(":")) {
+                    ComponentName cn = ComponentName.unflattenFromString(flat);
+                    if (cn != null && pkg.equals(cn.getPackageName())) {
+                        accessGranted = true;
+                        break;
+                    }
+                }
+            }
+            JSObject res = new JSObject();
+            res.put("accessGranted", accessGranted);
+            res.put("enabled", prefs.getBoolean(TaskifyPaymentParser.KEY_ENABLED, false));
+            res.put("autoLog", prefs.getBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, false));
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to inspect notification access", e);
+        }
+    }
+
+    @PluginMethod
+    public void syncPaymentListenerConfig(PluginCall call) {
+        try {
+            Context context = getContext();
+            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+            boolean autoLog = Boolean.TRUE.equals(call.getBoolean("autoLog", false));
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit()
+                    .putBoolean(TaskifyPaymentParser.KEY_ENABLED, enabled)
+                    .putBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, autoLog)
+                    .apply();
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to sync payment listener config", e);
+        }
+    }
+
+    @PluginMethod
+    public void openNotificationAccessSettings(PluginCall call) {
+        try {
+            Context context = getContext();
+            Activity activity = getActivity();
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            try {
+                if (activity != null) {
+                    activity.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                }
+            } catch (Exception fallbackErr) {
+                Intent appInfo = new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + context.getPackageName())
+                );
+                if (activity != null) {
+                    activity.startActivity(appInfo);
+                } else {
+                    appInfo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(appInfo);
+                }
+            }
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to open notification access settings", e);
+        }
+    }
+
+    @PluginMethod
+    public void openAppInfoSettings(PluginCall call) {
+        try {
+            Context context = getContext();
+            Activity activity = getActivity();
+            Intent intent = new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.getPackageName())
+            );
+            if (activity != null) {
+                activity.startActivity(intent);
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+            }
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to open app info settings", e);
+        }
+    }
+
+    @PluginMethod
     public void requestAddQuickSettingsTile(final PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             JSObject res = new JSObject();

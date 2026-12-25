@@ -31,7 +31,13 @@ import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData }
 import { buildNextRecurringTask } from '../utils/taskRecurrence';
 import { setQuickCapturePrefill } from '../utils/quickCaptureBridge';
 import { collectDueRecurringBills } from '../utils/financeAutomation';
-import { syncWidgetData, pollWidgetEvents, syncFocusShieldState, getNativeTimerStateSafe } from '../utils/widgetSync';
+import {
+  syncWidgetData,
+  pollWidgetEvents,
+  syncFocusShieldState,
+  getNativeTimerStateSafe,
+  syncPaymentListenerConfigSafe,
+} from '../utils/widgetSync';
 import { focusTimerStore, type FocusSessionEventPayload } from '../utils/focusTimer';
 import { focusSoundscapeEngine } from '../utils/focusSoundscape';
 import { sanitizeBlockedApps, shouldFocusShieldBeLocked } from '../utils/focusShield';
@@ -114,7 +120,7 @@ interface AppContextType {
 
   // Finance
   transactions: Transaction[];
-  addTransaction: (data: Omit<Transaction, 'id' | 'createdAt'>) => Promise<string>;
+  addTransaction: (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string }) => Promise<string>;
   updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   financeStats: FinanceStats;
@@ -318,6 +324,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   focusAutoStartBreaks: false,
   focusSoundscape: 'off',
   focusSoundscapeVolume: 40,
+  paymentListenerEnabled: false,
+  paymentListenerAutoLog: false,
   hasSeenTour: false,
 };
 
@@ -522,9 +530,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       focusAutoStartBreaks: map.focusAutoStartBreaks ?? DEFAULT_SETTINGS.focusAutoStartBreaks,
       focusSoundscape: map.focusSoundscape ?? DEFAULT_SETTINGS.focusSoundscape,
       focusSoundscapeVolume: map.focusSoundscapeVolume !== undefined ? Number(map.focusSoundscapeVolume) : (DEFAULT_SETTINGS.focusSoundscapeVolume ?? 40),
+      paymentListenerEnabled: map.paymentListenerEnabled ?? DEFAULT_SETTINGS.paymentListenerEnabled,
+      paymentListenerAutoLog: map.paymentListenerAutoLog ?? DEFAULT_SETTINGS.paymentListenerAutoLog,
       hasSeenTour: map.hasSeenTour ?? DEFAULT_SETTINGS.hasSeenTour,
     };
   }, [settingsEntries]);
+
+  // Synchronize Automatic Payment Listener config to Android native prefs
+  useEffect(() => {
+    if (!isDbReady || Capacitor.getPlatform() !== 'android') return;
+    void syncPaymentListenerConfigSafe(
+      Boolean(settings.paymentListenerEnabled),
+      Boolean(settings.paymentListenerAutoLog)
+    );
+  }, [isDbReady, settings.paymentListenerEnabled, settings.paymentListenerAutoLog]);
 
   // Synchronize haptics user preference with the feedback engine
   useEffect(() => {
@@ -1118,15 +1137,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [habitCompletedDatesMap, frozenDatesSet]);
 
   // Finance actions
-  const addTransaction = useCallback(async (data: Omit<Transaction, 'id' | 'createdAt'>): Promise<string> => {
-    const id = 'tx-' + Math.random().toString(36).substring(2, 9);
+  const addTransaction = useCallback(async (data: Omit<Transaction, 'id' | 'createdAt'> & { id?: string }): Promise<string> => {
+    const id = data.id || 'tx-' + Math.random().toString(36).substring(2, 9);
+    const { id: explicitId, ...rest } = data;
     const newTx: Transaction = {
-      ...data,
+      ...rest,
       id,
       createdAt: Date.now(),
       ...syncStamp(),
     };
-    await db.transactions.add(newTx);
+    if (explicitId) {
+      await db.transactions.put(newTx);
+    } else {
+      await db.transactions.add(newTx);
+    }
     void deviceSyncEngine.recordLocalMutation('transactions', id);
     feedback.playClick();
     return id;
@@ -1721,6 +1745,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             paymentMethod: 'card',
             date: getTodayString(),
           });
+        },
+        onAddPayment: async (payment) => {
+          await addTransaction({
+            id: payment.id,
+            type: payment.type,
+            amount: payment.amount,
+            category: payment.type === 'income' ? 'Income' : 'General',
+            description: payment.note || (payment.type === 'income' ? 'Payment received' : 'Detected payment'),
+            paymentMethod: payment.paymentMethod,
+            date: payment.timestamp ? formatDateKeyFromTimestamp(payment.timestamp) : getTodayString(),
+          });
+        },
+        onRemoveTransaction: async (txId) => {
+          const existing = await db.transactions.get(txId);
+          if (!existing) return;
+          if (deviceSyncEngine.isPaired()) {
+            await db.transactions.update(txId, { deletedAt: Date.now(), ...syncStamp() });
+            void deviceSyncEngine.recordLocalMutation('transactions', txId, true);
+          } else {
+            await db.transactions.delete(txId);
+          }
         },
         onTimerAction: async (action, minutes) => {
           const snap = focusTimerStore.getSnapshot();

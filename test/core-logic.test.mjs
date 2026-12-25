@@ -3414,3 +3414,70 @@ test('TASK-157 F7: Weekly Review summary & shareable PNG progress card contract'
   assert.ok(!/velocity/i.test(inspector) && !/velocity/i.test(settings));
   assert.ok(dash.includes('WeeklyReviewSheet') && dash.includes('Weekly Recap'));
 });
+
+test('TASK-158: Modal border/notes height, ordinal word NLP, smooth tab swipe, Analytics layout, icon ring, navbar PNG & payment listener contract', async () => {
+  // 1. New Task & Quick Capture border + Notes textarea height
+  const taskModal = fs.readFileSync(path.resolve('src/components/modals/TaskModal.tsx'), 'utf-8');
+  const quickCapture = fs.readFileSync(path.resolve('src/components/modals/QuickCaptureModal.tsx'), 'utf-8');
+  const indexCss = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  assert.ok(taskModal.includes('px-1 pt-1') && taskModal.includes('shrink-0 min-h-[76px]'), 'TaskModal must pad focus ring and prevent textarea squashing');
+  assert.ok(quickCapture.includes('shrink-0 min-h-[76px]'), 'QuickCaptureModal textarea must not squash under mobile keyboard');
+  assert.ok(indexCss.includes('inset 0 0 0 0.5px var(--border-focus)'), 'solid-input focus ring must stay inset so overflow containers do not clip it');
+
+  // 2. Natural-language ordinal words & auto-apply on submit
+  const { parseNaturalTaskInput } = await loadBundledTsModule('src/utils/taskParser.ts');
+  const base = new Date('2026-12-25T10:00:00');
+  const firstMonthly = parseNaturalTaskInput('Pay rent on first of every month', base);
+  assert.equal(firstMonthly.title, 'Pay rent');
+  assert.deepEqual(firstMonthly.recurrence, { frequency: 'monthly', interval: 1, dayOfMonth: 1 });
+  assert.equal(firstMonthly.dueDate, '2027-01-01');
+
+  const lastMonthly = parseNaturalTaskInput('Send report last day of every month', base);
+  assert.equal(lastMonthly.title, 'Send report');
+  assert.deepEqual(lastMonthly.recurrence, { frequency: 'monthly', interval: 1, dayOfMonth: 31 });
+
+  assert.ok(taskModal.includes('parseNaturalTaskInput(title)'), 'TaskModal handleSubmit must auto-apply parsed NLP fields for new tasks');
+
+  // 3. Deferred tab switch during swipe so React never pauses mid-slide
+  const viewport = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+  const tabBar = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  assert.ok(viewport.includes('pendingSwipeTabRef') && viewport.includes('taskify:dock-slide'), 'LiquidTabViewport must defer React tab commit until GPU slide finishes');
+  assert.ok(tabBar.includes('pillRef') && tabBar.includes('taskify:dock-slide'), 'MobileTabBar must drive pill GPU transform via dock-slide event');
+
+  // 4. Analytics header spacing & Weekly Recap moved beside Analytics title
+  const dash = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  assert.ok(dash.includes('pt-3 sm:pt-4'), 'Analytics heading must have breathing room above it');
+  const backIdx = dash.indexOf('<span>Back</span>');
+  const daysIdx = dash.indexOf('{([7, 14, 30] as const).map');
+  const weeklyIdx = dash.indexOf('Weekly Recap');
+  assert.ok(backIdx !== -1 && daysIdx !== -1 && weeklyIdx > daysIdx, 'Weekly Recap button must sit below the Back / 7D-14D-30D row');
+
+  // 5. Monochrome notification icon outer ring only, navbar logo PNG & local .env IMAGE_DIR
+  const iconXml = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/ic_stat_taskify.xml'), 'utf-8');
+  const pathCount = (iconXml.match(/<path\b/g) || []).length;
+  assert.equal(pathCount, 1, 'ic_stat_taskify.xml must render only the bold outer circle path');
+  assert.ok(fs.existsSync(path.resolve('image/navbar-logo.png')), 'image/navbar-logo.png must exist');
+  if (fs.existsSync(path.resolve('.env'))) {
+    const envText = fs.readFileSync(path.resolve('.env'), 'utf-8');
+    assert.ok(envText.includes('/image'), '.env must reference /image');
+  }
+
+  // 6. Automatic Payment Listener Android service + privacy guard (zero SMS permissions)
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const listenerJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java'), 'utf-8');
+  const receiverJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentActionReceiver.java'), 'utf-8');
+  const parserJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java'), 'utf-8');
+  const pluginJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
+  const controlsCode = fs.readFileSync(path.resolve('src/components/settings/PaymentListenerControls.tsx'), 'utf-8');
+
+  assert.ok(manifest.includes('BIND_NOTIFICATION_LISTENER_SERVICE') && manifest.includes('TaskifyPaymentListenerService'));
+  assert.ok(
+    !manifest.includes('android.permission.READ_SMS') && !manifest.includes('android.permission.RECEIVE_SMS'),
+    'Must not request READ_SMS or RECEIVE_SMS permissions'
+  );
+  assert.ok(listenerJava.includes('TaskifyPaymentParser.KEY_ENABLED, false'), 'Payment listener must exit early when disabled');
+  assert.ok(receiverJava.includes('ACTION_ADD_PAYMENT') && receiverJava.includes('ACTION_UNDO_PAYMENT'));
+  assert.ok(parserJava.includes('DEDUPE_WINDOW_MS = 120_000L'));
+  assert.ok(pluginJava.includes('getPaymentListenerStatus') && pluginJava.includes('openNotificationAccessSettings') && pluginJava.includes('openAppInfoSettings'));
+  assert.ok(controlsCode.includes('1-Tap Confirm') && controlsCode.includes('Auto-Log') && controlsCode.includes('App Info'));
+});

@@ -168,11 +168,18 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
     dismissActiveKeyboard();
 
+    const parsedOnSubmit = !editingTask ? parseNaturalTaskInput(title) : null;
+    const finalTitle = parsedOnSubmit?.hasTokens ? parsedOnSubmit.title : title.trim();
+    const finalDueDate = parsedOnSubmit?.dueDate ?? (dueDate || today);
+    const finalDueTime = parsedOnSubmit?.dueTime ?? (dueTime || undefined);
+    const finalCategory = parsedOnSubmit?.category ?? (category.trim() || 'General');
+    const finalPriority = parsedOnSubmit?.priority ?? priority;
+
     const computedReminderTime = reminderEnabled
-      ? calculateTaskReminderTime(dueTime, reminderPreset, reminderTime)
+      ? calculateTaskReminderTime(finalDueTime || '', reminderPreset, reminderTime)
       : undefined;
 
-    const recurrence: TaskRecurrence | undefined =
+    const manualRecurrence: TaskRecurrence | undefined =
       recurrenceFreq === 'none'
         ? undefined
         : {
@@ -182,6 +189,9 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             ...(recurrenceFreq === 'monthly' ? { dayOfMonth: Math.max(1, Math.min(31, recurrenceDayOfMonth || 1)) } : {}),
           };
 
+    const recurrence: TaskRecurrence | undefined =
+      manualRecurrence ?? parsedOnSubmit?.recurrence;
+
     if (editingTask) {
       await updateTask(editingTask.id, {
         title: title.trim(),
@@ -189,7 +199,7 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         dueDate: dueDate || today,
         dueTime: dueTime || undefined,
         durationMinutes,
-        recurrence,
+        recurrence: manualRecurrence,
         priority,
         category: category.trim() || 'General',
         reminderEnabled,
@@ -199,14 +209,14 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       });
     } else {
       await addTask({
-        title: title.trim(),
+        title: finalTitle,
         description: description.trim() || undefined,
-        dueDate: dueDate || today,
-        dueTime: dueTime || undefined,
+        dueDate: finalDueDate,
+        dueTime: finalDueTime,
         durationMinutes,
         recurrence,
-        priority,
-        category: category.trim() || 'General',
+        priority: finalPriority,
+        category: finalCategory,
         status: 'todo',
         reminderEnabled,
         reminderPreset: reminderEnabled ? reminderPreset : undefined,
@@ -250,8 +260,8 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-3.5 pb-4 sm:pb-0">
-              <div>
+            <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-3.5 px-1 pt-1 pb-4 sm:pb-1">
+              <div className="shrink-0">
                 <input
                   ref={titleInputRef}
                   type="text"
@@ -334,12 +344,12 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 placeholder="Notes (optional)"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                rows={2}
-                className="w-full px-3.5 py-2 rounded-xl solid-input text-xs text-white placeholder-zinc-400 focus:outline-none resize-none"
+                rows={3}
+                className="w-full shrink-0 min-h-[76px] px-3.5 py-2.5 rounded-xl solid-input text-xs leading-relaxed text-white placeholder-zinc-400 focus:outline-none resize-none"
               />
 
               {/* Due Date & Deadline Time Picker */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[10px] text-zinc-400 font-mono mb-1">
                     Due Date

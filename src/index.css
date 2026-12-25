@@ -684,7 +684,7 @@
   }
   .solid-input:focus {
     border-color: var(--border-focus);
-    box-shadow: 0 0 0 1px var(--border-focus);
+    box-shadow: inset 0 0 0 0.5px var(--border-focus);
   }
 
   /* Fluid Segmented Control */
