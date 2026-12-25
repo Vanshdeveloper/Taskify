@@ -29,6 +29,7 @@ import {
   buildCircularWavyProgressPath,
   shouldStartAutoDimTimer,
 } from '../../utils/wavyRing';
+import { FOCUS_SESSION_TAGS, FOCUS_SOUNDSCAPE_OPTIONS } from '../../utils/focusSoundscape';
 import { useApp } from '../../context/AppContext';
 import { feedback } from '../../utils/feedback';
 import { APPLE_SPRINGS, SIGNATURE_TRANSITIONS } from '../../utils/motion';
@@ -77,12 +78,14 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       progress,
       remainingSeconds,
       activeTaskId,
+      sessionTag,
       isMuted,
       start,
       pause,
       resume,
       reset,
       setCustomDuration,
+      setSessionTag,
       toggleMute,
     } = useFocusTimer();
 
@@ -703,6 +706,91 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                   />
                 </button>
               </div>
+
+              {/* Auto-start breaks */}
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Timer className="w-4 h-4 text-zinc-300 shrink-0" />
+                  <span className="text-xs font-semibold text-white truncate">Auto-Start Breaks</span>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Auto-start breaks"
+                  aria-checked={Boolean(settings.focusAutoStartBreaks)}
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    feedback.playClick();
+                    await updateSettings({ focusAutoStartBreaks: !settings.focusAutoStartBreaks });
+                  }}
+                  className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                    settings.focusAutoStartBreaks ? '' : 'bg-white/14'
+                  }`}
+                  style={{ backgroundColor: settings.focusAutoStartBreaks ? 'var(--accent-primary)' : undefined }}
+                >
+                  <motion.div
+                    initial={false}
+                    animate={{ x: settings.focusAutoStartBreaks ? 20 : 0 }}
+                    transition={SIGNATURE_TRANSITIONS.micro}
+                    className="w-5 h-5 rounded-full bg-white shadow-sm"
+                  />
+                </button>
+              </div>
+
+              {/* Focus Soundscape */}
+              <div className="p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">Ambience</span>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {settings.focusSoundscape && settings.focusSoundscape !== 'off'
+                      ? `${settings.focusSoundscapeVolume ?? 40}%`
+                      : 'Off'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1 bg-black/30 p-1 rounded-xl border border-white/8">
+                  {FOCUS_SOUNDSCAPE_OPTIONS.map((opt) => {
+                    const isSel = (settings.focusSoundscape ?? 'off') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          feedback.playClick();
+                          await updateSettings({ focusSoundscape: opt.id });
+                        }}
+                        className={`py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer pressable transition-colors ${
+                          isSel ? '' : 'text-zinc-400 hover:text-white'
+                        }`}
+                        style={
+                          isSel
+                            ? {
+                                backgroundColor: 'var(--accent-primary)',
+                                color: 'var(--accent-foreground, #ffffff)',
+                              }
+                            : undefined
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {settings.focusSoundscape && settings.focusSoundscape !== 'off' && (
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={settings.focusSoundscapeVolume ?? 40}
+                    onChange={(e) => {
+                      updateSettings({ focusSoundscapeVolume: Number(e.target.value) });
+                    }}
+                    aria-label="Ambience volume"
+                    className="w-full accent-[var(--accent-primary)] h-1.5 cursor-pointer"
+                  />
+                )}
+              </div>
             </div>
 
             {/* Android Quick Settings Tile Pin */}
@@ -1211,6 +1299,31 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                 </button>
               </div>
 
+              {/* Quiet Session Tag Strip */}
+              <div className="flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
+                {FOCUS_SESSION_TAGS.map((tag) => {
+                  const isSel = sessionTag === tag;
+                  return (
+                    <button
+                      key={`desk-tag-${tag}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        feedback.playClick();
+                        setSessionTag(isSel ? null : tag);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer pressable transition-colors ${
+                        isSel
+                          ? 'bg-white/16 border-white/30 text-white'
+                          : 'bg-white/[0.03] border-white/10 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Quiet Desktop Shortcut & Dim Hint */}
               <p className="text-[11px] text-zinc-400 font-medium mt-5 text-center">
                 Space · R · Esc{isAutoDimOn ? ' · Auto-dims in 5s' : ''}
@@ -1539,6 +1652,31 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                 <Sliders className="w-3 h-3" />
                 <span>{isCustomSelected ? formatDurationShort(selectedPresetSeconds) : 'Custom'}</span>
               </button>
+            </div>
+
+            {/* Mobile Session Tag Chips */}
+            <div className="flex items-center justify-center gap-1.5 flex-wrap px-2">
+              {FOCUS_SESSION_TAGS.map((tag) => {
+                const isSel = sessionTag === tag;
+                return (
+                  <button
+                    key={`mob-tag-${tag}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      feedback.playClick();
+                      setSessionTag(isSel ? null : tag);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer pressable transition-colors ${
+                      isSel
+                        ? 'bg-white/16 border-white/30 text-white'
+                        : 'bg-zinc-900/90 border-white/10 text-zinc-400'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
             </div>
 
             <p className="text-[11px] text-zinc-400 font-medium pb-1">

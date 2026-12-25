@@ -1,16 +1,18 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Plus, Check, Bell } from 'lucide-react';
+import { X, Plus, Check, Bell, Repeat } from 'lucide-react';
 import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { getTodayString } from '../../db';
-import type { Priority, ReminderPreset, Subtask } from '../../types';
+import type { Priority, ReminderPreset, Subtask, TaskRecurrence, TaskRecurrenceFrequency } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 import { CustomDatePicker } from '../ui/CustomDatePicker';
 import { CustomTimePicker } from '../ui/CustomTimePicker';
 import { SubtaskList } from '../tasks/SubtaskList';
 import { feedback } from '../../utils/feedback';
 import { calculateTaskReminderTime, requestNotificationPermission } from '../../utils/reminder';
+import { parseNaturalTaskInput } from '../../utils/taskParser';
+import { formatRecurrenceLabel } from '../../utils/taskRecurrence';
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
 import { GlassSheet } from '../glassyui/GlassSheet';
@@ -72,6 +74,20 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [reminderEnabled, setReminderEnabled] = useState(() => !!editingTask?.reminderEnabled);
   const [reminderPreset, setReminderPreset] = useState<ReminderPreset>(() => editingTask?.reminderPreset || 'at_due');
   const [reminderTime, setReminderTime] = useState(() => editingTask?.reminderTime || '');
+
+  // Recurrence & time-block duration
+  const [recurrenceFreq, setRecurrenceFreq] = useState<'none' | TaskRecurrenceFrequency>(
+    () => editingTask?.recurrence?.frequency ?? 'none'
+  );
+  const [recurrenceDays, setRecurrenceDays] = useState<number[]>(
+    () => editingTask?.recurrence?.daysOfWeek ?? []
+  );
+  const [recurrenceDayOfMonth, setRecurrenceDayOfMonth] = useState<number>(() => {
+    if (editingTask?.recurrence?.dayOfMonth) return editingTask.recurrence.dayOfMonth;
+    const d = Number((editingTask?.dueDate || today).split('-')[2]);
+    return Number.isFinite(d) && d >= 1 && d <= 31 ? d : 1;
+  });
+  const [durationMinutes, setDurationMinutes] = useState<number | undefined>(() => editingTask?.durationMinutes);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // Sync if editingTask updates while open (ignore clearing on close to prevent exit flicker)
@@ -86,6 +102,11 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     setReminderEnabled(!!editingTask.reminderEnabled);
     setReminderPreset(editingTask.reminderPreset || 'at_due');
     setReminderTime(editingTask.reminderTime || '');
+    setRecurrenceFreq(editingTask.recurrence?.frequency ?? 'none');
+    setRecurrenceDays(editingTask.recurrence?.daysOfWeek ?? []);
+    const d = editingTask.recurrence?.dayOfMonth ?? Number((editingTask.dueDate || today).split('-')[2]);
+    setRecurrenceDayOfMonth(Number.isFinite(d) && d >= 1 && d <= 31 ? d : 1);
+    setDurationMinutes(editingTask.durationMinutes);
     setSubtasks(editingTask.subtasks ? [...editingTask.subtasks] : []);
     setValidationError(null);
   }, [editingTask]);
@@ -97,6 +118,11 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     }, 70);
     return () => clearTimeout(timer);
   }, []);
+
+  const parsedInline = useMemo(
+    () => (!editingTask ? parseNaturalTaskInput(title) : null),
+    [editingTask, title]
+  );
 
   const handleDueTimeChange = (nextTime: string) => {
     setDueTime(nextTime);
@@ -146,12 +172,24 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       ? calculateTaskReminderTime(dueTime, reminderPreset, reminderTime)
       : undefined;
 
+    const recurrence: TaskRecurrence | undefined =
+      recurrenceFreq === 'none'
+        ? undefined
+        : {
+            frequency: recurrenceFreq,
+            interval: 1,
+            ...(recurrenceFreq === 'weekly' && recurrenceDays.length > 0 ? { daysOfWeek: recurrenceDays } : {}),
+            ...(recurrenceFreq === 'monthly' ? { dayOfMonth: Math.max(1, Math.min(31, recurrenceDayOfMonth || 1)) } : {}),
+          };
+
     if (editingTask) {
       await updateTask(editingTask.id, {
         title: title.trim(),
         description: description.trim() || undefined,
         dueDate: dueDate || today,
         dueTime: dueTime || undefined,
+        durationMinutes,
+        recurrence,
         priority,
         category: category.trim() || 'General',
         reminderEnabled,
@@ -165,6 +203,8 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         description: description.trim() || undefined,
         dueDate: dueDate || today,
         dueTime: dueTime || undefined,
+        durationMinutes,
+        recurrence,
         priority,
         category: category.trim() || 'General',
         status: 'todo',
@@ -215,7 +255,7 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <input
                   ref={titleInputRef}
                   type="text"
-                  placeholder="Task title"
+                  placeholder="Task title (try: Pay rent 1st of every month 9am #finance)"
                   value={title}
                   onChange={(e) => {
                     setTitle(e.target.value);
@@ -225,6 +265,56 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     validationError ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
                   }`}
                 />
+                {parsedInline?.hasTokens && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex flex-wrap gap-1">
+                      {parsedInline.recurrence && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/10 text-zinc-200">
+                          {formatRecurrenceLabel(parsedInline.recurrence)}
+                        </span>
+                      )}
+                      {parsedInline.dueDate && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500/15 text-sky-300">
+                          {parsedInline.dueDate}
+                        </span>
+                      )}
+                      {parsedInline.dueTime && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300">
+                          {parsedInline.dueTime}
+                        </span>
+                      )}
+                      {parsedInline.category && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">
+                          #{parsedInline.category}
+                        </span>
+                      )}
+                      {parsedInline.priority && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-500/15 text-rose-300 capitalize">
+                          {parsedInline.priority}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        feedback.playClick();
+                        setTitle(parsedInline.title);
+                        if (parsedInline.dueDate) setDueDate(parsedInline.dueDate);
+                        if (parsedInline.dueTime) handleDueTimeChange(parsedInline.dueTime);
+                        if (parsedInline.category) setCategory(parsedInline.category);
+                        if (parsedInline.priority) setPriority(parsedInline.priority);
+                        if (parsedInline.recurrence) {
+                          setRecurrenceFreq(parsedInline.recurrence.frequency);
+                          if (parsedInline.recurrence.daysOfWeek) setRecurrenceDays(parsedInline.recurrence.daysOfWeek);
+                          if (parsedInline.recurrence.dayOfMonth) setRecurrenceDayOfMonth(parsedInline.recurrence.dayOfMonth);
+                        }
+                      }}
+                      className="text-[10px] font-semibold text-[var(--accent-primary)] hover:opacity-80 cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                )}
                 <AnimatePresence>
                   {validationError && (
                     <motion.div
@@ -307,6 +397,134 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
               {/* Subtasks / Checklist */}
               <SubtaskList subtasks={subtasks} onChange={setSubtasks} />
+
+              {/* Repeat & Time-Block Section */}
+              <div className="p-3.5 rounded-2xl bg-black/25 border border-white/8 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Repeat className={`w-4 h-4 ${recurrenceFreq !== 'none' ? 'text-[var(--accent-primary)]' : 'text-zinc-400'}`} />
+                    <span className="text-xs font-bold text-white tracking-tight">Repeat</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {recurrenceFreq === 'none' ? 'Once' : recurrenceFreq}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: 'none', label: 'Off' },
+                      { id: 'daily', label: 'Daily' },
+                      { id: 'weekdays', label: 'Weekdays' },
+                      { id: 'weekly', label: 'Weekly' },
+                      { id: 'monthly', label: 'Monthly' },
+                      { id: 'yearly', label: 'Yearly' },
+                    ] as const
+                  ).map((opt) => {
+                    const isSel = recurrenceFreq === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          feedback.playClick();
+                          setRecurrenceFreq(opt.id);
+                          if (opt.id === 'weekly' && recurrenceDays.length === 0) {
+                            const [y, m, d] = (dueDate || today).split('-').map(Number);
+                            setRecurrenceDays([new Date(y, (m || 1) - 1, d || 1).getDay()]);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer pressable transition-colors ${
+                          isSel
+                            ? 'border-white/20'
+                            : 'bg-white/[0.03] text-zinc-400 border-white/8 hover:text-white'
+                        }`}
+                        style={
+                          isSel
+                            ? {
+                                backgroundColor: 'var(--accent-primary)',
+                                color: 'var(--accent-foreground, #ffffff)',
+                              }
+                            : undefined
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {recurrenceFreq === 'weekly' && (
+                  <div className="grid grid-cols-7 gap-1 pt-1">
+                    {(['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const).map((letter, idx) => {
+                      const active = recurrenceDays.includes(idx);
+                      return (
+                        <button
+                          key={`wd-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            feedback.playClick();
+                            setRecurrenceDays((prev) =>
+                              prev.includes(idx)
+                                ? prev.filter((d) => d !== idx)
+                                : [...prev, idx].sort((a, b) => a - b)
+                            );
+                          }}
+                          className={`h-7 rounded-lg text-[11px] font-mono font-bold border cursor-pointer pressable ${
+                            active
+                              ? 'bg-white/16 border-white/30 text-white'
+                              : 'bg-white/[0.02] border-white/8 text-zinc-500 hover:text-zinc-200'
+                          }`}
+                        >
+                          {letter}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {recurrenceFreq === 'monthly' && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-zinc-400">Day of month</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={recurrenceDayOfMonth}
+                      onChange={(e) => setRecurrenceDayOfMonth(Math.max(1, Math.min(31, Number(e.target.value) || 1)))}
+                      className="w-16 h-8 px-2 rounded-lg solid-input text-xs font-mono text-white text-center focus:outline-none tabular-nums"
+                    />
+                  </div>
+                )}
+
+                {dueTime && (
+                  <div className="flex items-center justify-between gap-2 pt-2 hairline-t">
+                    <span className="text-[11px] text-zinc-400">Block length</span>
+                    <div className="flex items-center gap-1">
+                      {[15, 30, 45, 60, 120].map((mins) => {
+                        const isSel = durationMinutes === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              feedback.playClick();
+                              setDurationMinutes(isSel ? undefined : mins);
+                            }}
+                            className={`px-2 py-1 rounded-md text-[10px] font-mono border cursor-pointer pressable ${
+                              isSel
+                                ? 'bg-white/16 border-white/30 text-white'
+                                : 'bg-white/[0.02] border-white/8 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Reminder Section */}
               <div className="p-3.5 rounded-2xl bg-black/25 border border-white/8 flex flex-col gap-2.5">

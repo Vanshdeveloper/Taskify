@@ -103,7 +103,7 @@ export const BUILTIN_TASK_TEMPLATES: TaskTemplate[] = [
     tags: ['planning', 'review'],
     subtasks: [
       { title: 'Review completed tasks and celebrate wins' },
-      { title: 'Check budget velocity and safe-to-spend' },
+      { title: 'Check monthly budget and safe-to-spend' },
       { title: 'Clear inbox & capture loose ends' },
       { title: 'Schedule top 3 MITs for upcoming week' },
     ],

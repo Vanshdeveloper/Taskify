@@ -41,6 +41,8 @@ export interface NativeWidgetAction {
   done?: boolean;
   appId?: string;
   appLabel?: string;
+  text?: string;
+  mimeType?: string;
   timestamp?: number;
 }
 
@@ -129,6 +131,7 @@ export interface WidgetEventHandlers {
   onTimerAction?: (action: 'start' | 'pause' | 'reset' | 'preset' | 'complete', minutes?: number) => Promise<void> | void;
   onSyncTimerState?: (timer: { running: boolean; remainingMs: number; durationMs: number }) => void;
   onShieldBlocked?: (event: { appId: string; appLabel: string; timestamp: number }) => Promise<void> | void;
+  onSharedContent?: (payload: { title: string; text: string; mimeType: string }) => Promise<void> | void;
 }
 
 export interface WidgetPillItem {
@@ -782,6 +785,12 @@ export async function pollWidgetEvents(handlers: WidgetEventHandlers): Promise<v
               appId: act.appId || act.appLabel || 'app',
               appLabel: act.appLabel || act.appId || 'App',
               timestamp: typeof act.timestamp === 'number' ? act.timestamp : Date.now(),
+            });
+          } else if (act.action === 'shared-content' && handlers.onSharedContent && (act.title || act.text)) {
+            await handlers.onSharedContent({
+              title: act.title || '',
+              text: act.text || '',
+              mimeType: act.mimeType || 'text/plain',
             });
           } else if (act.action === 'focus-shield-toggle' && handlers.onQuickAction) {
             await handlers.onQuickAction('focus_shield');

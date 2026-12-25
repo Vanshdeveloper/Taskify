@@ -43,6 +43,7 @@ import {
   formatRelativeEventTime,
 } from '../../utils/focusAnalytics';
 import { sanitizeBlockedApps } from '../../utils/focusShield';
+import { WeeklyReviewSheet } from './WeeklyReviewSheet';
 
 type AnalyticsSection = 'overview' | 'habits' | 'finance' | 'focus';
 
@@ -470,6 +471,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
   const [section, setSection] = useState<AnalyticsSection>('overview');
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(14);
   const [inspectedHabitId, setInspectedHabitId] = useState<string | null>(null);
+  const [isWeeklyOpen, setIsWeeklyOpen] = useState(false);
 
   const inspectedHabit = useMemo(
     () => (inspectedHabitId ? habits.find((h) => h.id === inspectedHabitId) ?? null : null),
@@ -673,18 +675,31 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
       {/* Unified Header */}
       <div className="flex flex-col gap-3 pt-1">
         <div className="flex items-center justify-between w-full gap-2">
-          <GlassButton
-            size="sm"
-            variant="standard"
-            onClick={() => {
-              feedback.playClick();
-              onClose();
-            }}
-            className="h-9 px-3.5 rounded-full"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
-          </GlassButton>
+          <div className="flex items-center gap-2">
+            <GlassButton
+              size="sm"
+              variant="standard"
+              onClick={() => {
+                feedback.playClick();
+                onClose();
+              }}
+              className="h-9 px-3.5 rounded-full"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              variant="subtle"
+              onClick={() => {
+                feedback.playClick();
+                setIsWeeklyOpen(true);
+              }}
+              className="h-9 px-3 rounded-full"
+            >
+              <span>Weekly Recap</span>
+            </GlassButton>
+          </div>
 
           <div className="segmented-track flex items-center gap-1 p-1">
             {([7, 14, 30] as const).map((days) => {
@@ -1452,7 +1467,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                               )}
                             </div>
                             <span className="text-[10px] font-mono text-zinc-400 truncate">
-                              {modeLabel} · {formatRelativeEventTime(sess.endedAt)}
+                              {sess.tag ? `${sess.tag} · ` : ''}{modeLabel} · {formatRelativeEventTime(sess.endedAt)}
                             </span>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
@@ -1544,6 +1559,8 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
         onToggle={(id, e) => toggleHabit(id, e)}
         zIndexClass="z-[70]"
       />
+
+      <WeeklyReviewSheet isOpen={isWeeklyOpen} onClose={() => setIsWeeklyOpen(false)} />
     </div>
   );
 };

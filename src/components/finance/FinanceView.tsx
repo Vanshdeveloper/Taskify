@@ -27,6 +27,7 @@ import { Share } from '@capacitor/share';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { GlassButton } from '../glassyui/GlassButton';
 import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
+import { FinanceAutomationPanel } from './FinanceAutomationPanel';
 
 function getAmountTypographyClass(amountStr: string): string {
   const len = amountStr.length;
@@ -50,6 +51,15 @@ export const FinanceView: React.FC = () => {
     transactions,
     deleteTransaction,
     financeStats,
+    recurringBills,
+    categoryBudgets,
+    savingsGoals,
+    addRecurringBill,
+    deleteRecurringBill,
+    setCategoryBudget,
+    addSavingsGoal,
+    contributeSavingsGoal,
+    deleteSavingsGoal,
   } = useAppData();
   const { settings, updateSettings } = useAppSettings();
   const {
@@ -360,6 +370,22 @@ export const FinanceView: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Recurring Bills, Category Budgets & Savings Goals */}
+      <FinanceAutomationPanel
+        currency={settings.currency}
+        today={today}
+        transactions={transactions}
+        recurringBills={recurringBills}
+        categoryBudgets={categoryBudgets}
+        savingsGoals={savingsGoals}
+        onAddBill={addRecurringBill}
+        onDeleteBill={deleteRecurringBill}
+        onSetCategoryBudget={setCategoryBudget}
+        onAddGoal={addSavingsGoal}
+        onContributeGoal={contributeSavingsGoal}
+        onDeleteGoal={deleteSavingsGoal}
+      />
 
       {/* 4. Segmented Filter, Search & View Switcher (Standardized H-10 Geometry) */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">

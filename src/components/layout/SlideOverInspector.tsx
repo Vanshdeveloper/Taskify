@@ -387,7 +387,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       </div>
                       <div className="flex flex-col">
                         <span className="text-xs font-semibold text-white">Analytics</span>
-                        <span className="text-[10px] text-zinc-400">Trends and velocity</span>
+                        <span className="text-[10px] text-zinc-400">Trends and progress</span>
                       </div>
                     </div>
 

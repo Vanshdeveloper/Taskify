@@ -3205,3 +3205,212 @@ test('TASK-156: Background timer completion alerts, real Focus & paused-apps tel
   assert.ok(contextTsx.includes('playFocusChime') && contextTsx.includes('focusSessionsHistory') && contextTsx.includes('focusShieldEvents'));
   assert.ok(dashTsx.includes('computeFocusAnalytics') && dashTsx.includes('Paused Apps') && dashTsx.includes('Session Log'));
 });
+
+test('TASK-157 F1: Recurring tasks, next-occurrence spawning, and RFC 5545 .ics import/export', async () => {
+  const {
+    computeNextDueDate,
+    formatRecurrenceLabel,
+    buildNextRecurringTask,
+    generateIcsCalendar,
+    parseIcsCalendar,
+  } = await loadBundledTsModule('src/utils/taskRecurrence.ts');
+
+  assert.equal(computeNextDueDate('2026-12-25', { frequency: 'daily' }), '2026-12-26');
+  // Friday -> Monday for weekdays
+  assert.equal(computeNextDueDate('2026-12-25', { frequency: 'weekdays' }), '2026-12-28');
+  // Every Monday
+  assert.equal(computeNextDueDate('2026-12-21', { frequency: 'weekly', daysOfWeek: [1] }), '2026-12-28');
+  // Monthly day 31 clamps cleanly to Feb 28 in non-leap year 2027
+  assert.equal(computeNextDueDate('2027-01-31', { frequency: 'monthly', dayOfMonth: 31 }), '2027-02-28');
+  assert.equal(computeNextDueDate('2026-12-25', { frequency: 'yearly' }), '2027-12-25');
+  assert.equal(computeNextDueDate('2026-12-25', { frequency: 'daily', endDate: '2026-12-25' }), null);
+
+  assert.equal(formatRecurrenceLabel({ frequency: 'weekly', daysOfWeek: [1] }), 'Every Mon');
+  assert.equal(formatRecurrenceLabel({ frequency: 'monthly', dayOfMonth: 1 }), 'Monthly (1st)');
+
+  const nextTask = buildNextRecurringTask({
+    id: 't1',
+    title: 'Pay rent',
+    status: 'completed',
+    priority: 'high',
+    dueDate: '2026-12-01',
+    dueTime: '09:00',
+    category: 'Finance',
+    createdAt: 1,
+    recurrence: { frequency: 'monthly', dayOfMonth: 1 },
+    subtasks: [{ id: 's1', title: 'Check receipt', completed: true }],
+  });
+  assert.ok(nextTask);
+  assert.equal(nextTask.dueDate, '2027-01-01');
+  assert.equal(nextTask.status, 'todo');
+  assert.equal(nextTask.subtasks[0].completed, false);
+
+  const ics = generateIcsCalendar([
+    {
+      id: 't1',
+      title: 'Team Sync, Q1',
+      description: 'Line 1\nLine 2',
+      status: 'todo',
+      priority: 'medium',
+      dueDate: '2026-12-28',
+      dueTime: '10:00',
+      durationMinutes: 60,
+      category: 'Work',
+      recurrence: { frequency: 'weekly', daysOfWeek: [1] },
+      createdAt: 1,
+    },
+  ]);
+  const parsed = parseIcsCalendar(ics);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, 'Team Sync, Q1');
+  assert.equal(parsed[0].dueDate, '2026-12-28');
+  assert.equal(parsed[0].dueTime, '10:00');
+  assert.equal(parsed[0].durationMinutes, 60);
+  assert.equal(parsed[0].recurrence?.frequency, 'weekly');
+  assert.deepEqual(parsed[0].recurrence?.daysOfWeek, [1]);
+
+  // Folded Google Calendar style line
+  const gcal = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Long Google\r\n  Event\r\nDTSTART;VALUE=DATE:20270115\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=15\r\nEND:VEVENT\r\nEND:VCALENDAR';
+  const gcalParsed = parseIcsCalendar(gcal);
+  assert.equal(gcalParsed[0].title, 'Long Google Event');
+  assert.equal(gcalParsed[0].dueDate, '2027-01-15');
+  assert.equal(gcalParsed[0].recurrence?.frequency, 'monthly');
+});
+
+test('TASK-157 F3 & F4: Global Quick Capture, Android Share intent, and natural-language parser', async () => {
+  const electronMain = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  const preload = fs.readFileSync(path.resolve('electron/preload.cjs'), 'utf-8');
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const mainActivity = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/MainActivity.java'),
+    'utf-8'
+  );
+  assert.ok(electronMain.includes('CommandOrControl+Shift+Space') && electronMain.includes('unregisterAll'));
+  assert.ok(preload.includes('onGlobalQuickCapture'));
+  assert.ok(manifest.includes('android.intent.action.SEND') && manifest.includes('image/*'));
+  assert.ok(mainActivity.includes('handleSharedSendIntent') && mainActivity.includes('shared-content'));
+
+  const { parseNaturalTaskInput } = await loadBundledTsModule('src/utils/taskParser.ts');
+  const base = new Date('2026-12-25T10:00:00');
+  const parsed = parseNaturalTaskInput('Pay rent 1st of every month 9am #finance !high', base);
+  assert.equal(parsed.title, 'Pay rent');
+  assert.equal(parsed.dueDate, '2027-01-01');
+  assert.equal(parsed.dueTime, '09:00');
+  assert.equal(parsed.category, 'Finance');
+  assert.equal(parsed.priority, 'high');
+  assert.deepEqual(parsed.recurrence, { frequency: 'monthly', interval: 1, dayOfMonth: 1 });
+
+  const mondayTask = parseNaturalTaskInput('Standup every monday 10:30am #work', base);
+  assert.equal(mondayTask.title, 'Standup');
+  assert.equal(mondayTask.dueTime, '10:30');
+  assert.equal(mondayTask.category, 'Work');
+  assert.deepEqual(mondayTask.recurrence, { frequency: 'weekly', interval: 1, daysOfWeek: [1] });
+
+  const tomorrowTask = parseNaturalTaskInput('Call dentist tomorrow 2pm !urgent', base);
+  assert.equal(tomorrowTask.title, 'Call dentist');
+  assert.equal(tomorrowTask.dueDate, '2026-12-26');
+  assert.equal(tomorrowTask.dueTime, '14:00');
+  assert.equal(tomorrowTask.priority, 'urgent');
+});
+
+test('TASK-157 F5: Procedural Web Audio focus soundscapes, session tags, and auto-start breaks', async () => {
+  const { FOCUS_SOUNDSCAPE_OPTIONS, FOCUS_SESSION_TAGS } = await loadBundledTsModule('src/utils/focusSoundscape.ts');
+  assert.ok(FOCUS_SOUNDSCAPE_OPTIONS.some((o) => o.id === 'brown') && FOCUS_SOUNDSCAPE_OPTIONS.some((o) => o.id === 'rain'));
+  assert.ok(FOCUS_SESSION_TAGS.includes('Deep Work') && FOCUS_SESSION_TAGS.includes('Study'));
+
+  const { FocusTimerStore } = await loadBundledTsModule('src/utils/focusTimer.ts');
+  const store = new FocusTimerStore({ focusDuration: 60 }, false);
+  store.setSessionTag('Deep Work');
+  assert.equal(store.getSnapshot().sessionTag, 'Deep Work');
+  let completedTag = null;
+  store.subscribe((_, evt, payload) => {
+    if (evt === 'sessionCompleted') completedTag = payload?.tag ?? null;
+  });
+  store.start(1000);
+  store.tick(61_500);
+  assert.equal(completedTag, 'Deep Work');
+
+  const pomoCode = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  assert.ok(pomoCode.includes('Auto-Start Breaks') && pomoCode.includes('Ambience') && pomoCode.includes('FOCUS_SESSION_TAGS'));
+});
+
+test('TASK-157 F6: Recurring bills auto-post without duplicates, category budgets & savings goals', async () => {
+  const {
+    computeNextBillDate,
+    collectDueRecurringBills,
+    computeCategoryBudgetProgress,
+  } = await loadBundledTsModule('src/utils/financeAutomation.ts');
+
+  assert.equal(computeNextBillDate('2027-01-31', 'monthly', 31), '2027-02-28');
+  assert.equal(computeNextBillDate('2026-12-25', 'weekly'), '2027-01-01');
+  assert.equal(computeNextBillDate('2026-12-25', 'yearly'), '2027-12-25');
+
+  const dueRes = collectDueRecurringBills(
+    [
+      { id: 'b1', name: 'Rent', amount: 1200, category: 'Housing', frequency: 'monthly', dayOfMonth: 1, nextDueDate: '2026-12-01', active: true },
+      { id: 'b2', name: 'Cloud', amount: 10, category: 'Utilities', frequency: 'monthly', dayOfMonth: 28, nextDueDate: '2026-12-28', active: true },
+    ],
+    '2026-12-25'
+  );
+  assert.equal(dueRes.toPost.length, 1);
+  assert.equal(dueRes.toPost[0].bill.name, 'Rent');
+  assert.equal(dueRes.updatedBills[0].nextDueDate, '2027-01-01');
+  assert.equal(dueRes.updatedBills[0].lastPostedDate, '2026-12-01');
+  // Re-running on same day produces zero duplicate charges
+  const secondRun = collectDueRecurringBills(dueRes.updatedBills, '2026-12-25');
+  assert.equal(secondRun.toPost.length, 0);
+
+  const cats = computeCategoryBudgetProgress(
+    [
+      { id: 'x1', type: 'expense', amount: 240, category: 'Food & Dining', description: 'Dinner', date: '2026-12-10', paymentMethod: 'card', createdAt: 1 },
+      { id: 'x2', type: 'expense', amount: 80, category: 'Transport', description: 'Cab', date: '2026-12-12', paymentMethod: 'card', createdAt: 1 },
+      { id: 'x3', type: 'expense', amount: 500, category: 'Food & Dining', description: 'Old', date: '2026-11-10', paymentMethod: 'card', createdAt: 1 },
+    ],
+    { 'Food & Dining': 200, Transport: 150 },
+    '2026-12'
+  );
+  assert.equal(cats[0].category, 'Food & Dining');
+  assert.equal(cats[0].spent, 240);
+  assert.equal(cats[0].overBudget, true);
+  assert.equal(cats[1].overBudget, false);
+});
+
+test('TASK-157 F7: Weekly Review summary & shareable PNG progress card contract', async () => {
+  const { computeWeeklyReviewSummary } = await loadBundledTsModule('src/utils/weeklyReview.ts');
+  const now = new Date('2026-12-25T12:00:00');
+  const summary = computeWeeklyReviewSummary({
+    now,
+    monthlyBudget: 3000,
+    tasks: [
+      { id: 't1', title: 'Ship v1.0.28', status: 'completed', priority: 'high', category: 'Work', dueDate: '2026-12-24', completedAt: now.getTime(), createdAt: 1 },
+      { id: 't2', title: 'Carry over', status: 'todo', priority: 'low', category: 'Personal', dueDate: '2026-12-25', createdAt: 1 },
+    ],
+    habitLogs: [
+      { id: 'h1', habitId: 'hb1', date: '2026-12-24', currentCount: 1, completed: true, timestamp: now.getTime() },
+    ],
+    transactions: [
+      { id: 'tx1', type: 'expense', amount: 450, category: 'Food & Dining', description: 'Groceries', date: '2026-12-22', paymentMethod: 'card', createdAt: 1 },
+    ],
+    focusSessions: [
+      { id: 'fs1', mode: 'focus', status: 'completed', durationSeconds: 2700, targetDurationSeconds: 2700, startedAt: 1, endedAt: 2, date: '2026-12-24' },
+    ],
+    shieldEvents: [
+      { id: 'sb1', appId: 'com.instagram.android', appLabel: 'Instagram', platform: 'android', timestamp: now.getTime(), date: '2026-12-24' },
+      { id: 'sb2', appId: 'com.instagram.android', appLabel: 'Instagram', platform: 'android', timestamp: now.getTime(), date: '2026-12-25' },
+    ],
+  });
+  assert.equal(summary.tasksCompleted, 1);
+  assert.equal(summary.carryOverTasks, 1);
+  assert.equal(summary.habitsCompleted, 1);
+  assert.equal(summary.focusFormatted, '45m');
+  assert.equal(summary.weeklySpent, 450);
+  assert.equal(summary.topDistractions[0].label, 'Instagram');
+  assert.equal(summary.topDistractions[0].count, 2);
+
+  // Confirm no user-facing "velocity" jargon remains in UI labels
+  const inspector = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const settings = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const dash = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  assert.ok(!/velocity/i.test(inspector) && !/velocity/i.test(settings));
+  assert.ok(dash.includes('WeeklyReviewSheet') && dash.includes('Weekly Recap'));
+});

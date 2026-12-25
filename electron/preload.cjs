@@ -36,4 +36,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('desktop-timer-completed', handler);
     return () => ipcRenderer.removeListener('desktop-timer-completed', handler);
   },
+  onGlobalQuickCapture: (callback) => {
+    const handler = (event, data) => callback(data);
+    ipcRenderer.on('global-quick-capture', handler);
+    return () => ipcRenderer.removeListener('global-quick-capture', handler);
+  },
 });

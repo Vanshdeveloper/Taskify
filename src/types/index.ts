@@ -1,6 +1,15 @@
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskStatus = 'todo' | 'in_progress' | 'completed';
 export type ReminderPreset = 'at_due' | '15m_before' | '1h_before' | '1d_before' | 'custom';
+export type TaskRecurrenceFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
+
+export interface TaskRecurrence {
+  frequency: TaskRecurrenceFrequency;
+  interval?: number;
+  daysOfWeek?: number[]; // 0=Sun..6=Sat
+  dayOfMonth?: number; // 1..31
+  endDate?: string; // YYYY-MM-DD
+}
 
 export interface SyncMetadata {
   updatedAt?: number;
@@ -22,6 +31,8 @@ export interface Task {
   priority: Priority;
   dueDate: string; // YYYY-MM-DD
   dueTime?: string; // HH:MM (e.g. "14:30")
+  durationMinutes?: number; // Optional time-block length for schedule view
+  recurrence?: TaskRecurrence;
   reminderEnabled?: boolean;
   reminderPreset?: ReminderPreset;
   reminderTime?: string; // HH:MM (e.g. "14:15")
@@ -113,6 +124,26 @@ export interface Transaction {
   updatedBy?: string;
 }
 
+export interface RecurringBill {
+  id: string;
+  name: string;
+  amount: number;
+  category: string;
+  frequency: 'monthly' | 'weekly' | 'yearly';
+  dayOfMonth?: number;
+  nextDueDate: string; // YYYY-MM-DD
+  lastPostedDate?: string;
+  active: boolean;
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  targetAmount: number;
+  savedAmount: number;
+  targetDate?: string;
+}
+
 export type NavbarHeight = 'compact' | 'default' | 'spacious';
 export type NavbarGlass = 'solid' | 'glass' | 'frosted' | 'vibrant';
 
@@ -132,6 +163,7 @@ export type AppAesthetic =
 
 export type HapticSoundStyle = 'precision' | 'apple' | 'mechanical' | 'pop' | 'subtle' | 'mute';
 export type SurfaceMaterial = 'classic-solid';
+export type FocusSoundscapeMode = 'off' | 'brown' | 'rain' | 'air';
 
 export interface FocusSessionRecord {
   id: string;
@@ -144,6 +176,7 @@ export interface FocusSessionRecord {
   date: string; // YYYY-MM-DD local date
   taskId?: string | null;
   taskTitle?: string | null;
+  tag?: string | null;
   shieldActive?: boolean;
   shieldedApps?: string[];
 }
@@ -179,6 +212,9 @@ export interface UserSettings {
   focusBlockedApps?: string[];
   focusLockStrictMode?: boolean;
   focusTileAutoStartTimer?: boolean;
+  focusAutoStartBreaks?: boolean;
+  focusSoundscape?: FocusSoundscapeMode;
+  focusSoundscapeVolume?: number;
   hasSeenTour?: boolean;
 }
 
@@ -253,6 +289,9 @@ declare global {
       }) => Promise<{ success: boolean }>;
       onDesktopTimerCompleted?: (
         callback: (payload: { mode: 'focus' | 'shortBreak' | 'longBreak'; timestamp: number }) => void
+      ) => () => void;
+      onGlobalQuickCapture?: (
+        callback: (payload: { timestamp: number }) => void
       ) => () => void;
     };
   }

@@ -18,6 +18,8 @@ import type {
   ScratchCard,
   FocusSessionRecord,
   ShieldBlockEvent,
+  RecurringBill,
+  SavingsGoal,
 } from '../types';
 import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteModal';
 import { feedback, triggerCompletionConfetti } from '../utils/feedback';
@@ -26,8 +28,12 @@ import { autodetectCurrency } from '../utils/currency';
 import { getPokeNotification, DAILY_POKE_TIMES } from '../utils/pokeMessages';
 import { DAYPART_SCHEDULE, generateDaypartGreeting } from '../utils/daypartGreetings';
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
+import { buildNextRecurringTask } from '../utils/taskRecurrence';
+import { setQuickCapturePrefill } from '../utils/quickCaptureBridge';
+import { collectDueRecurringBills } from '../utils/financeAutomation';
 import { syncWidgetData, pollWidgetEvents, syncFocusShieldState, getNativeTimerStateSafe } from '../utils/widgetSync';
 import { focusTimerStore, type FocusSessionEventPayload } from '../utils/focusTimer';
+import { focusSoundscapeEngine } from '../utils/focusSoundscape';
 import { sanitizeBlockedApps, shouldFocusShieldBeLocked } from '../utils/focusShield';
 import { sanitizeNoteHtml } from '../utils/sanitizeHtml';
 import { undoToastStore } from '../utils/undoStore';
@@ -94,6 +100,17 @@ interface AppContextType {
   // Focus & Shield Telemetry
   focusSessions: FocusSessionRecord[];
   shieldBlockEvents: ShieldBlockEvent[];
+
+  // Smart Finance Automation
+  recurringBills: RecurringBill[];
+  categoryBudgets: Record<string, number>;
+  savingsGoals: SavingsGoal[];
+  addRecurringBill: (bill: Omit<RecurringBill, 'id' | 'active'>) => Promise<void>;
+  deleteRecurringBill: (id: string) => Promise<void>;
+  setCategoryBudget: (category: string, limit: number | null) => Promise<void>;
+  addSavingsGoal: (goal: Omit<SavingsGoal, 'id'>) => Promise<void>;
+  contributeSavingsGoal: (id: string, amount: number) => Promise<void>;
+  deleteSavingsGoal: (id: string) => Promise<void>;
 
   // Finance
   transactions: Transaction[];
@@ -250,6 +267,15 @@ export type AppDataContextType = Pick<
   | 'activateFreezeShield'
   | 'focusSessions'
   | 'shieldBlockEvents'
+  | 'recurringBills'
+  | 'categoryBudgets'
+  | 'savingsGoals'
+  | 'addRecurringBill'
+  | 'deleteRecurringBill'
+  | 'setCategoryBudget'
+  | 'addSavingsGoal'
+  | 'contributeSavingsGoal'
+  | 'deleteSavingsGoal'
   | 'transactions'
   | 'addTransaction'
   | 'updateTransaction'
@@ -289,6 +315,9 @@ const DEFAULT_SETTINGS: UserSettings = {
   focusBlockedApps: [],
   focusLockStrictMode: false,
   focusTileAutoStartTimer: true,
+  focusAutoStartBreaks: false,
+  focusSoundscape: 'off',
+  focusSoundscapeVolume: 40,
   hasSeenTour: false,
 };
 
@@ -490,6 +519,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       focusBlockedApps: Array.isArray(map.focusBlockedApps) ? map.focusBlockedApps : (DEFAULT_SETTINGS.focusBlockedApps ?? []),
       focusLockStrictMode: map.focusLockStrictMode ?? DEFAULT_SETTINGS.focusLockStrictMode,
       focusTileAutoStartTimer: map.focusTileAutoStartTimer ?? DEFAULT_SETTINGS.focusTileAutoStartTimer,
+      focusAutoStartBreaks: map.focusAutoStartBreaks ?? DEFAULT_SETTINGS.focusAutoStartBreaks,
+      focusSoundscape: map.focusSoundscape ?? DEFAULT_SETTINGS.focusSoundscape,
+      focusSoundscapeVolume: map.focusSoundscapeVolume !== undefined ? Number(map.focusSoundscapeVolume) : (DEFAULT_SETTINGS.focusSoundscapeVolume ?? 40),
       hasSeenTour: map.hasSeenTour ?? DEFAULT_SETTINGS.hasSeenTour,
     };
   }, [settingsEntries]);
@@ -540,6 +572,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await db.tasks.update(id, updates);
       void deviceSyncEngine.recordLocalMutation('tasks', id);
 
+      let spawnedNextId: string | null = null;
+      if (nextStatus === 'completed' && task.recurrence) {
+        const nextPayload = buildNextRecurringTask(task, getTodayString());
+        if (nextPayload) {
+          const allTasks = await db.tasks.toArray();
+          const alreadyExists = allTasks.some(
+            (t) =>
+              !t.deletedAt &&
+              t.status !== 'completed' &&
+              t.title === nextPayload.title &&
+              t.dueDate === nextPayload.dueDate
+          );
+          if (!alreadyExists) {
+            spawnedNextId = 't-' + Math.random().toString(36).substring(2, 9);
+            await db.tasks.add({
+              ...nextPayload,
+              id: spawnedNextId,
+              createdAt: Date.now(),
+              ...syncStamp(),
+            });
+            void deviceSyncEngine.recordLocalMutation('tasks', spawnedNextId);
+          }
+        }
+      }
+
       if (!options?.silent) {
         const undoSnapshot = {
           status: task.status,
@@ -547,9 +604,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           subtasks: task.subtasks,
         };
         undoToastStore.push({
-          message: nextStatus === 'completed' ? `Completed "${task.title}"` : `Reopened "${task.title}"`,
+          message:
+            nextStatus === 'completed'
+              ? spawnedNextId
+                ? `Completed "${task.title}" · next added`
+                : `Completed "${task.title}"`
+              : `Reopened "${task.title}"`,
           onUndo: async () => {
             await db.tasks.update(id, undoSnapshot);
+            if (spawnedNextId) {
+              await db.tasks.delete(spawnedNextId);
+            }
           },
         });
       }
@@ -836,6 +901,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }, [settingsEntries]);
 
+  const recurringBills = useMemo<RecurringBill[]>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'recurringBills');
+    if (!Array.isArray(entry?.value)) return [];
+    return entry.value.filter((b): b is RecurringBill => Boolean(b) && typeof b.id === 'string');
+  }, [settingsEntries]);
+
+  const categoryBudgets = useMemo<Record<string, number>>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'categoryBudgets');
+    if (!entry?.value || typeof entry.value !== 'object') return {};
+    return entry.value as Record<string, number>;
+  }, [settingsEntries]);
+
+  const savingsGoals = useMemo<SavingsGoal[]>(() => {
+    const entry = settingsEntries.find((s) => s.key === 'savingsGoals');
+    if (!Array.isArray(entry?.value)) return [];
+    return entry.value.filter((g): g is SavingsGoal => Boolean(g) && typeof g.id === 'string');
+  }, [settingsEntries]);
+
+  const addRecurringBill = useCallback(async (bill: Omit<RecurringBill, 'id' | 'active'>) => {
+    const entry = await db.settings.get('recurringBills');
+    const existing: RecurringBill[] = Array.isArray(entry?.value) ? entry.value : [];
+    const next: RecurringBill[] = [
+      ...existing,
+      { ...bill, id: `bill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, active: true },
+    ];
+    await db.settings.put({ key: 'recurringBills', value: next });
+  }, []);
+
+  const deleteRecurringBill = useCallback(async (id: string) => {
+    const entry = await db.settings.get('recurringBills');
+    const existing: RecurringBill[] = Array.isArray(entry?.value) ? entry.value : [];
+    await db.settings.put({ key: 'recurringBills', value: existing.filter((b) => b.id !== id) });
+  }, []);
+
+  const setCategoryBudget = useCallback(async (category: string, limit: number | null) => {
+    const entry = await db.settings.get('categoryBudgets');
+    const existing: Record<string, number> =
+      entry?.value && typeof entry.value === 'object' ? { ...entry.value } : {};
+    if (limit === null || limit <= 0) {
+      delete existing[category];
+    } else {
+      existing[category] = limit;
+    }
+    await db.settings.put({ key: 'categoryBudgets', value: existing });
+  }, []);
+
+  const addSavingsGoal = useCallback(async (goal: Omit<SavingsGoal, 'id'>) => {
+    const entry = await db.settings.get('savingsGoals');
+    const existing: SavingsGoal[] = Array.isArray(entry?.value) ? entry.value : [];
+    await db.settings.put({
+      key: 'savingsGoals',
+      value: [...existing, { ...goal, id: `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }],
+    });
+  }, []);
+
+  const contributeSavingsGoal = useCallback(async (id: string, amount: number) => {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const entry = await db.settings.get('savingsGoals');
+    const existing: SavingsGoal[] = Array.isArray(entry?.value) ? entry.value : [];
+    const next = existing.map((g) =>
+      g.id === id ? { ...g, savedAmount: Math.max(0, g.savedAmount + amount) } : g
+    );
+    await db.settings.put({ key: 'savingsGoals', value: next });
+  }, []);
+
+  const deleteSavingsGoal = useCallback(async (id: string) => {
+    const entry = await db.settings.get('savingsGoals');
+    const existing: SavingsGoal[] = Array.isArray(entry?.value) ? entry.value : [];
+    await db.settings.put({ key: 'savingsGoals', value: existing.filter((g) => g.id !== id) });
+  }, []);
+
+  // Auto-post due recurring bills once per billing date on boot
+  const billsAutoPostRanRef = useRef(false);
+  useEffect(() => {
+    if (!isDbReady || billsAutoPostRanRef.current) return;
+    billsAutoPostRanRef.current = true;
+    void (async () => {
+      try {
+        const entry = await db.settings.get('recurringBills');
+        const bills: RecurringBill[] = Array.isArray(entry?.value) ? entry.value : [];
+        if (bills.length === 0) return;
+        const { toPost, updatedBills } = collectDueRecurringBills(bills, getTodayString());
+        if (toPost.length === 0) return;
+        await db.settings.put({ key: 'recurringBills', value: updatedBills });
+        for (const { bill, postDate } of toPost) {
+          const txId = `tx-bill-${bill.id}-${postDate}`;
+          const existingTx = await db.transactions.get(txId);
+          if (!existingTx) {
+            await db.transactions.put({
+              id: txId,
+              type: 'expense',
+              amount: bill.amount,
+              category: bill.category,
+              description: bill.name,
+              date: postDate,
+              paymentMethod: 'transfer',
+              createdAt: Date.now(),
+              ...syncStamp(),
+            });
+            void deviceSyncEngine.recordLocalMutation('transactions', txId);
+          }
+        }
+      } catch {}
+    })();
+  }, [isDbReady]);
+
   const recordFocusSession = useCallback(async (payload: FocusSessionEventPayload) => {
     try {
       const { settings: curSettings, tasks: curTasks } = latestBackgroundStateRef.current;
@@ -870,6 +1041,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         date: dateStr,
         taskId: payload.taskId ?? null,
         taskTitle: boundTask?.title ?? null,
+        tag: payload.tag ?? null,
         shieldActive,
         shieldedApps: shieldActive ? sanitizedApps : [],
       };
@@ -1588,10 +1760,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             timestamp: evt.timestamp,
           });
         },
+        onSharedContent: async (shared) => {
+          setQuickCapturePrefill({
+            title: shared.title || (shared.text.length <= 80 ? shared.text : ''),
+            description: shared.title ? shared.text : (shared.text.length > 80 ? shared.text : ''),
+            mimeType: shared.mimeType,
+          });
+          setIsQuickCaptureOpen(true);
+        },
         onQuickAction: (action) => {
-          if (action === 'task') {
+          if (action === 'task' || action === 'share_capture') {
             setIsQuickCaptureOpen(true);
-            setActiveTab('tasks');
+            if (action === 'task') setActiveTab('tasks');
           } else if (action === 'habit' || action === 'routine') {
             setActiveTab('habits');
           } else if (action === 'expense') {
@@ -1698,7 +1878,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stopFocusLock: () => pushShieldState(false),
     });
 
+    const syncSoundscape = () => {
+      const snap = focusTimerStore.getSnapshot();
+      const cur = latestBackgroundStateRef.current.settings;
+      const shouldPlay = snap.status === 'running' && snap.mode === 'focus' && !snap.isMuted;
+      focusSoundscapeEngine.sync(
+        shouldPlay,
+        cur.focusSoundscape ?? 'off',
+        cur.focusSoundscapeVolume ?? 40
+      );
+    };
+    syncSoundscape();
+
     const unsubTimer = focusTimerStore.subscribe((snap, event, payload) => {
+      syncSoundscape();
       if (event === 'sessionCompleted') {
         pushShieldState(false);
         if (!snap.isMuted) {
@@ -1709,6 +1902,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         if (payload) {
           void recordFocusSession(payload as FocusSessionEventPayload);
+        }
+        if (snap.mode === 'focus' && latestBackgroundStateRef.current.settings.focusAutoStartBreaks) {
+          setTimeout(() => {
+            if (focusTimerStore.getSnapshot().status === 'completed') {
+              const nextBreak = focusTimerStore.getNextRecommendedMode();
+              focusTimerStore.switchMode(nextBreak);
+              focusTimerStore.start();
+            }
+          }, 1500);
         }
         return;
       }
@@ -1776,11 +1978,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })
         : undefined;
 
+    const unsubGlobalCapture =
+      typeof window !== 'undefined' && window.electronAPI?.onGlobalQuickCapture
+        ? window.electronAPI.onGlobalQuickCapture(() => {
+            setIsQuickCaptureOpen(true);
+          })
+        : undefined;
+
     return () => {
       unsubTimer();
       unsubDesktopTimerDone?.();
       unsubTray?.();
       unsubDesktopBlock?.();
+      unsubGlobalCapture?.();
       focusTimerStore.setFocusLockHooks({});
     };
   }, [
@@ -1789,6 +1999,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings.focusBlockedApps,
     settings.focusLockStrictMode,
     settings.focusTileAutoStartTimer,
+    settings.focusAutoStartBreaks,
+    settings.focusSoundscape,
+    settings.focusSoundscapeVolume,
     recordFocusSession,
     recordShieldBlockEvent,
     openPomodoro,
@@ -1929,6 +2142,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activateFreezeShield,
       focusSessions,
       shieldBlockEvents,
+      recurringBills,
+      categoryBudgets,
+      savingsGoals,
+      addRecurringBill,
+      deleteRecurringBill,
+      setCategoryBudget,
+      addSavingsGoal,
+      contributeSavingsGoal,
+      deleteSavingsGoal,
       transactions,
       addTransaction,
       updateTransaction,
@@ -1969,6 +2191,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activateFreezeShield,
       focusSessions,
       shieldBlockEvents,
+      recurringBills,
+      categoryBudgets,
+      savingsGoals,
+      addRecurringBill,
+      deleteRecurringBill,
+      setCategoryBudget,
+      addSavingsGoal,
+      contributeSavingsGoal,
+      deleteSavingsGoal,
       transactions,
       addTransaction,
       updateTransaction,

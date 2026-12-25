@@ -335,7 +335,7 @@ export const SettingsView: React.FC = () => {
                 Analytics
               </h3>
               <p className="text-[11px] text-zinc-400 truncate">
-                Trends and velocity
+                Trends and progress
               </p>
             </div>
           </div>

@@ -25,6 +25,7 @@ export function useFocusTimer() {
     setCustomDuration: focusTimerStore.setCustomDuration,
     bindTask: focusTimerStore.bindTask,
     unbindTask: focusTimerStore.unbindTask,
+    setSessionTag: focusTimerStore.setSessionTag,
     toggleMute: focusTimerStore.toggleMute,
     setMuted: focusTimerStore.setMuted,
     nextRecommendedMode: focusTimerStore.getNextRecommendedMode(),

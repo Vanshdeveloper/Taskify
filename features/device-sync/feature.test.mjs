@@ -385,3 +385,47 @@ test('presence marks peers offline after timeout and triggers auto-sync on recon
     false
   );
 });
+
+test('away-from-home encrypted relay classifies URLs and round-trips WebDAV PUT/GET cleanly', async () => {
+  const relayMod = await loadTsModule('relay.ts');
+  assert.equal(relayMod.classifyRelayUrl('wss://relay.example.com'), 'websocket');
+  assert.equal(relayMod.classifyRelayUrl('https://dav.example.com/taskify/'), 'webdav');
+  assert.equal(relayMod.classifyRelayUrl('ftp://invalid.example.com'), 'invalid');
+  assert.equal(relayMod.classifyRelayUrl(''), 'invalid');
+
+  assert.equal(
+    relayMod.buildWebDavSnapshotUrl('https://dav.example.com/taskify/', 'abcd1234efgh5678ijkl'),
+    'https://dav.example.com/taskify/taskify-abcd1234efgh5678ijkl.taskify-sync'
+  );
+  assert.equal(
+    relayMod.buildWebDavSnapshotUrl('https://dav.example.com/custom.taskify-sync', 'abcd'),
+    'https://dav.example.com/custom.taskify-sync'
+  );
+  assert.ok(relayMod.buildBasicAuthHeader('alice', 'secret').startsWith('Basic '));
+
+  const store = new Map();
+  let lastAuth = '';
+  const mockFetch = async (url, init = {}) => {
+    lastAuth = init.headers?.Authorization || '';
+    if ((init.method || 'GET') === 'PUT') {
+      store.set(url, init.body);
+      return { ok: true, status: 201, text: async () => '' };
+    }
+    if (!store.has(url)) {
+      return { ok: false, status: 404, text: async () => '' };
+    }
+    return { ok: true, status: 200, text: async () => store.get(url) };
+  };
+
+  const cfg = { url: 'https://dav.example.com/sync', mode: 'webdav', username: 'alice', password: 'pw' };
+  const initialPull = await relayMod.pullWebDavSnapshot(cfg, 'roomHash123', mockFetch);
+  assert.equal(initialPull.found, false);
+
+  const pushRes = await relayMod.pushWebDavSnapshot(cfg, 'roomHash123', '{"v":1,"ciphertext":"abc"}', mockFetch);
+  assert.equal(pushRes.ok, true);
+  assert.ok(lastAuth.startsWith('Basic '));
+
+  const nextPull = await relayMod.pullWebDavSnapshot(cfg, 'roomHash123', mockFetch);
+  assert.equal(nextPull.found, true);
+  assert.equal(nextPull.payload, '{"v":1,"ciphertext":"abc"}');
+});

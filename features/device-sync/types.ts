@@ -173,6 +173,10 @@ export interface SyncStatusSnapshot {
   localEndpoint: string;
   hubDisplayAddress: string;
   lanConnected: boolean;
+  relayUrl: string;
+  relayMode: 'websocket' | 'webdav' | null;
+  relayUsername: string;
+  lastRelaySyncAt: number | null;
 }
 
 /**

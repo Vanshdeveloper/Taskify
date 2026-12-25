@@ -40,6 +40,13 @@ import {
   type PeerPresenceEntry,
 } from './presence';
 import {
+  classifyRelayUrl,
+  normalizeRelayUrl,
+  pullWebDavSnapshot,
+  pushWebDavSnapshot,
+  type RelayConfig,
+} from './relay';
+import {
   PAIRING_CODE_TTL_MS,
   PRESENCE_OFFLINE_TIMEOUT_MS,
   PRESENCE_PING_INTERVAL_MS,
@@ -62,6 +69,7 @@ const META_IDENTITY = 'identity';
 const META_CREDENTIALS = 'credentials';
 const META_LAST_SYNCED_AT = 'lastSyncedAt';
 const META_LOCAL_ENDPOINT = 'localEndpoint';
+const META_RELAY_CONFIG = 'relayConfig';
 
 const ALL_TABLES: SyncEntityTable[] = [
   'tasks',
@@ -113,6 +121,7 @@ export class DeviceSyncEngine {
   private localEndpoint = '';
   private hubDisplayAddress = '';
   private lanConnected = false;
+  private relayConfig: RelayConfig | null = null;
   private lastSyncedAt: number | null = null;
   private pendingChanges = 0;
   private state: SyncConnectionState = 'unpaired';
@@ -178,6 +187,10 @@ export class DeviceSyncEngine {
       localEndpoint: this.localEndpoint,
       hubDisplayAddress: this.hubDisplayAddress || formatDisplayAddress(this.localEndpoint),
       lanConnected: this.lanConnected,
+      relayUrl: this.relayConfig?.url || '',
+      relayMode: this.relayConfig?.mode || null,
+      relayUsername: this.relayConfig?.username || '',
+      lastRelaySyncAt: this.relayConfig?.lastRelaySyncAt ?? null,
     };
   }
 
@@ -197,6 +210,7 @@ export class DeviceSyncEngine {
   private syncEndpointCandidates(): void {
     const candidates = collectEndpointCandidates([
       this.localEndpoint,
+      this.relayConfig?.mode === 'websocket' ? this.relayConfig.url : undefined,
       this.credentials?.preferredEndpoint,
       this.hubDisplayAddress ? normalizeLanEndpoint(this.hubDisplayAddress) : undefined,
       ...this.peers.map((p) => p.endpoint),
@@ -212,12 +226,13 @@ export class DeviceSyncEngine {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      const [identityRow, credsRow, lastSyncRow, endpointRow, peerRows, outboxCount] =
+      const [identityRow, credsRow, lastSyncRow, endpointRow, relayRow, peerRows, outboxCount] =
         await Promise.all([
           db.syncMeta.get(META_IDENTITY),
           db.syncMeta.get(META_CREDENTIALS),
           db.syncMeta.get(META_LAST_SYNCED_AT),
           db.syncMeta.get(META_LOCAL_ENDPOINT),
+          db.syncMeta.get(META_RELAY_CONFIG),
           db.syncPeers.toArray(),
           db.syncOutbox.count(),
         ]);
@@ -237,6 +252,7 @@ export class DeviceSyncEngine {
       this.credentials = (credsRow?.value as SyncCredentials) || null;
       this.lastSyncedAt = typeof lastSyncRow?.value === 'number' ? lastSyncRow.value : null;
       this.localEndpoint = typeof endpointRow?.value === 'string' ? endpointRow.value : '';
+      this.relayConfig = (relayRow?.value as RelayConfig) || null;
       this.peers = peerRows.filter((p) => p.trusted);
       this.pendingChanges = outboxCount;
       this.initialized = true;
@@ -597,8 +613,57 @@ export class DeviceSyncEngine {
     this.schedulePush();
   }
 
+  async setRelayConfig(params: { url: string; username?: string; password?: string } | null): Promise<void> {
+    await this.init();
+    if (!params || !params.url.trim()) {
+      this.relayConfig = null;
+      await db.syncMeta.delete(META_RELAY_CONFIG);
+      this.syncEndpointCandidates();
+      this.emit();
+      return;
+    }
+    const mode = classifyRelayUrl(params.url);
+    if (mode === 'invalid') {
+      throw new Error('Use wss:// for a relay server or https:// for WebDAV.');
+    }
+    const url = normalizeRelayUrl(params.url);
+    this.relayConfig = {
+      url,
+      mode,
+      username: params.username?.trim() || undefined,
+      password: params.password || undefined,
+      lastRelaySyncAt: this.relayConfig?.lastRelaySyncAt ?? null,
+    };
+    await db.syncMeta.put({ key: META_RELAY_CONFIG, value: this.relayConfig });
+    this.syncEndpointCandidates();
+    if (mode === 'websocket' && this.isPaired()) {
+      this.transport.lan.forceReconnect();
+    }
+    this.emit();
+  }
+
+  private async syncViaWebDavRelay(): Promise<boolean> {
+    if (!this.relayConfig || this.relayConfig.mode !== 'webdav' || !this.credentials) return false;
+    const pulled = await pullWebDavSnapshot(this.relayConfig, this.credentials.roomIdHash);
+    if (pulled.found && pulled.payload) {
+      await this.importEncryptedSnapshot(pulled.payload, 'merge');
+    }
+    const freshSnapshot = await this.exportEncryptedSnapshot();
+    const pushed = await pushWebDavSnapshot(this.relayConfig, this.credentials.roomIdHash, freshSnapshot);
+    if (!pushed.ok) {
+      throw new Error(`Relay upload failed (HTTP ${pushed.status})`);
+    }
+    const ts = Date.now();
+    this.relayConfig = { ...this.relayConfig, lastRelaySyncAt: ts };
+    this.lastSyncedAt = ts;
+    await db.syncMeta.put({ key: META_RELAY_CONFIG, value: this.relayConfig });
+    await db.syncMeta.put({ key: META_LAST_SYNCED_AT, value: ts });
+    return true;
+  }
+
   /**
-   * Immediately sends an encrypted hello / delta sync to all paired peers.
+   * Immediately sends an encrypted hello / delta sync to all paired peers,
+   * using local Wi-Fi first and optional user-owned encrypted relay when away.
    */
   async syncNow(): Promise<void> {
     if (!this.initialized) await this.init();
@@ -614,6 +679,12 @@ export class DeviceSyncEngine {
       this.lanConnected = this.transport.lan.isConnected();
 
       if (!this.lanConnected && !this.hasAnyOnlinePeer()) {
+        if (this.relayConfig?.mode === 'webdav') {
+          await this.syncViaWebDavRelay();
+          this.state = 'idle';
+          this.emit();
+          return;
+        }
         this.state = 'offline';
         this.emit();
         return;
@@ -635,7 +706,11 @@ export class DeviceSyncEngine {
         cursor,
       });
 
-      this.state = this.hasAnyOnlinePeer() ? 'idle' : 'offline';
+      if (this.relayConfig?.mode === 'webdav') {
+        await this.syncViaWebDavRelay().catch(() => {});
+      }
+
+      this.state = this.hasAnyOnlinePeer() || this.relayConfig?.mode === 'webdav' ? 'idle' : 'offline';
       this.emit();
     } catch (err) {
       this.state = 'error';

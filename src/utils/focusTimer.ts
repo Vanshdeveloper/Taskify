@@ -42,6 +42,7 @@ export interface FocusTimerSnapshot {
   isCompleted: boolean;
   completedSessions: number;
   activeTaskId: string | null;
+  sessionTag: string | null;
   isMuted: boolean;
   formattedTime: string;
 }
@@ -209,6 +210,7 @@ interface PersistedFocusTimerState {
   sessionStartedAt: number | null;
   completedSessions: number;
   activeTaskId: string | null;
+  sessionTag?: string | null;
   isMuted: boolean;
   customDurations: Record<FocusMode, number | null>;
 }
@@ -221,6 +223,7 @@ export interface FocusSessionEventPayload {
   startedAt: number;
   completedAt: number;
   taskId: string | null;
+  tag?: string | null;
   sessionNumber: number;
 }
 
@@ -237,6 +240,7 @@ export class FocusTimerStore {
   public sessionStartedAt: number | null = null;
   public completedSessions = 0;
   public activeTaskId: string | null = null;
+  public sessionTag: string | null = null;
   public isMuted = false;
   public pendingExpiredCompletions: FocusSessionEventPayload[] = [];
   public completionHistory: Array<{
@@ -303,6 +307,7 @@ export class FocusTimerStore {
         sessionStartedAt: this.sessionStartedAt,
         completedSessions: this.completedSessions,
         activeTaskId: this.activeTaskId,
+        sessionTag: this.sessionTag,
         isMuted: this.isMuted,
         customDurations: this.customDurations,
       };
@@ -340,6 +345,7 @@ export class FocusTimerStore {
         this.completedSessions = parsed.completedSessions;
       }
       this.activeTaskId = typeof parsed.activeTaskId === 'string' ? parsed.activeTaskId : null;
+      this.sessionTag = typeof parsed.sessionTag === 'string' ? parsed.sessionTag : null;
       this.isMuted = Boolean(parsed.isMuted);
 
       if (parsed.status === 'running' && this.startedAt) {
@@ -490,6 +496,7 @@ export class FocusTimerStore {
       isCompleted: calc.isCompleted,
       completedSessions: this.completedSessions,
       activeTaskId: this.activeTaskId,
+      sessionTag: this.sessionTag,
       isMuted: this.isMuted,
       formattedTime: formatTimeRemaining(calc.remainingSeconds),
     };
@@ -592,6 +599,7 @@ export class FocusTimerStore {
       startedAt: this.sessionStartedAt ?? (now - elapsedSeconds * 1000),
       completedAt: now,
       taskId: this.activeTaskId,
+      tag: this.sessionTag,
       sessionNumber: this.completedSessions,
     };
   }
@@ -683,6 +691,12 @@ export class FocusTimerStore {
     return this.getState();
   };
 
+  public setSessionTag = (tag: string | null) => {
+    this.sessionTag = tag && tag.trim() ? tag.trim() : null;
+    this.notify();
+    return this.getState();
+  };
+
   public setMuted = (muted: boolean) => {
     this.isMuted = Boolean(muted);
     this.notify();
@@ -735,6 +749,7 @@ export class FocusTimerStore {
         startedAt: startedAtForRecord,
         completedAt: now,
         taskId: this.activeTaskId,
+        tag: this.sessionTag,
         sessionNumber: this.completedSessions + (this.mode === 'focus' ? 1 : 0),
       };
       this.completionHistory.push({

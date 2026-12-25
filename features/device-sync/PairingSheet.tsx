@@ -60,6 +60,10 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   const [mergeStrategy, setMergeStrategy] = useState<InitialMergeStrategy>('merge');
   const [copiedTarget, setCopiedTarget] = useState<'code' | 'addr' | null>(null);
   const [editingPairedAddr, setEditingPairedAddr] = useState(false);
+  const [relayOpen, setRelayOpen] = useState(false);
+  const [relayUrlInput, setRelayUrlInput] = useState(() => sync.relayUrl || '');
+  const [relayUserInput, setRelayUserInput] = useState(() => sync.relayUsername || '');
+  const [relayPassInput, setRelayPassInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +89,15 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
       setAddressInput(next);
     }
   }, [sync.hubDisplayAddress, sync.localEndpoint, addressInput]);
+
+  useEffect(() => {
+    if (sync.relayUrl && !relayUrlInput) {
+      setRelayUrlInput(sync.relayUrl);
+    }
+    if (sync.relayUsername && !relayUserInput) {
+      setRelayUserInput(sync.relayUsername);
+    }
+  }, [sync.relayUrl, sync.relayUsername, relayUrlInput, relayUserInput]);
 
   useEffect(() => {
     if (!sync.pairingExpiresAt) {
@@ -524,34 +537,126 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
           </form>
         )}
 
-        {/* Quiet offline file option once paired */}
-        {sync.isPaired && (
-          <div className="pt-2 border-t border-white/[0.08] flex items-center justify-end gap-3">
+        {/* Optional encrypted relay for mobile data / away-from-home sync */}
+        <div className="pt-2 border-t border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={handleExportFile}
-              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              onClick={() => setRelayOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Download className="w-3 h-3" />
-              Export
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  sync.relayUrl ? 'bg-emerald-400' : 'bg-zinc-600'
+                }`}
+              />
+              <span>{sync.relayUrl ? 'Away-from-home relay active' : 'Away-from-home relay'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <Upload className="w-3 h-3" />
-              Import
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".taskify-sync,.json"
-              onChange={handleImportFile}
-              className="hidden"
-            />
+
+            {sync.isPaired && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleExportFile}
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  Export
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Upload className="w-3 h-3" />
+                  Import
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".taskify-sync,.json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+              </div>
+            )}
           </div>
-        )}
+
+          {relayOpen && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                setError(null);
+                try {
+                  await deviceSyncEngine.setRelayConfig({
+                    url: relayUrlInput,
+                    username: relayUserInput,
+                    password: relayPassInput,
+                  });
+                  feedback.playClick();
+                  showNotice(relayUrlInput.trim() ? 'Relay saved' : 'Relay removed');
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Invalid relay URL.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="space-y-2 rounded-xl bg-white/[0.03] border border-white/[0.08] p-2.5"
+            >
+              <input
+                type="url"
+                placeholder="wss://relay.example.com or https://dav.example.com"
+                value={relayUrlInput}
+                onChange={(e) => setRelayUrlInput(e.target.value)}
+                className="w-full rounded-lg bg-white/[0.06] border border-white/12 px-2.5 py-1.5 text-[11px] font-mono text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none focus:border-[var(--accent-primary)]/60"
+              />
+              {relayUrlInput.trim().toLowerCase().startsWith('http') && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="User (optional)"
+                    value={relayUserInput}
+                    onChange={(e) => setRelayUserInput(e.target.value)}
+                    className="rounded-lg bg-white/[0.06] border border-white/12 px-2 py-1.5 text-[11px] text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password"
+                    value={relayPassInput}
+                    onChange={(e) => setRelayPassInput(e.target.value)}
+                    className="rounded-lg bg-white/[0.06] border border-white/12 px-2 py-1.5 text-[11px] text-[var(--text-primary)] placeholder:text-white/25 focus:outline-none"
+                  />
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] text-[var(--text-secondary)]">
+                  End-to-end encrypted on device.
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {sync.relayUrl && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deviceSyncEngine.setRelayConfig(null);
+                        setRelayUrlInput('');
+                        setRelayUserInput('');
+                        setRelayPassInput('');
+                        showNotice('Relay removed');
+                      }}
+                      className="text-[10px] text-rose-300 hover:opacity-80 cursor-pointer px-1.5"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <GlassButton type="submit" variant="standard" size="sm" disabled={busy}>
+                    Save
+                  </GlassButton>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </GlassSheet>
   );

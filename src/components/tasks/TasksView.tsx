@@ -14,10 +14,14 @@ import {
   ArrowUp,
   ListChecks,
   Bell,
+  Repeat,
+  CalendarDays,
 } from 'lucide-react';
 import { useAppData, useAppNavigation } from '../../context/AppContext';
 import { getTodayString, formatDateRelative } from '../../db';
 import { calculateSubtaskProgress } from '../../utils/subtaskUtils';
+import { formatRecurrenceLabel } from '../../utils/taskRecurrence';
+import { TaskScheduleView } from './TaskScheduleView';
 import { CustomSelect } from '../ui/CustomSelect';
 import { SPRING_PILL } from '../../utils/motion';
 import { getCategoryTheme } from '../../utils/category';
@@ -64,8 +68,8 @@ export const TasksView: React.FC = () => {
   const today = getTodayString();
   const isPerfTier = useMemo(() => detectGlassyHardwareTier() === 'performance', []);
 
-  // View state: Creative Cards Grid vs. Swiss Compact List
-  const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
+  // View state: Cards Grid, Compact List, or Schedule Timeline
+  const [viewMode, setViewMode] = useState<'cards' | 'compact' | 'schedule'>('cards');
 
   // Filters
   const [filterTab, setFilterTab] = useState<'all' | 'today' | 'upcoming' | 'priority' | 'completed'>('all');
@@ -410,6 +414,26 @@ export const TasksView: React.FC = () => {
                 )}
                 <List className="w-3.5 h-3.5 relative z-10" />
               </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('schedule')}
+                className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
+                  viewMode === 'schedule' ? '' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+                style={{ color: viewMode === 'schedule' ? 'var(--accent-foreground, #ffffff)' : undefined }}
+                title="Schedule & Calendar View"
+              >
+                {viewMode === 'schedule' && (
+                  <motion.div
+                    layoutId={isPerfTier ? undefined : 'taskViewModePill'}
+                    transition={SPRING_PILL}
+                    className="absolute inset-0 rounded-lg"
+                    style={{ backgroundColor: 'var(--accent-primary)' }}
+                  />
+                )}
+                <CalendarDays className="w-3.5 h-3.5 relative z-10" />
+              </button>
             </div>
           </div>
         </div>
@@ -422,7 +446,20 @@ export const TasksView: React.FC = () => {
       />
 
       {/* 5. Tasks Rendering */}
-      {sortedTasks.length === 0 ? (
+      {viewMode === 'schedule' ? (
+        <TaskScheduleView
+          tasks={tasks}
+          today={today}
+          onToggleTask={toggleTask}
+          onEditTask={openEditTaskModal}
+          onCreateTask={openTaskModal}
+          onImportTasks={async (items) => {
+            for (const item of items) {
+              await addTask(item);
+            }
+          }}
+        />
+      ) : sortedTasks.length === 0 ? (
         <div
           className="solid-card py-16 px-4 text-center flex flex-col items-center justify-center border shadow-xl"
           style={{ backgroundColor: 'var(--bg-card)' }}
@@ -530,6 +567,12 @@ export const TasksView: React.FC = () => {
                       <span className="whitespace-nowrap">{formatDateRelative(task.dueDate)}</span>
                       {task.dueTime && <span className="whitespace-nowrap"> • {task.dueTime}</span>}
                     </div>
+                    {task.recurrence && (
+                      <div className="ml-1.5 flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/10 text-zinc-300 shrink-0 whitespace-nowrap">
+                        <Repeat className="w-2.5 h-2.5 shrink-0" />
+                        <span>{formatRecurrenceLabel(task.recurrence)}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Middle: Title & Description */}
@@ -675,6 +718,15 @@ export const TasksView: React.FC = () => {
                           <>
                             <span className="text-zinc-600 shrink-0">•</span>
                             <span className="shrink-0">{task.dueTime}</span>
+                          </>
+                        )}
+                        {task.recurrence && (
+                          <>
+                            <span className="text-zinc-600 shrink-0">•</span>
+                            <span className="text-zinc-300 shrink-0 inline-flex items-center gap-0.5">
+                              <Repeat className="w-2.5 h-2.5" />
+                              <span>{formatRecurrenceLabel(task.recurrence)}</span>
+                            </span>
                           </>
                         )}
                         {task.reminderEnabled && (

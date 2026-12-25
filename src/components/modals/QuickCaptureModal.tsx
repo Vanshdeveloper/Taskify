@@ -18,6 +18,9 @@ import {
 import { useAppData, useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { getTodayString } from '../../db';
 import type { Priority, HabitTimeOfDay, ReminderPreset, TransactionType, PaymentMethod, Subtask } from '../../types';
+import { parseNaturalTaskInput } from '../../utils/taskParser';
+import { formatRecurrenceLabel } from '../../utils/taskRecurrence';
+import { consumeQuickCapturePrefill } from '../../utils/quickCaptureBridge';
 import { CustomDatePicker } from '../ui/CustomDatePicker';
 import { CustomTimePicker } from '../ui/CustomTimePicker';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -66,10 +69,11 @@ export const QuickCaptureModal: React.FC = () => {
 };
 
 const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { addTask, addHabit, addTransaction, tasks } = useAppData();
+  const { addTask, addHabit, addTransaction, addScratchCard, tasks } = useAppData();
   const { settings } = useAppSettings();
   const [activeType, setActiveType] = useState<'task' | 'habit' | 'finance'>('task');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [hasSharedPrefill, setHasSharedPrefill] = useState(false);
   const taskTitleInputRef = useRef<HTMLInputElement>(null);
   const habitNameInputRef = useRef<HTMLInputElement>(null);
   const txAmountInputRef = useRef<HTMLInputElement>(null);
@@ -147,6 +151,21 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
     { value: 'transfer', label: 'Bank Transfer' },
     { value: 'other', label: 'Other' },
   ];
+
+  // Consume shared content from Android "Share to Taskify" intent if present
+  useEffect(() => {
+    const prefill = consumeQuickCapturePrefill();
+    if (!prefill) return;
+    setActiveType('task');
+    if (prefill.title) setTaskTitle(prefill.title);
+    if (prefill.description) setTaskDescription(prefill.description);
+    setHasSharedPrefill(true);
+  }, []);
+
+  const parsedTaskPreview = useMemo(
+    () => (activeType === 'task' ? parseNaturalTaskInput(taskTitle) : null),
+    [activeType, taskTitle]
+  );
 
   // Desktop-only autofocus when modal mounts or switches entry type (never pop phone keyboard)
   useEffect(() => {
@@ -244,17 +263,24 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
         return;
       }
       dismissActiveKeyboard();
+      const parsed = parseNaturalTaskInput(taskTitle);
+      const finalTitle = parsed.hasTokens ? parsed.title : taskTitle.trim();
+      const finalDueDate = parsed.dueDate || taskDueDate || today;
+      const finalDueTime = parsed.dueTime || taskDueTime || undefined;
+      const finalCategory = parsed.category || taskCategory.trim() || 'General';
+      const finalPriority = parsed.priority || taskPriority;
       const computedReminderTime = taskReminderEnabled
-        ? calculateTaskReminderTime(taskDueTime, taskReminderPreset, taskReminderTime)
+        ? calculateTaskReminderTime(finalDueTime || '', taskReminderPreset, taskReminderTime)
         : undefined;
 
       await addTask({
-        title: taskTitle.trim(),
+        title: finalTitle,
         description: taskDescription.trim() || undefined,
-        dueDate: taskDueDate || today,
-        dueTime: taskDueTime || undefined,
-        priority: taskPriority,
-        category: taskCategory.trim() || 'General',
+        dueDate: finalDueDate,
+        dueTime: finalDueTime,
+        recurrence: parsed.recurrence,
+        priority: finalPriority,
+        category: finalCategory,
         status: 'todo',
         reminderEnabled: taskReminderEnabled,
         reminderPreset: taskReminderEnabled ? taskReminderPreset : undefined,
@@ -262,6 +288,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
         subtasks: taskSubtasks.length > 0 ? taskSubtasks : undefined,
       });
       setTaskSubtasks([]);
+      setHasSharedPrefill(false);
       feedback.playSuccessChime();
     } else if (activeType === 'habit') {
       if (!habitName.trim()) {
@@ -411,7 +438,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                   <input
                     ref={taskTitleInputRef}
                     type="text"
-                    placeholder="Task title"
+                    placeholder="e.g. Pay rent 1st of every month 9am #finance !high"
                     value={taskTitle}
                     onChange={(e) => {
                       setTaskTitle(e.target.value);
@@ -421,6 +448,57 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                       validationError && activeType === 'task' ? 'border-rose-500 ring-1 ring-rose-500/50' : ''
                     }`}
                   />
+                  {parsedTaskPreview?.hasTokens && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {parsedTaskPreview.recurrence && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/10 text-zinc-200 border border-white/10">
+                          {formatRecurrenceLabel(parsedTaskPreview.recurrence)}
+                        </span>
+                      )}
+                      {parsedTaskPreview.dueDate && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-sky-500/15 text-sky-300 border border-sky-500/25">
+                          {parsedTaskPreview.dueDate}
+                        </span>
+                      )}
+                      {parsedTaskPreview.dueTime && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                          {parsedTaskPreview.dueTime}
+                        </span>
+                      )}
+                      {parsedTaskPreview.category && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                          #{parsedTaskPreview.category}
+                        </span>
+                      )}
+                      {parsedTaskPreview.priority && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-rose-500/15 text-rose-300 border border-rose-500/25 capitalize">
+                          {parsedTaskPreview.priority}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {hasSharedPrefill && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10px] text-zinc-400">Shared to Taskify</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const content = [taskTitle.trim(), taskDescription.trim()].filter(Boolean).join('\n\n');
+                          if (!content) return;
+                          await addScratchCard({
+                            title: taskTitle.trim() || 'Shared Note',
+                            content: taskDescription.trim() || taskTitle.trim(),
+                            category: 'General',
+                          });
+                          feedback.playSuccessChime();
+                          onClose();
+                        }}
+                        className="text-[10px] font-semibold text-[var(--accent-primary)] hover:opacity-80 cursor-pointer"
+                      >
+                        Save as Note instead
+                      </button>
+                    </div>
+                  )}
                   <AnimatePresence>
                     {validationError && activeType === 'task' && (
                       <motion.div

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu, Notification, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -689,6 +689,20 @@ app.whenReady().then(() => {
   localSyncHub.start().catch(() => {});
   createWindow();
   createSystemTray();
+  try {
+    globalShortcut.register('CommandOrControl+Shift+Space', () => {
+      showAndFocusMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('global-quick-capture', { timestamp: Date.now() });
+      }
+    });
+  } catch {}
+});
+
+app.on('will-quit', () => {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
 });
 
 app.on('before-quit', () => {
