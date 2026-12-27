@@ -21,6 +21,11 @@ public final class TaskifyPaymentParser {
     public static final String KEY_AUTO_LOG = "payment_listener_auto_log";
     public static final String KEY_RECENT_FINGERPRINTS = "payment_recent_fingerprints_json";
     public static final String KEY_PENDING_ACTIONS = "pending_actions";
+    public static final String KEY_SERVICE_CONNECTED = "payment_listener_connected";
+    public static final String KEY_LAST_EVENT_PKG = "payment_last_event_pkg";
+    public static final String KEY_LAST_EVENT_TS = "payment_last_event_ts";
+    public static final String KEY_LAST_DETECTED_SUMMARY = "payment_last_detected_summary";
+    public static final String KEY_LAST_DETECTED_TS = "payment_last_detected_ts";
 
     public static final long DEDUPE_WINDOW_MS = 120_000L; // 2 minutes
     private static final long PRUNE_WINDOW_MS = 600_000L; // 10 minutes
@@ -30,12 +35,18 @@ public final class TaskifyPaymentParser {
     private static final Set<String> ALLOWLISTED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             // UPI & Wallets
             "com.google.android.apps.nbu.paisa.user",
+            "com.google.android.apps.nbu.paisa.merchant",
+            "com.google.android.apps.walletnfcrel",
             "com.phonepe.app",
+            "com.phonepe.app.business",
             "net.one97.paytm",
+            "com.paytm.business",
             "in.org.npci.upiapp",
             "in.amazon.mShop.android.shopping",
             "com.dreamplug.androidapp",
+            "com.cred.club",
             "com.mobikwik_new",
+            "com.mobikwik.app",
             "com.freecharge.android",
             "com.myairtelapp",
             "com.naviapp",
@@ -44,6 +55,12 @@ public final class TaskifyPaymentParser {
             "com.samsung.android.spaymini",
             "com.sliceit.android",
             "com.jupiter.app",
+            "com.fampay.in",
+            "com.epifi.paisa",
+            "com.fi.money",
+            "com.onecard.app",
+            "com.niyo.global",
+            "com.bharatpe.app",
             "money.super.payments",
             "com.paypal.android.p2pmobile",
             "com.venmo",
@@ -51,28 +68,47 @@ public final class TaskifyPaymentParser {
             "com.google.android.apps.messaging",
             "com.samsung.android.messaging",
             "com.android.mms",
+            "com.android.mms.service",
             "com.android.messaging",
             "com.miui.mms",
             "com.oneplus.mms",
             "com.coloros.mms",
             "com.oppo.mms",
             "com.vivo.mms",
+            "com.vivo.message",
             "com.microsoft.android.smsorganizer",
             "com.truecaller",
             // Major banking apps
             "com.snapwork.hdfc",
             "com.hdfcbank.payzapp",
+            "com.hdfcbank.android.now",
+            "com.enstage.wibmo.hdfc",
             "com.csam.icici.bank.imobile",
+            "com.icicibank.pockets",
             "com.sbi.lotusintouch",
             "com.sbi.SBIFreedomPlus",
+            "com.sbi.upi",
+            "com.Version1",
             "com.axis.mobile",
+            "com.axis.mobile.upi",
+            "com.upi.axispay",
             "com.msf.kbank.mobile",
             "com.kotak.bank",
+            "com.kotak811mobilebankingapp.instantsavingsupiscanandpayrecharge",
             "com.idfcfirstbank.optimus",
             "com.indusind.mobile",
+            "com.indusind.indusmobile",
             "com.fss.pnbpsp",
             "com.bob.mconnect",
+            "in.co.bankofbaroda.mconnect",
             "com.canarabank.mobility",
+            "com.bankofindia.boi",
+            "com.unionbank.ecommerce.mobile.android",
+            "com.indianbank.indsmart",
+            "com.yesbank.yesmobile",
+            "com.rblbank.mobank",
+            "com.sc.in.mobile",
+            "com.hsbc.hsbcindia",
             "com.fedmobile",
             "com.chase.sig.android",
             "com.citi.citimobile",
@@ -81,7 +117,28 @@ public final class TaskifyPaymentParser {
             "com.nubank.nu"
     )));
 
-    private static final String[] IGNORE_PHRASES = new String[]{
+    private static final String[] ALLOWLIST_TOKENS = new String[]{
+            ".mms",
+            ".messaging",
+            ".message",
+            "hdfc",
+            "icici",
+            "axisbank",
+            "kotak",
+            "paytm",
+            "phonepe",
+            "paisa",
+            ".upi",
+            "bhim",
+            "fampay",
+            "mobikwik",
+            "freecharge",
+            "onecard",
+            "epifi",
+            "bank"
+    };
+
+    private static final String[] HARD_IGNORE_PHRASES = new String[]{
             "otp",
             "one time password",
             "one-time password",
@@ -95,14 +152,15 @@ public final class TaskifyPaymentParser {
             "request from",
             "auto-pay mandate",
             "mandate created",
-            "reminder",
-            "due soon",
             "failed",
             "declined",
             "unsuccessful",
             "insufficient",
             "cannot be processed",
-            "not completed",
+            "not completed"
+    };
+
+    private static final String[] SOFT_PROMO_PHRASES = new String[]{
             "cashback offer",
             "pre-approved",
             "preapproved",
@@ -120,8 +178,15 @@ public final class TaskifyPaymentParser {
             "get ₹",
             "earn ₹",
             "unlock ₹",
+            "reminder",
+            "due soon",
             "kyc"
     };
+
+    private static final Pattern STRONG_TX_PATTERN = Pattern.compile(
+            "\\b(?:debited|credited|withdrawn|deposited|deducted|spent|paid\\s+(?:₹|rs\\.?|inr|\\$|usd|€|eur|£|gbp|aed|[0-9])|sent\\s+(?:₹|rs\\.?|inr|\\$|usd|€|eur|£|gbp|aed|[0-9])|received\\s+(?:₹|rs\\.?|inr|\\$|usd|€|eur|£|gbp|aed|[0-9])|paid\\s+you|sent\\s+you|payment\\s+of|txn\\s+of|transaction\\s+of)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
 
     private static final Pattern PREFIX_AMOUNT_PATTERN = Pattern.compile(
             "(?:₹|\\bRs\\.?|\\bINR|\\$|\\bUSD|€|\\bEUR|£|\\bGBP|\\bAED)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)",
@@ -130,6 +195,11 @@ public final class TaskifyPaymentParser {
 
     private static final Pattern SUFFIX_AMOUNT_PATTERN = Pattern.compile(
             "\\b([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*(?:INR|USD|EUR|GBP|AED)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern BANK_VERB_AMOUNT_PATTERN = Pattern.compile(
+            "\\b(?:debited|credited)\\s+(?:by|for|with)\\s+([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\b",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -187,15 +257,33 @@ public final class TaskifyPaymentParser {
 
     public static boolean isAllowlistedPackage(String packageName) {
         if (packageName == null) return false;
-        return ALLOWLISTED_PACKAGES.contains(packageName.trim());
+        String pkg = packageName.trim();
+        if (pkg.isEmpty()) return false;
+        if (ALLOWLISTED_PACKAGES.contains(pkg)) return true;
+        String lower = pkg.toLowerCase(Locale.US);
+        if (lower.contains("taskify")) return false;
+        for (String token : ALLOWLIST_TOKENS) {
+            if (lower.contains(token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isSpamOrIgnored(String text) {
         if (text == null || text.trim().isEmpty()) return true;
         String lower = text.toLowerCase(Locale.US);
-        for (String phrase : IGNORE_PHRASES) {
+        for (String phrase : HARD_IGNORE_PHRASES) {
             if (lower.contains(phrase)) {
                 return true;
+            }
+        }
+        boolean hasStrongCompletedTx = STRONG_TX_PATTERN.matcher(text).find();
+        if (!hasStrongCompletedTx) {
+            for (String phrase : SOFT_PROMO_PHRASES) {
+                if (lower.contains(phrase)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -240,6 +328,11 @@ public final class TaskifyPaymentParser {
             Matcher suffix = SUFFIX_AMOUNT_PATTERN.matcher(text);
             if (suffix.find()) {
                 raw = suffix.group(1);
+            } else {
+                Matcher verb = BANK_VERB_AMOUNT_PATTERN.matcher(text);
+                if (verb.find()) {
+                    raw = verb.group(1);
+                }
             }
         }
         if (raw == null) return null;
@@ -305,6 +398,7 @@ public final class TaskifyPaymentParser {
     private static String cleanupPayee(String raw) {
         if (raw == null) return "";
         String trimmed = raw.trim().replaceAll("\\s+", " ");
+        trimmed = trimmed.replaceAll("\\.\\s+.*$", "");
         trimmed = PAYEE_STOP_PATTERN.matcher(trimmed).replaceAll("");
         trimmed = trimmed.replaceAll("^[\\s:.,-]+|[\\s:.,-]+$", "").trim();
         if (trimmed.length() > 42) {

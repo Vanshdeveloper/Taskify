@@ -172,7 +172,7 @@ export const MobileTabBar: React.FC = () => {
               style={{
                 transform: `translate3d(${Math.max(0, activeTabIndex) * 100}%, 0, 0)`,
                 opacity: activeTabIndex >= 0 ? 1 : 0,
-                transition: 'transform 210ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease-out',
+                transition: 'transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease-out',
                 willChange: 'transform',
               }}
             >

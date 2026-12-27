@@ -131,8 +131,8 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     id: 'monochrome-pure',
     name: 'Monochrome Pure & Titanium',
     category: 'minimalist',
-    description: 'Pure executive minimalism: Deep titanium obsidian, pure titanium white, zinc mist, and crisp ivory typography.',
-    colors: ['#09090b', '#f4f4f5', '#a1a1aa', '#ffffff'],
+    description: 'Pure executive minimalism: Deep titanium obsidian, titanium gray accents, zinc mist, and crisp ivory typography.',
+    colors: ['#0b0b0e', '#a1a1aa', '#8f8f99', '#f4f4f5'],
   },
   {
     id: 'warm-sandstone',
@@ -145,8 +145,8 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     id: 'wabi-sabi',
     name: 'Wabi-Sabi Charcoal & Rice Paper',
     category: 'minimalist',
-    description: 'Japanese artisan minimalism: Raw sumi charcoal canvas, handmade rice paper ivory, river pebble, and pure porcelain.',
-    colors: ['#111112', '#e8e4dc', '#969087', '#f8f6f2'],
+    description: 'Japanese artisan minimalism: Raw sumi charcoal canvas, warm stone gray accents, river pebble, and soft porcelain.',
+    colors: ['#121211', '#a39d93', '#8c867d', '#f5f3ef'],
   },
   {
     id: 'copenhagen-slate',

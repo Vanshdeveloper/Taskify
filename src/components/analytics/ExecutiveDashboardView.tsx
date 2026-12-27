@@ -1263,28 +1263,28 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
               </div>
             </div>
 
-            {/* Interactive Daily Focus Duration Bar Chart */}
-            <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0">
-              <div className="flex items-baseline justify-between gap-3 pb-2.5 hairline-b">
+              {/* Focus Trend & Daily Session Chart */}
+            <div className="glassy-ios-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl border flex flex-col gap-3.5 min-w-0 overflow-hidden">
+              <div className="flex items-baseline justify-between gap-3 pb-3 hairline-b">
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                     <Timer className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
                     <span>
                       {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
                         ? focusAnalytics.dailySeries[hoveredFocusIdx].fullDate
-                        : `${rangeDays}-Day Focus Volume`}
+                        : `${rangeDays}-Day Focus Trend`}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2 mt-1">
-                    <span className="font-display text-2xl font-black text-white font-mono tabular-nums">
+                    <span className="font-display text-2xl sm:text-3xl font-black text-white font-mono tabular-nums">
                       {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
                         ? formatFocusDuration(focusAnalytics.dailySeries[hoveredFocusIdx].seconds)
                         : `${totalFocusHours}h`}
                     </span>
-                    <span className="text-xs text-zinc-400 tabular-nums">
+                    <span className="text-xs font-medium text-zinc-400 tabular-nums">
                       {hoveredFocusIdx !== null && focusAnalytics.dailySeries[hoveredFocusIdx]
                         ? `${focusAnalytics.dailySeries[hoveredFocusIdx].sessions} sessions · ${focusAnalytics.dailySeries[hoveredFocusIdx].blocks} paused`
-                        : `${totalFocusMinutes} min · ${focusAnalytics.dailyAvgMinutes}m avg/active day`}
+                        : `${totalFocusMinutes} min · ${focusAnalytics.dailyAvgMinutes}m/active day`}
                     </span>
                   </div>
                 </div>
@@ -1302,53 +1302,182 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 )}
               </div>
 
-              <div className="w-full overflow-x-auto no-scrollbar">
-                <div
-                  className={`grid items-end gap-1.5 pt-2 min-w-[280px] ${
-                    focusAnalytics.totalFocusSeconds > 0 ? 'h-32' : 'h-16 sm:h-20'
-                  }`}
-                  style={{
-                    gridTemplateColumns: `repeat(${focusAnalytics.dailySeries.length}, minmax(10px, 1fr))`,
-                  }}
-                >
-                  {focusAnalytics.dailySeries.map((day, idx) => {
-                    const ratio = day.minutes > 0 ? Math.max(0.08, day.minutes / maxFocusBarMinutes) : 0.03;
-                    const isSelected = hoveredFocusIdx === idx;
-                    return (
-                      <button
-                        key={day.dateStr}
-                        type="button"
-                        onMouseEnter={() => setHoveredFocusIdx(idx)}
-                        onMouseLeave={() => setHoveredFocusIdx(null)}
-                        onClick={() => setHoveredFocusIdx((prev) => (prev === idx ? null : idx))}
-                        className="flex flex-col items-center justify-end h-full gap-1.5 cursor-pointer group"
-                        aria-label={`${day.fullDate}: ${day.minutes} min focused, ${day.blocks} apps paused`}
-                      >
-                        <div className="relative w-full flex-1 flex items-end justify-center">
-                          <div
-                            className="w-full max-w-[20px] h-full rounded-t-md origin-bottom transition-transform duration-200 ease-out"
-                            style={{
-                              transform: `scaleY(${ratio})`,
-                              backgroundColor:
-                                day.minutes > 0
-                                  ? isSelected
-                                    ? '#fb923c'
-                                    : 'var(--accent-primary)'
-                                  : 'rgba(255, 255, 255, 0.08)',
-                              opacity: day.minutes > 0 ? (isSelected ? 1 : 0.85) : 0.7,
-                            }}
-                          />
-                        </div>
-                        <span className="text-[9px] font-mono text-zinc-500 group-hover:text-zinc-300 tabular-nums leading-none">
-                          {focusAnalytics.dailySeries.length <= 14 || idx % 3 === 0 || idx === focusAnalytics.dailySeries.length - 1
-                            ? day.dayNum
-                            : ''}
-                        </span>
-                      </button>
-                    );
-                  })}
+              {focusAnalytics.totalFocusSeconds === 0 ? (
+                <div className="py-7 px-4 rounded-xl bg-black/25 border border-white/[0.06] flex flex-col items-center justify-center text-center gap-1">
+                  <span className="text-xs font-semibold text-zinc-300">No focus sessions in this window</span>
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    Start a timer to plot daily focus minutes and trends.
+                  </span>
                 </div>
-              </div>
+              ) : (
+                (() => {
+                  const series = focusAnalytics.dailySeries;
+                  const chartW = Math.max(600, series.length * (rangeDays === 7 ? 76 : rangeDays === 14 ? 54 : 40));
+                  const chartH = 196;
+                  const padL = 18;
+                  const padR = 44;
+                  const padT = 18;
+                  const padB = 34;
+                  const usableW = chartW - padL - padR;
+                  const usableH = chartH - padT - padB;
+                  const yMax = Math.max(30, Math.ceil(maxFocusBarMinutes / 15) * 15);
+                  const stepX = series.length > 1 ? usableW / (series.length - 1) : 0;
+                  const barW = Math.max(10, Math.min(28, (usableW / Math.max(1, series.length)) * 0.56));
+                  const baseY = padT + usableH;
+
+                  const pts = series.map((d, i) => {
+                    const x = series.length > 1 ? padL + i * stepX : padL + usableW / 2;
+                    const ratio = Math.min(1, d.minutes / yMax);
+                    const y = baseY - ratio * usableH;
+                    return { x, y, day: d, i };
+                  });
+
+                  let lineD = '';
+                  if (pts.length > 0) {
+                    lineD = `M ${pts[0].x} ${pts[0].y}`;
+                    for (let i = 0; i < pts.length - 1; i++) {
+                      const curr = pts[i];
+                      const next = pts[i + 1];
+                      const cx = (curr.x + next.x) / 2;
+                      lineD += ` C ${cx} ${curr.y}, ${cx} ${next.y}, ${next.x} ${next.y}`;
+                    }
+                  }
+
+                  const activeIdx = hoveredFocusIdx !== null ? hoveredFocusIdx : pts.length - 1;
+                  const activePt = pts[activeIdx] || null;
+                  const gridTicks = [yMax, Math.round(yMax / 2), 0];
+
+                  return (
+                    <div className="w-full overflow-x-auto no-scrollbar pt-1">
+                      <svg
+                        viewBox={`0 0 ${chartW} ${chartH}`}
+                        className="w-full h-[196px] min-w-[320px] select-none"
+                        style={{ minWidth: rangeDays === 30 ? '620px' : rangeDays === 14 ? '440px' : '100%' }}
+                        onMouseLeave={() => setHoveredFocusIdx(null)}
+                      >
+                        {/* Horizontal reference gridlines & right-side axis labels */}
+                        {gridTicks.map((tick) => {
+                          const ty = baseY - (tick / yMax) * usableH;
+                          return (
+                            <g key={tick}>
+                              <line
+                                x1={padL}
+                                x2={chartW - padR}
+                                y1={ty}
+                                y2={ty}
+                                stroke="rgba(255,255,255,0.08)"
+                                strokeDasharray={tick === 0 ? undefined : '4 4'}
+                              />
+                              <text
+                                x={chartW - padR + 8}
+                                y={ty + 3.5}
+                                fill="rgba(161,161,170,0.75)"
+                                fontSize="10"
+                                fontFamily="ui-monospace, SFMono-Regular, monospace"
+                              >
+                                {tick}m
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        {/* Matte daily vertical bars */}
+                        {pts.map((pt) => {
+                          const barH = Math.max(pt.day.minutes > 0 ? 4 : 0, baseY - pt.y);
+                          const isActive = pt.i === activeIdx && hoveredFocusIdx !== null;
+                          return (
+                            <rect
+                              key={`bar-${pt.day.dateStr}`}
+                              x={pt.x - barW / 2}
+                              y={baseY - barH}
+                              width={barW}
+                              height={barH}
+                              rx={Math.min(6, barW / 2)}
+                              fill="var(--accent-primary)"
+                              fillOpacity={pt.day.minutes > 0 ? (isActive ? 0.42 : 0.2) : 0}
+                            />
+                          );
+                        })}
+
+                        {/* Smooth trend curve */}
+                        {lineD && (
+                          <path
+                            d={lineD}
+                            fill="none"
+                            stroke="var(--accent-primary)"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+
+                        {/* Active day hairline & point ring */}
+                        {activePt && hoveredFocusIdx !== null && (
+                          <line
+                            x1={activePt.x}
+                            x2={activePt.x}
+                            y1={padT}
+                            y2={baseY}
+                            stroke="rgba(255,255,255,0.18)"
+                            strokeDasharray="3 3"
+                          />
+                        )}
+                        {pts.map((pt) => {
+                          const isSel = hoveredFocusIdx === pt.i;
+                          if (pt.day.minutes === 0 && !isSel) return null;
+                          return (
+                            <circle
+                              key={`dot-${pt.day.dateStr}`}
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isSel ? 5 : 3}
+                              fill={isSel ? 'var(--bg-card)' : 'var(--accent-primary)'}
+                              stroke="var(--accent-primary)"
+                              strokeWidth={isSel ? 2.5 : 0}
+                            />
+                          );
+                        })}
+
+                        {/* X-axis date ticks */}
+                        {pts.map((pt) => {
+                          const showLabel =
+                            series.length <= 14 || pt.i % 3 === 0 || pt.i === series.length - 1;
+                          if (!showLabel) return null;
+                          return (
+                            <text
+                              key={`lbl-${pt.day.dateStr}`}
+                              x={pt.x}
+                              y={chartH - 10}
+                              textAnchor="middle"
+                              fill={hoveredFocusIdx === pt.i ? '#ffffff' : 'rgba(161,161,170,0.75)'}
+                              fontSize="10"
+                              fontWeight={hoveredFocusIdx === pt.i ? '700' : '500'}
+                              fontFamily="ui-monospace, SFMono-Regular, monospace"
+                            >
+                              {pt.day.dayNum}
+                            </text>
+                          );
+                        })}
+
+                        {/* Generous invisible hit targets for touch & hover */}
+                        {pts.map((pt) => (
+                          <rect
+                            key={`hit-${pt.day.dateStr}`}
+                            x={pt.x - Math.max(14, barW)}
+                            y={0}
+                            width={Math.max(28, barW * 2)}
+                            height={chartH}
+                            fill="transparent"
+                            style={{ cursor: 'pointer' }}
+                            onMouseEnter={() => setHoveredFocusIdx(pt.i)}
+                            onClick={() => setHoveredFocusIdx((prev) => (prev === pt.i ? null : pt.i))}
+                          />
+                        ))}
+                      </svg>
+                    </div>
+                  );
+                })()
+              )}
             </div>
 
             {/* Two-Column Pro Details: Paused Apps + Recent Sessions */}
@@ -1404,7 +1533,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                         <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                           Armed for next focus session
                         </span>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-2">
                           {armedShieldApps.slice(0, 6).map((app) => (
                             <span
                               key={app}
@@ -1525,7 +1654,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <div style={{ width: `${activityBreakdown.habitsPct}%` }} className="bg-emerald-500 h-full" />
               </div>
 
-              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-2">
+              <div className="flex items-center justify-center text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-x-5 gap-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-orange-500" />
                   <span>Focus ({activityBreakdown.focusPct}%)</span>

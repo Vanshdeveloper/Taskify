@@ -174,7 +174,7 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={APPLE_SPRINGS.modal}
-            className="relative z-10 w-full max-w-md max-h-[88vh] overflow-y-auto no-scrollbar rounded-3xl p-6 sm:p-7 border border-white/14 shadow-2xl flex flex-col justify-between"
+            className="relative z-10 w-full max-w-md max-h-[88vh] overflow-y-auto no-scrollbar rounded-3xl p-5 sm:p-7 border border-white/14 shadow-2xl flex flex-col justify-between"
             style={{ backgroundColor: 'var(--bg-card)' }}
           >
             {/* Ambient Corner Glow Accent */}
@@ -237,8 +237,8 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
             </div>
 
             {/* Bottom Bar */}
-            <div className="flex items-center justify-between gap-4 pt-5 mt-4 hairline-t relative z-10">
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2 sm:gap-3 pt-4 sm:pt-5 mt-4 hairline-t relative z-10 min-w-0">
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 {TOUR_STEPS.map((s, idx) => {
                   const isActive = idx === currentStep;
                   return (
@@ -250,11 +250,11 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
                         setCurrentStep(idx);
                       }}
                       aria-label={`Step ${idx + 1}: ${s.title}`}
-                      className="p-1 cursor-pointer pressable flex items-center"
+                      className="p-0.5 sm:p-1 cursor-pointer pressable flex items-center"
                     >
                       <span
-                        className={`block h-1.5 w-4 rounded-full origin-center transition-transform duration-200 ${
-                          isActive ? 'scale-x-125' : 'scale-x-50 bg-white/25'
+                        className={`block h-1.5 rounded-full origin-center transition-all duration-200 ${
+                          isActive ? 'w-5' : 'w-1.5 bg-white/25'
                         }`}
                         style={{
                           backgroundColor: isActive ? 'var(--accent-primary)' : undefined,
@@ -265,14 +265,14 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
                 {!isFirst && (
                   <button
                     type="button"
                     onClick={handlePrev}
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-white/6 hover:bg-white/10 pressable transition-colors cursor-pointer"
+                    className="flex items-center gap-0.5 sm:gap-1 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold text-zinc-300 hover:text-white bg-white/6 hover:bg-white/10 pressable transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
                     <span>Back</span>
                   </button>
                 )}
@@ -280,7 +280,7 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold pressable transition-colors cursor-pointer"
+                  className="flex items-center gap-1 px-3 sm:px-4 py-2 rounded-xl text-xs font-semibold pressable transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   style={{
                     backgroundColor: isLast ? '#10b981' : 'var(--accent-primary)',
                     color: isLast ? '#ffffff' : 'var(--accent-foreground, #ffffff)',
@@ -288,9 +288,9 @@ export const InteractiveTour: React.FC<InteractiveTourProps> = ({
                 >
                   <span>{isLast ? 'Get Started' : 'Continue'}</span>
                   {isLast ? (
-                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <ChevronRight className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
                   )}
                 </button>
               </div>

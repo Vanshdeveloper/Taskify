@@ -162,62 +162,84 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
             key="pure-section"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-            className="solid-card p-6 sm:p-12 min-h-[460px] flex flex-col items-center justify-between text-center relative overflow-hidden shadow-2xl border"
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="solid-card p-6 sm:p-10 min-h-[440px] flex flex-col items-center justify-between text-center relative overflow-hidden border"
             style={{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-card)',
             }}
           >
-            <div
-              className="absolute inset-0 pointer-events-none opacity-15"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 50%, var(--accent-primary) 0%, transparent 65%)',
-              }}
-            />
-
-            {/* Rank Pill */}
-            <div className="relative z-10 max-w-full flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/12 bg-black/35 whitespace-nowrap">
-              <RankIcon className="w-3.5 h-3.5 shrink-0" style={{ color: currentRank.color }} />
-              <span className="text-[11px] font-mono font-semibold text-zinc-200">
-                {currentRank.tier} Tier
+            {/* Top Tier Pill */}
+            <div className="w-full flex items-center justify-center gap-2 flex-wrap">
+              <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full border border-white/12 bg-white/[0.04] whitespace-nowrap">
+                <RankIcon className="w-3.5 h-3.5 shrink-0" style={{ color: currentRank.color }} />
+                <span className="text-[11px] font-mono font-semibold text-zinc-200">
+                  {currentRank.tier} Tier
+                </span>
+              </div>
+              <span className="inline-flex items-center justify-center px-3 py-1 rounded-full border border-white/8 bg-black/25 text-[11px] font-mono text-zinc-400 whitespace-nowrap tabular-nums">
+                {currentRank.tier === 'Diamond' ? 'Top rank' : `Next: ${currentRank.nextThreshold}d`}
               </span>
             </div>
 
-            {/* Monumental Streak Numeral */}
-            <div className="relative z-10 flex flex-col items-center my-auto py-6">
-              <div
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center border mb-4"
-                style={{
-                  backgroundColor: `color-mix(in srgb, ${currentRank.color} 14%, transparent)`,
-                  borderColor: `color-mix(in srgb, ${currentRank.color} 28%, transparent)`,
-                  color: currentRank.color,
-                }}
-              >
-                <RankIcon className="w-7 h-7 sm:w-8 sm:h-8 stroke-[1.8]" />
-              </div>
-
+            {/* Clean Flat Editorial Streak Numeral */}
+            <div className="flex flex-col items-center my-auto py-8 w-full max-w-sm">
               <span className="font-display text-8xl sm:text-9xl font-black tracking-tight select-none text-white tabular-nums leading-none">
                 <NumberTicker value={maxStreak} />
               </span>
 
-              <span className="font-display text-base sm:text-lg font-bold tracking-wider text-zinc-300 uppercase mt-3">
+              <span className="font-display text-sm sm:text-base font-bold tracking-[0.18em] text-zinc-300 uppercase mt-3">
                 Day Streak
               </span>
-              <span className="font-mono text-xs text-zinc-400 mt-1 tabular-nums">
-                {totalCheckIns} check-ins logged
-              </span>
+
+              <div className="w-full mt-6 flex flex-col gap-2">
+                <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                  <motion.div
+                    initial={false}
+                    animate={{ scaleX: rankProgress / 100 }}
+                    transition={{ duration: 0.36, ease: [0.32, 0.72, 0, 1] }}
+                    className="h-full w-full rounded-full origin-left"
+                    style={{ backgroundColor: 'var(--accent-primary)' }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 tabular-nums">
+                  <span>{maxStreak} / {currentRank.nextThreshold} days</span>
+                  <span>{rankProgress}%</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 w-full mt-6 rounded-2xl border border-white/8 bg-black/25 divide-x divide-white/8">
+                <div className="py-3 px-2 flex flex-col items-center">
+                  <span className="font-mono text-sm font-bold text-white tabular-nums">{totalCheckIns}</span>
+                  <span className="text-[10px] font-mono text-zinc-500 mt-0.5 uppercase">Logs</span>
+                </div>
+                <div className="py-3 px-2 flex flex-col items-center">
+                  <span className="font-mono text-sm font-bold text-white tabular-nums">{habits.length}</span>
+                  <span className="text-[10px] font-mono text-zinc-500 mt-0.5 uppercase">Habits</span>
+                </div>
+                <div className="py-3 px-2 flex flex-col items-center">
+                  <span className="font-mono text-sm font-bold text-sky-400 tabular-nums">{freezeShields}</span>
+                  <span className="text-[10px] font-mono text-zinc-500 mt-0.5 uppercase">Shields</span>
+                </div>
+              </div>
             </div>
 
-            {/* Bottom Row */}
-            <div className="relative z-10 w-full flex items-center justify-between gap-3 pt-4 hairline-t">
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono text-zinc-400 whitespace-nowrap min-w-0">
-                <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span className="truncate">
-                  {freezeShields} Shield{freezeShields === 1 ? '' : 's'}
-                </span>
-              </div>
+            {/* Clean Bottom Actions */}
+            <div className="w-full flex items-center justify-center sm:justify-between gap-2.5 pt-4 hairline-t flex-wrap">
+              <button
+                type="button"
+                disabled={freezeShields <= 0 || isTodayProtected}
+                onClick={handleUseShield}
+                className="h-9 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center justify-center gap-1.5 pressable cursor-pointer disabled:opacity-60 disabled:cursor-default whitespace-nowrap"
+                style={{
+                  backgroundColor: isTodayProtected ? 'rgba(16, 185, 129, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+                  borderColor: isTodayProtected ? 'rgba(16, 185, 129, 0.35)' : 'rgba(255, 255, 255, 0.12)',
+                  color: isTodayProtected ? '#34d399' : '#e4e4e7',
+                }}
+              >
+                {isTodayProtected ? <ShieldCheck className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5 text-sky-400" />}
+                <span>{isTodayProtected ? 'Protected Today' : freezeShields > 0 ? 'Use Shield' : 'No Shields'}</span>
+              </button>
 
               <GlassButton
                 size="sm"
@@ -226,7 +248,7 @@ export const StreaksView: React.FC<StreaksViewProps> = ({ onClose }) => {
                   feedback.playClick();
                   setActiveSection('lab');
                 }}
-                className="h-9 px-3.5 sm:px-4 rounded-full text-xs whitespace-nowrap shrink-0"
+                className="h-9 px-4 rounded-full text-xs whitespace-nowrap shrink-0"
               >
                 <span>View Heatmap</span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />

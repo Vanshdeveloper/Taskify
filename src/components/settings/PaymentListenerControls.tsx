@@ -8,7 +8,9 @@ import { SIGNATURE_TRANSITIONS } from '../../utils/motion';
 import {
   getPaymentListenerStatusSafe,
   openAppInfoSettingsSafe,
+  openAppNotificationSettingsSafe,
   openNotificationAccessSettingsSafe,
+  sendTestPaymentNotificationSafe,
   syncPaymentListenerConfigSafe,
   type PaymentListenerStatus,
 } from '../../utils/widgetSync';
@@ -23,9 +25,12 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
 
   const [status, setStatus] = useState<PaymentListenerStatus>({
     accessGranted: false,
+    notificationsAllowed: true,
+    serviceConnected: false,
     enabled: Boolean(settings.paymentListenerEnabled),
     autoLog: Boolean(settings.paymentListenerAutoLog),
   });
+  const [testNotice, setTestNotice] = useState<string | null>(null);
 
   const refreshStatus = useCallback(async () => {
     if (!isAndroid) return;
@@ -51,6 +56,7 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
 
   const isEnabled = Boolean(settings.paymentListenerEnabled);
   const isAutoLog = Boolean(settings.paymentListenerAutoLog);
+  const notificationsAllowed = status.notificationsAllowed !== false;
 
   const handleToggleEnabled = async () => {
     const next = !isEnabled;
@@ -68,6 +74,17 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
     await refreshStatus();
   };
 
+  const handleSendTest = async () => {
+    feedback.playClick();
+    const posted = await sendTestPaymentNotificationSafe();
+    setTestNotice(
+      posted
+        ? 'Test alert sent to notification shade.'
+        : 'Enable notifications for Taskify to show alerts.'
+    );
+    setTimeout(() => setTestNotice(null), 3500);
+  };
+
   const body = (
     <>
       <div className="flex items-center justify-between gap-3">
@@ -80,20 +97,22 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-white">Auto-Log Payments</span>
-              {isEnabled && status.accessGranted && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400">
+              {isEnabled && status.accessGranted && notificationsAllowed && (
+                <span className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold ${status.serviceConnected ? 'text-emerald-400' : 'text-amber-400'}`}>
                   <CheckCircle2 className="w-3 h-3" />
-                  Active
+                  {status.serviceConnected ? 'Listening' : 'Pending'}
                 </span>
               )}
             </div>
             <p className="text-[10px] text-zinc-400 truncate">
               {isEnabled
-                ? status.accessGranted
-                  ? isAutoLog
-                    ? 'Logs detected payments with Undo'
-                    : 'Asks 1-tap confirm on payment alerts'
-                  : 'Notification access needed'
+                ? !status.accessGranted
+                  ? 'Notification access needed'
+                  : !notificationsAllowed
+                    ? 'Allow Taskify notifications'
+                    : isAutoLog
+                      ? 'Logs detected payments with Undo'
+                      : 'Asks 1-tap confirm on payment alerts'
                 : 'Off · Zero background battery use'}
             </p>
           </div>
@@ -144,6 +163,28 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
             </button>
           </div>
 
+          {!notificationsAllowed && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 p-2.5">
+              <span className="text-[11px] text-amber-200 leading-snug">
+                Turn on Taskify notifications so payment confirmations appear.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  feedback.playClick();
+                  void openAppNotificationSettingsSafe();
+                }}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 pressable cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-foreground, #ffffff)',
+                }}
+              >
+                Allow Alerts
+              </button>
+            </div>
+          )}
+
           {!status.accessGranted && (
             <div className="flex flex-col gap-2 rounded-xl bg-white/[0.03] border border-white/8 p-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -181,6 +222,30 @@ export const PaymentListenerControls: React.FC<PaymentListenerControlsProps> = (
                   <ExternalLink className="w-2.5 h-2.5" />
                 </button>
               </div>
+            </div>
+          )}
+
+          {status.accessGranted && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] border border-white/8 p-2.5">
+              <div className="min-w-0">
+                <p className="text-[10px] text-zinc-300 truncate">
+                  {status.lastDetectedSummary
+                    ? `Last: ${status.lastDetectedSummary}`
+                    : status.serviceConnected
+                      ? 'Ready for UPI, card & bank SMS alerts.'
+                      : 'If idle on Vivo/MIUI, toggle Notification Access off & on.'}
+                </p>
+                {testNotice && (
+                  <p className="text-[10px] text-emerald-400 mt-0.5">{testNotice}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleSendTest}
+                className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/12 text-[10px] font-semibold text-white whitespace-nowrap shrink-0 pressable cursor-pointer"
+              >
+                Test Alert
+              </button>
             </div>
           )}
         </div>

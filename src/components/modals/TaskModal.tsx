@@ -420,7 +420,7 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center justify-center gap-2 flex-wrap">
                   {(
                     [
                       { id: 'none', label: 'Off' },
@@ -575,7 +575,7 @@ const TaskModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                       transition={SIGNATURE_TRANSITIONS.overlay}
                       className="flex flex-col gap-2.5 pt-2 hairline-t"
                     >
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className="flex items-center justify-center gap-2 flex-wrap">
                         {(
                           [
                             { id: 'at_due', label: 'At due time' },

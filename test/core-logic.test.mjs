@@ -2314,13 +2314,15 @@ test('TASK-134 Contract Test: Mobile Responsiveness, Light-Palette Accent Contra
   const appCode = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
   const motionCode = fs.readFileSync(path.resolve('src/utils/motion.ts'), 'utf-8');
 
-  // 1. Original palette foreground colors restored across all themes (configurable via --accent-foreground)
+  // 1. Theme foreground contrast: Monochrome Pure & Wabi-Sabi use dark ink on refined gray accents (TASK-160)
   const foregroundMatches = cssCode.match(/--accent-foreground:/g) || [];
   assert.equal(foregroundMatches.length, 25, 'All 25 themes (:root + 24 [data-theme] blocks) must define --accent-foreground');
-  ['monochrome-pure', 'wabi-sabi', 'pistachio-cream', 'velvet-burgundy', 'sage-studio', 'warm-sandstone'].forEach((themeId) => {
+  ['pistachio-cream', 'velvet-burgundy', 'sage-studio', 'warm-sandstone'].forEach((themeId) => {
     const blockMatch = cssCode.match(new RegExp(`\\[data-theme="${themeId}"\\][\\s\\S]*?\\}`));
-    assert.ok(blockMatch && blockMatch[0].includes('--accent-foreground: #ffffff'), `Palette "${themeId}" must restore default white --accent-foreground until user specifies custom overrides`);
+    assert.ok(blockMatch && blockMatch[0].includes('--accent-foreground: #ffffff'), `Palette "${themeId}" must define white --accent-foreground`);
   });
+  assert.ok(cssCode.match(/\[data-theme="monochrome-pure"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #09090b'));
+  assert.ok(cssCode.match(/\[data-theme="wabi-sabi"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #111112'));
   assert.ok(cssCode.includes('color: var(--accent-foreground, #ffffff);'), '.glass-expo-accent must expose --accent-foreground');
   assert.equal(/prominent:\s*\n?\s*['"][^'"]*text-white/.test(glassBtnCode), false, 'GlassButton prominent variant must respect --accent-foreground');
   assert.ok(confirmCode.includes('!text-white'), 'ConfirmDeleteModal rose delete CTA must retain explicit !text-white');
@@ -3480,4 +3482,75 @@ test('TASK-158: Modal border/notes height, ordinal word NLP, smooth tab swipe, A
   assert.ok(parserJava.includes('DEDUPE_WINDOW_MS = 120_000L'));
   assert.ok(pluginJava.includes('getPaymentListenerStatus') && pluginJava.includes('openNotificationAccessSettings') && pluginJava.includes('openAppInfoSettings'));
   assert.ok(controlsCode.includes('1-Tap Confirm') && controlsCode.includes('Auto-Log') && controlsCode.includes('App Info'));
+});
+
+test('TASK-159: Tour button alignment, Pomodoro spacing & non-tearing iOS transitions, Finance custom pickers & payment listener hardening', () => {
+  // 1. Onboarding tour bottom bar fits compact mobile screens without Continue button overflow
+  const tour = fs.readFileSync(path.resolve('src/components/onboarding/InteractiveTour.tsx'), 'utf-8');
+  assert.ok(tour.includes('whitespace-nowrap shrink-0') && tour.includes('gap-2 sm:gap-3'), 'Tour footer controls must stay inside card on phones');
+  assert.ok(tour.includes('w-5') && tour.includes('w-1.5 bg-white/25'), 'Tour dots must use compact widths on narrow screens');
+
+  // 2. Calm iOS-paced transitions (0.32, 0.72, 0, 1)
+  const motion = fs.readFileSync(path.resolve('src/utils/motion.ts'), 'utf-8');
+  const viewport = fs.readFileSync(path.resolve('src/components/layout/LiquidTabViewport.tsx'), 'utf-8');
+  const tabBar = fs.readFileSync(path.resolve('src/components/layout/MobileTabBar.tsx'), 'utf-8');
+  assert.ok(motion.includes('[0.32, 0.72, 0, 1]') && motion.includes('duration: 0.38'), 'motion.ts must use calm iOS bezier and sheet duration');
+  assert.ok(viewport.includes('0.32, 0.72, 0, 1') && tabBar.includes('320ms cubic-bezier(0.32, 0.72, 0, 1)'));
+
+  // 3. Pomodoro bottom gap & deferred immersive mode + absolute SVG inside sliding container
+  const pomo = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  assert.ok(pomo.includes('mt-2.5 pb-1 text-center'), 'Pomodoro dim hint must have clean spacing below session tags');
+  assert.ok(pomo.includes('enterTimer = setTimeout') && pomo.includes('exitTimer = setTimeout'), 'Pomodoro must defer immersive bar hide/show outside open/close animation');
+  assert.ok(!pomo.includes('<svg\n                className="fixed inset-0 w-full h-full pointer-events-none z-30"'), 'Desktop edge SVG must be absolute inside overlay');
+  assert.ok(!pomo.includes('<svg\n              className="fixed inset-0 w-full h-full pointer-events-none z-30"'), 'Mobile edge SVG must be absolute inside sliding sheet');
+
+  // 4. Finance Bills/Budgets/Goals use custom pickers instead of stock <select>/<input type="date">
+  const finPanel = fs.readFileSync(path.resolve('src/components/finance/FinanceAutomationPanel.tsx'), 'utf-8');
+  assert.ok(finPanel.includes('<CustomSelect') && finPanel.includes('<CustomDatePicker'), 'FinanceAutomationPanel must use CustomSelect and CustomDatePicker');
+  assert.ok(!finPanel.includes('<select') && !finPanel.includes('type="date"'), 'FinanceAutomationPanel must not render stock select or date inputs');
+
+  // 5. Payment listener Android 13 rebind, text-lines, notification permission & Test Alert
+  const listenerJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java'), 'utf-8');
+  const parserJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java'), 'utf-8');
+  const pluginJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
+  const controlsCode = fs.readFileSync(path.resolve('src/components/settings/PaymentListenerControls.tsx'), 'utf-8');
+
+  assert.ok(listenerJava.includes('onListenerConnected') && listenerJava.includes('requestRebind') && listenerJava.includes('EXTRA_TEXT_LINES'));
+  assert.ok(parserJava.includes('HARD_IGNORE_PHRASES') && parserJava.includes('SOFT_PROMO_PHRASES') && parserJava.includes('com.vivo.message'));
+  assert.ok(pluginJava.includes('sendTestPaymentNotification') && pluginJava.includes('openAppNotificationSettings') && pluginJava.includes('notificationsAllowed'));
+  assert.ok(controlsCode.includes('Test Alert') && controlsCode.includes('Allow Alerts') && controlsCode.includes('Listening'));
+});
+
+test('TASK-160: Focus trend SVG graph, flat Streaks redesign, matte Weekly Recap & Save Image fix, centered chips, Monochrome/Wabi-Sabi contrast', () => {
+  const dash = fs.readFileSync(path.resolve('src/components/analytics/ExecutiveDashboardView.tsx'), 'utf-8');
+  assert.ok(dash.includes('Focus Trend') && dash.includes('No focus sessions in this window') && dash.includes('bar-${pt.day.dateStr}'));
+
+  const streaks = fs.readFileSync(path.resolve('src/components/streaks/StreaksView.tsx'), 'utf-8');
+  assert.ok(!streaks.includes('radial-gradient'), 'StreaksView must not use radial gradients');
+  assert.ok(streaks.includes('Next:') && streaks.includes('Use Shield'));
+
+  const weekly = fs.readFileSync(path.resolve('src/utils/weeklyReview.ts'), 'utf-8');
+  assert.ok(!weekly.includes('createRadialGradient'), 'Weekly Recap PNG must not use radial gradients');
+  assert.ok(weekly.includes('Made locally on device with Taskify'));
+
+  const weeklySheet = fs.readFileSync(path.resolve('src/components/analytics/WeeklyReviewSheet.tsx'), 'utf-8');
+  assert.ok(weeklySheet.includes('Directory.Documents') && weeklySheet.includes('URL.createObjectURL(blob)'), 'Save Image must support native Filesystem and web Blob downloads');
+
+  const pomo = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  assert.ok(pomo.includes('mx-auto w-fit min-w-min'), 'Pomodoro mobile preset strip must center cleanly when fitting');
+
+  const tasks = fs.readFileSync(path.resolve('src/components/tasks/TasksView.tsx'), 'utf-8');
+  const habits = fs.readFileSync(path.resolve('src/components/habits/HabitsView.tsx'), 'utf-8');
+  const finance = fs.readFileSync(path.resolve('src/components/finance/FinanceView.tsx'), 'utf-8');
+  const themeStudio = fs.readFileSync(path.resolve('src/components/settings/ThemeStudio.tsx'), 'utf-8');
+  assert.ok(tasks.includes('justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min'));
+  assert.ok(habits.includes('justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min'));
+  assert.ok(finance.includes('justify-center gap-1.5 mx-auto w-fit min-w-min'));
+  assert.ok(themeStudio.includes('justify-center gap-2 mx-auto w-fit min-w-min'));
+
+  const css = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const monoBlock = css.slice(css.indexOf('[data-theme="monochrome-pure"]'), css.indexOf('[data-theme="warm-sandstone"]'));
+  const wabiBlock = css.slice(css.indexOf('[data-theme="wabi-sabi"]'), css.indexOf('[data-theme="copenhagen-slate"]'));
+  assert.ok(monoBlock.includes('--accent-primary: #a1a1aa;') && monoBlock.includes('--accent-foreground: #09090b;'));
+  assert.ok(wabiBlock.includes('--accent-primary: #a39d93;') && wabiBlock.includes('--accent-foreground: #111112;'));
 });

@@ -268,8 +268,8 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     };
   }, [isOpen, isDimmed, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
 
-  // Mobile Native Immersive Mode: stay steadily immersive while modal is open
-  // so pressing Start / Pause / Reset / Auto-Dim never shifts safe-area heights or realigns UI.
+  // Mobile Native Immersive Mode: wait until open slide finishes (~400ms) before hiding bars,
+  // and restore bars ONLY after the close slide finishes so Android WebView never resizes/tears mid-flight.
   useEffect(() => {
     if (!isOpen || isDesktop) return;
 
@@ -294,19 +294,28 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       }
     };
 
-    void setImmersive(true);
+    const enterTimer = setTimeout(() => {
+      void setImmersive(true);
+    }, 400);
+
+    return () => {
+      clearTimeout(enterTimer);
+    };
   }, [isOpen, isDesktop]);
 
-  // Restore system bars cleanly whenever modal closes or unmounts
+  // Restore system bars cleanly AFTER the exit slide completes (prevents close tearing)
   useEffect(() => {
     if (isOpen) return;
-    if (isImmersiveActiveRef.current && Capacitor.isNativePlatform()) {
+    if (!isImmersiveActiveRef.current || !Capacitor.isNativePlatform()) return;
+    const exitTimer = setTimeout(() => {
+      if (!isImmersiveActiveRef.current) return;
       isImmersiveActiveRef.current = false;
       StatusBar.show().catch(() => {});
       if (typeof TaskifyNativeWidget.setImmersiveMode === 'function') {
         TaskifyNativeWidget.setImmersiveMode({ enabled: false }).catch(() => {});
       }
-    }
+    }, 410);
+    return () => clearTimeout(exitTimer);
   }, [isOpen]);
 
   // Restore system bars on unmount / modal close
@@ -1009,7 +1018,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
             {/* Fullscreen Edge Perimeter Progress Contour (layered strokes — zero filter rasterization) */}
             {isEdgeProgressOn && (
               <svg
-                className="fixed inset-0 w-full h-full pointer-events-none z-30"
+                className="absolute inset-0 w-full h-full pointer-events-none z-30"
                 aria-hidden="true"
               >
                 <rect
@@ -1300,7 +1309,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
               </div>
 
               {/* Quiet Session Tag Strip */}
-              <div className="flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
+              <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
                 {FOCUS_SESSION_TAGS.map((tag) => {
                   const isSel = sessionTag === tag;
                   return (
@@ -1356,7 +1365,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
           style={{
             backgroundColor: '#000000', // Pure OLED Pitch Black (pixels 100% off)
             paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
-            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
             paddingLeft: 'env(safe-area-inset-left, 0px)',
             paddingRight: 'env(safe-area-inset-right, 0px)',
             contain: 'layout paint style',
@@ -1369,7 +1378,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
           {/* Fullscreen Edge Perimeter Glowing Progress Bar (layered strokes — zero filter rasterization) */}
           {isEdgeProgressOn && (
             <svg
-              className="fixed inset-0 w-full h-full pointer-events-none z-30"
+              className="absolute inset-0 w-full h-full pointer-events-none z-30"
               aria-hidden="true"
             >
               <rect
@@ -1595,95 +1604,100 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
               </div>
             </div>
 
-            {/* Bottom Duration Preset Chips */}
-            <div className="w-full flex items-center justify-start sm:justify-center gap-2 pt-6 pb-2 overflow-x-auto no-scrollbar px-4 scroll-edge-x">
-              {POMODORO_PRESETS.map((p) => {
-                const isSelected = selectedPresetSeconds === p.seconds;
-                return (
-                  <button
-                    key={`mobile-preset-${p.id}`}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSelectPresetSeconds(p.seconds);
-                    }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors pressable cursor-pointer shrink-0 ${
-                      isSelected
-                        ? ''
-                        : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white'
-                    }`}
-                    style={
-                      isSelected
-                        ? {
-                            backgroundColor: 'var(--accent-primary)',
-                            color: 'var(--accent-foreground, #ffffff)',
-                          }
-                        : undefined
-                    }
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  feedback.playClick();
-                  setCustomMinutes(Math.floor(selectedPresetSeconds / 60));
-                  setCustomSecondsInput(selectedPresetSeconds % 60);
-                  setIsCustomModalOpen(true);
-                }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors pressable cursor-pointer shrink-0 flex items-center gap-1 ${
-                  isCustomSelected
-                    ? ''
-                    : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white'
-                }`}
-                style={
-                  isCustomSelected
-                    ? {
-                        backgroundColor: 'var(--accent-primary)',
-                        color: 'var(--accent-foreground, #ffffff)',
+            {/* Bottom Controls Cluster: Presets, Session Tags & Quiet Hint */}
+            <div className="w-full flex flex-col items-center gap-3.5 pt-4 pb-1">
+              {/* Duration Preset Chips */}
+              <div className="w-full overflow-x-auto no-scrollbar px-4 scroll-edge-x">
+                <div className="flex items-center justify-center gap-2 mx-auto w-fit min-w-min">
+                {POMODORO_PRESETS.map((p) => {
+                  const isSelected = selectedPresetSeconds === p.seconds;
+                  return (
+                    <button
+                      key={`mobile-preset-${p.id}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectPresetSeconds(p.seconds);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors pressable cursor-pointer shrink-0 ${
+                        isSelected
+                          ? ''
+                          : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white'
+                      }`}
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: 'var(--accent-primary)',
+                              color: 'var(--accent-foreground, #ffffff)',
+                            }
+                          : undefined
                       }
-                    : undefined
-                }
-              >
-                <Sliders className="w-3 h-3" />
-                <span>{isCustomSelected ? formatDurationShort(selectedPresetSeconds) : 'Custom'}</span>
-              </button>
-            </div>
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
 
-            {/* Mobile Session Tag Chips */}
-            <div className="flex items-center justify-center gap-1.5 flex-wrap px-2">
-              {FOCUS_SESSION_TAGS.map((tag) => {
-                const isSel = sessionTag === tag;
-                return (
-                  <button
-                    key={`mob-tag-${tag}`}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      feedback.playClick();
-                      setSessionTag(isSel ? null : tag);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer pressable transition-colors ${
-                      isSel
-                        ? 'bg-white/16 border-white/30 text-white'
-                        : 'bg-zinc-900/90 border-white/10 text-zinc-400'
-                    }`}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-            </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    feedback.playClick();
+                    setCustomMinutes(Math.floor(selectedPresetSeconds / 60));
+                    setCustomSecondsInput(selectedPresetSeconds % 60);
+                    setIsCustomModalOpen(true);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors pressable cursor-pointer shrink-0 flex items-center gap-1 ${
+                    isCustomSelected
+                      ? ''
+                      : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:text-white'
+                  }`}
+                  style={
+                    isCustomSelected
+                      ? {
+                          backgroundColor: 'var(--accent-primary)',
+                          color: 'var(--accent-foreground, #ffffff)',
+                        }
+                      : undefined
+                  }
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>{isCustomSelected ? formatDurationShort(selectedPresetSeconds) : 'Custom'}</span>
+                </button>
+                </div>
+              </div>
 
-            <p className="text-[11px] text-zinc-400 font-medium pb-1">
-              {isAutoDimOn
-                ? 'Auto-dims in 5s · Tap to wake'
-                : 'Display stays on while running'}
-            </p>
+              {/* Mobile Session Tag Chips */}
+              <div className="flex items-center justify-center gap-2 flex-wrap px-2">
+                {FOCUS_SESSION_TAGS.map((tag) => {
+                  const isSel = sessionTag === tag;
+                  return (
+                    <button
+                      key={`mob-tag-${tag}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        feedback.playClick();
+                        setSessionTag(isSel ? null : tag);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer pressable transition-colors ${
+                        isSel
+                          ? 'bg-white/16 border-white/30 text-white'
+                          : 'bg-zinc-900/90 border-white/10 text-zinc-400'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-zinc-400 font-medium mt-2.5 pb-1 text-center">
+                {isAutoDimOn
+                  ? 'Auto-dims in 5s · Tap to wake'
+                  : 'Display stays on while running'}
+              </p>
+            </div>
           </motion.div>
         </motion.div>
       )}

@@ -32,8 +32,14 @@ export interface FocusPermissionStatus {
 
 export interface PaymentListenerStatus {
   accessGranted: boolean;
+  notificationsAllowed?: boolean;
+  serviceConnected?: boolean;
   enabled: boolean;
   autoLog: boolean;
+  lastEventPkg?: string;
+  lastEventTs?: number;
+  lastDetectedSummary?: string;
+  lastDetectedTs?: number;
 }
 
 export interface NativeWidgetAction {
@@ -88,6 +94,8 @@ export interface NativeWidgetBridge {
   syncPaymentListenerConfig?(options: { enabled: boolean; autoLog: boolean }): Promise<{ success: boolean }>;
   openNotificationAccessSettings?(): Promise<{ success: boolean }>;
   openAppInfoSettings?(): Promise<{ success: boolean }>;
+  openAppNotificationSettings?(): Promise<{ success: boolean }>;
+  sendTestPaymentNotification?(): Promise<{ success: boolean }>;
   consumePendingWidgetActions?(): Promise<{
     actions: NativeWidgetAction[];
   }>;
@@ -807,6 +815,36 @@ export async function openAppInfoSettingsSafe(): Promise<boolean> {
   ) {
     try {
       const res = await TaskifyNativeWidget.openAppInfoSettings();
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function openAppNotificationSettingsSafe(): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.openAppNotificationSettings === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.openAppNotificationSettings();
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function sendTestPaymentNotificationSafe(): Promise<boolean> {
+  if (
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.sendTestPaymentNotification === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.sendTestPaymentNotification();
       return Boolean(res?.success);
     } catch {
       return false;

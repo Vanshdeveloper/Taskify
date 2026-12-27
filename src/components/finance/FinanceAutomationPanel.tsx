@@ -3,6 +3,14 @@ import { Repeat, PieChart, Target, Plus, Trash2, ChevronDown } from 'lucide-reac
 import type { RecurringBill, SavingsGoal, Transaction } from '../../types';
 import { computeCategoryBudgetProgress } from '../../utils/financeAutomation';
 import { feedback } from '../../utils/feedback';
+import { CustomSelect } from '../ui/CustomSelect';
+import { CustomDatePicker } from '../ui/CustomDatePicker';
+
+const FREQUENCY_OPTIONS = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'yearly', label: 'Yearly' },
+];
 
 const BUDGET_CATEGORIES = [
   'Food & Dining',
@@ -140,7 +148,7 @@ export const FinanceAutomationPanel: React.FC<FinanceAutomationPanelProps> = ({
               placeholder="Rent, Netflix..."
               value={billName}
               onChange={(e) => setBillName(e.target.value)}
-              className="col-span-2 sm:col-span-1 h-9 px-2.5 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
+              className="col-span-2 sm:col-span-2 h-9 px-2.5 rounded-xl solid-input text-xs text-white placeholder-zinc-500 focus:outline-none"
             />
             <input
               type="number"
@@ -149,35 +157,30 @@ export const FinanceAutomationPanel: React.FC<FinanceAutomationPanelProps> = ({
               placeholder={`Amount (${currency})`}
               value={billAmount}
               onChange={(e) => setBillAmount(e.target.value)}
-              className="h-9 px-2.5 rounded-xl solid-input text-xs font-mono text-white placeholder-zinc-500 focus:outline-none"
+              className="col-span-2 sm:col-span-1 h-9 px-2.5 rounded-xl solid-input text-xs font-mono text-white placeholder-zinc-500 focus:outline-none"
             />
-            <select
+            <CustomSelect
               value={billCategory}
-              onChange={(e) => setBillCategory(e.target.value)}
-              className="h-9 px-2 rounded-xl solid-input text-xs text-white focus:outline-none"
-            >
-              {BUDGET_CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-            <select
-              value={billFreq}
-              onChange={(e) => setBillFreq(e.target.value as RecurringBill['frequency'])}
-              className="h-9 px-2 rounded-xl solid-input text-xs text-white focus:outline-none"
-            >
-              <option value="monthly">Monthly</option>
-              <option value="weekly">Weekly</option>
-              <option value="yearly">Yearly</option>
-            </select>
-            <input
-              type="date"
-              value={billDate}
-              onChange={(e) => setBillDate(e.target.value)}
-              className="h-9 px-2 rounded-xl solid-input text-xs font-mono text-white focus:outline-none"
+              onChange={setBillCategory}
+              options={BUDGET_CATEGORIES}
+              className="min-w-0"
             />
+            <CustomSelect
+              value={billFreq}
+              onChange={(val) => setBillFreq(val as RecurringBill['frequency'])}
+              options={FREQUENCY_OPTIONS}
+              className="min-w-0"
+            />
+            <div className="col-span-2 sm:col-span-4 min-w-0">
+              <CustomDatePicker
+                value={billDate}
+                onChange={setBillDate}
+                className="w-full"
+              />
+            </div>
             <button
               type="submit"
-              className="col-span-2 sm:col-span-1 h-9 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 pressable cursor-pointer"
+              className="col-span-2 sm:col-span-2 h-9 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 pressable cursor-pointer"
               style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -231,28 +234,25 @@ export const FinanceAutomationPanel: React.FC<FinanceAutomationPanelProps> = ({
               setBudgetAmt('');
               feedback.playClick();
             }}
-            className="grid grid-cols-3 gap-2"
+            className="grid grid-cols-2 sm:grid-cols-3 gap-2"
           >
-            <select
+            <CustomSelect
               value={budgetCat}
-              onChange={(e) => setBudgetCat(e.target.value)}
-              className="h-9 px-2 rounded-xl solid-input text-xs text-white focus:outline-none"
-            >
-              {BUDGET_CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+              onChange={setBudgetCat}
+              options={BUDGET_CATEGORIES}
+              className="min-w-0"
+            />
             <input
               type="number"
               min="1"
               placeholder={`Monthly cap (${currency})`}
               value={budgetAmt}
               onChange={(e) => setBudgetAmt(e.target.value)}
-              className="h-9 px-2.5 rounded-xl solid-input text-xs font-mono text-white placeholder-zinc-500 focus:outline-none"
+              className="h-9 px-2.5 rounded-xl solid-input text-xs font-mono text-white placeholder-zinc-500 focus:outline-none min-w-0"
             />
             <button
               type="submit"
-              className="h-9 rounded-xl text-xs font-semibold pressable cursor-pointer"
+              className="col-span-2 sm:col-span-1 h-9 rounded-xl text-xs font-semibold pressable cursor-pointer"
               style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-foreground, #ffffff)' }}
             >
               Set Cap

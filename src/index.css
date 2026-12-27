@@ -359,28 +359,28 @@
     --accent-foreground: #ffffff;
   }
 
-  /* Monochrome Pure & Titanium */
+  /* Monochrome Pure & Titanium (refined slate-gray separation, crisp contrast) */
   [data-theme="monochrome-pure"] {
-    --bg-canvas: #09090b;
-    --bg-card: #18181b;
-    --bg-card-hover: #27272a;
-    --bg-subtle: #121215;
-    --bg-input: #0e0e11;
-    --border-subtle: rgba(255, 255, 255, 0.08);
-    --border-card: rgba(255, 255, 255, 0.14);
-    --border-focus: rgba(255, 255, 255, 0.4);
-    --accent-primary: #f4f4f5;        /* Titanium White */
-    --accent-primary-hover: #ffffff;
-    --accent-secondary: #a1a1aa;      /* Zinc Mist */
+    --bg-canvas: #0b0b0e;
+    --bg-card: #1a1a1f;
+    --bg-card-hover: #25252c;
+    --bg-subtle: #141418;
+    --bg-input: #101014;
+    --border-subtle: rgba(255, 255, 255, 0.10);
+    --border-card: rgba(255, 255, 255, 0.16);
+    --border-focus: rgba(161, 161, 170, 0.55);
+    --accent-primary: #a1a1aa;        /* Titanium Gray */
+    --accent-primary-hover: #c4c4cc;
+    --accent-secondary: #8f8f99;      /* Zinc Mist */
     --accent-secondary-hover: #d4d4d8;
     --accent-success: #10b981;
-    --accent-highlight: #ffffff;
-    --text-primary: #fafafa;
-    --text-secondary: #a1a1aa;
-    --text-muted: #71717a;
-    --dock-bg: #141417;
+    --accent-highlight: #e4e4e7;
+    --text-primary: #f4f4f5;
+    --text-secondary: #b8b8c2;
+    --text-muted: #8a8a94;
+    --dock-bg: #16161a;
     --dock-border: rgba(255, 255, 255, 0.18);
-    --accent-foreground: #ffffff;
+    --accent-foreground: #09090b;
   }
 
   /* Warm Sandstone & Alabaster */
@@ -527,28 +527,28 @@
     --accent-foreground: #ffffff;
   }
 
-  /* Wabi-Sabi Charcoal & Rice Paper (Authentic Minimalist) */
+  /* Wabi-Sabi Charcoal & Stone Gray (high-contrast warm minimalist) */
   [data-theme="wabi-sabi"] {
-    --bg-canvas: #111112;
-    --bg-card: #1a1a1c;
-    --bg-card-hover: #242426;
-    --bg-subtle: #151517;
-    --bg-input: #0d0d0e;
-    --border-subtle: rgba(248, 246, 242, 0.08);
-    --border-card: rgba(248, 246, 242, 0.12);
-    --border-focus: rgba(232, 228, 220, 0.45);
-    --accent-primary: #e8e4dc;        /* Rice Paper Warm Ivory */
-    --accent-primary-hover: #f3efe7;
-    --accent-secondary: #969087;      /* River Pebble */
-    --accent-secondary-hover: #a8a299;
+    --bg-canvas: #121211;
+    --bg-card: #1d1c1b;
+    --bg-card-hover: #282725;
+    --bg-subtle: #171615;
+    --bg-input: #10100f;
+    --border-subtle: rgba(248, 246, 242, 0.10);
+    --border-card: rgba(248, 246, 242, 0.15);
+    --border-focus: rgba(163, 157, 147, 0.55);
+    --accent-primary: #a39d93;        /* Warm Stone Gray */
+    --accent-primary-hover: #b8b2a8;
+    --accent-secondary: #8c867d;      /* River Pebble */
+    --accent-secondary-hover: #aba59b;
     --accent-success: #6e8263;
-    --accent-highlight: #f8f6f2;      /* Porcelain */
-    --text-primary: #f8f6f2;
-    --text-secondary: #beb8ae;
-    --text-muted: #78736a;
-    --dock-bg: #161618;
+    --accent-highlight: #eae6df;      /* Soft Rice Paper */
+    --text-primary: #f5f3ef;
+    --text-secondary: #cbc5bb;
+    --text-muted: #938c82;
+    --dock-bg: #181716;
     --dock-border: rgba(232, 228, 220, 0.18);
-    --accent-foreground: #ffffff;
+    --accent-foreground: #111112;
   }
 
   /* Copenhagen Slate & Raw Linen (Danish Architectural Minimalist) */

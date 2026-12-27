@@ -607,10 +607,23 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     }
                 }
             }
+            boolean enabled = prefs.getBoolean(TaskifyPaymentParser.KEY_ENABLED, false);
+            boolean autoLog = prefs.getBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, false);
+            boolean notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled();
+            boolean serviceConnected = prefs.getBoolean(TaskifyPaymentParser.KEY_SERVICE_CONNECTED, false);
+            if (accessGranted && enabled && !serviceConnected) {
+                TaskifyPaymentListenerService.tryRequestRebind(context);
+            }
             JSObject res = new JSObject();
             res.put("accessGranted", accessGranted);
-            res.put("enabled", prefs.getBoolean(TaskifyPaymentParser.KEY_ENABLED, false));
-            res.put("autoLog", prefs.getBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, false));
+            res.put("notificationsAllowed", notificationsAllowed);
+            res.put("serviceConnected", serviceConnected);
+            res.put("enabled", enabled);
+            res.put("autoLog", autoLog);
+            res.put("lastEventPkg", prefs.getString(TaskifyPaymentParser.KEY_LAST_EVENT_PKG, ""));
+            res.put("lastEventTs", prefs.getLong(TaskifyPaymentParser.KEY_LAST_EVENT_TS, 0L));
+            res.put("lastDetectedSummary", prefs.getString(TaskifyPaymentParser.KEY_LAST_DETECTED_SUMMARY, ""));
+            res.put("lastDetectedTs", prefs.getLong(TaskifyPaymentParser.KEY_LAST_DETECTED_TS, 0L));
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to inspect notification access", e);
@@ -629,11 +642,55 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                     .putBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, autoLog)
                     .apply();
 
+            if (enabled) {
+                TaskifyPaymentListenerService.tryRequestRebind(context);
+            }
+
             JSObject res = new JSObject();
             res.put("success", true);
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to sync payment listener config", e);
+        }
+    }
+
+    @PluginMethod
+    public void sendTestPaymentNotification(PluginCall call) {
+        try {
+            Context context = getContext();
+            boolean posted = TaskifyPaymentListenerService.postTestNotification(context);
+            JSObject res = new JSObject();
+            res.put("success", posted);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to post test payment notification", e);
+        }
+    }
+
+    @PluginMethod
+    public void openAppNotificationSettings(PluginCall call) {
+        try {
+            Context context = getContext();
+            Activity activity = getActivity();
+            Intent intent = new Intent();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+            } else {
+                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + context.getPackageName()));
+            }
+            if (activity != null) {
+                activity.startActivity(intent);
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+            }
+            JSObject res = new JSObject();
+            res.put("success", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to open app notification settings", e);
         }
     }
 

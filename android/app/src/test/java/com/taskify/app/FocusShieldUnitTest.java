@@ -243,6 +243,32 @@ public class FocusShieldUnitTest {
                 "You paid \u20B9500 to Shop",
                 t0
         ));
+
+        // 5. Real UPI/bank payments with promo trailers & Vivo/OEM SMS packages MUST still be detected
+        TaskifyPaymentParser.ParsedPayment gpayScratch = TaskifyPaymentParser.parseTransaction(
+                "com.google.android.apps.nbu.paisa.user",
+                "Paid Chai Point",
+                "You paid \u20B9120 to Chai Point. You won a scratch card! Earn \u20B910 cashback.",
+                t0
+        );
+        assertNotNull(gpayScratch);
+        assertEquals(120.0d, gpayScratch.amount, 0.001d);
+        assertEquals("expense", gpayScratch.type);
+        assertEquals("Chai Point", gpayScratch.description);
+
+        TaskifyPaymentParser.ParsedPayment vivoSms = TaskifyPaymentParser.parseTransaction(
+                "com.vivo.message",
+                "AX-HDFCBK",
+                "Your A/c XX4321 debited by 750.00 on 27-12-26 at Swiggy. Reward points added.",
+                t0
+        );
+        assertNotNull(vivoSms);
+        assertEquals(750.0d, vivoSms.amount, 0.001d);
+        assertEquals("expense", vivoSms.type);
+        assertEquals("Swiggy", vivoSms.description);
+        assertTrue(TaskifyPaymentParser.isAllowlistedPackage("com.vivo.message"));
+        assertTrue(TaskifyPaymentParser.isAllowlistedPackage("com.example.hdfcbank.mobile"));
+        assertFalse(TaskifyPaymentParser.isAllowlistedPackage("com.taskify.app"));
     }
 
     @Test

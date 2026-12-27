@@ -178,7 +178,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             }}
           >
             {/* Quick Presets Bar */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
+            <div className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar pb-1 flex-wrap">
               {[
                 { label: 'Today', date: today },
                 { label: 'Tomorrow', date: tomorrow },

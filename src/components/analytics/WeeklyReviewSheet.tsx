@@ -59,18 +59,74 @@ const WeeklyReviewContent: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     });
   };
 
-  const handleDownload = () => {
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 3200);
+  };
+
+  const handleDownload = async () => {
     feedback.playClick();
     const dataUrl = buildImage();
-    if (!dataUrl) return;
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = `taskify-week-${summary.endDate}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setNotice('Image saved.');
-    setTimeout(() => setNotice(null), 2200);
+    if (!dataUrl) {
+      showNotice('Could not generate image.');
+      return;
+    }
+
+    const fileName = `taskify-week-${summary.endDate}.png`;
+
+    // Native Android/iOS: Chromium WebView ignores <a download>; write via Capacitor Filesystem
+    if (Capacitor.isNativePlatform()) {
+      const base64 = dataUrl.split(',')[1];
+      try {
+        await Filesystem.writeFile({
+          path: `Taskify/${fileName}`,
+          data: base64,
+          directory: Directory.Documents,
+          recursive: true,
+        });
+        feedback.playSuccessChime();
+        showNotice(`Saved to Documents/Taskify/${fileName}`);
+        return;
+      } catch {
+        // Scoped storage fallback: cache + system Share sheet ("Save to device")
+        try {
+          const cached = await Filesystem.writeFile({
+            path: fileName,
+            data: base64,
+            directory: Directory.Cache,
+            recursive: true,
+          });
+          await Share.share({
+            title: 'Save Weekly Recap',
+            text: fileName,
+            url: cached.uri,
+          });
+          showNotice('Choose "Save" or "Files" in the sheet.');
+          return;
+        } catch {
+          showNotice('Could not save image. Check storage access.');
+          return;
+        }
+      }
+    }
+
+    // Desktop / Web: Blob URL download is reliable across Chrome, Safari, Edge, and Electron
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      feedback.playSuccessChime();
+      showNotice('Image saved.');
+    } catch {
+      showNotice('Could not save image.');
+    }
   };
 
   const handleShare = async () => {

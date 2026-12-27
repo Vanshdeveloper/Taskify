@@ -155,41 +155,49 @@ export function renderWeeklyCardPngDataUrl(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Background
+  // Clean flat matte editorial background (zero radial gradients)
   ctx.fillStyle = bgCanvas;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle top accent wash
-  const grad = ctx.createRadialGradient(540, 0, 40, 540, 0, 760);
-  grad.addColorStop(0, `${accent}33`);
-  grad.addColorStop(1, 'transparent');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, 820);
+  // Subtle solid top accent bar & crisp inset frame
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, canvas.width, 10);
 
-  // Header wordmark + dot
+  drawRoundedRect(ctx, 40, 48, canvas.width - 80, canvas.height - 96, 40);
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Header wordmark + dot (left) and date range (right)
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Taskify', 88, 128);
+  ctx.font = '800 40px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Taskify', 88, 134);
   const w = ctx.measureText('Taskify').width;
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.arc(88 + w + 18, 114, 9, 0, Math.PI * 2);
+  ctx.arc(88 + w + 18, 121, 8, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = '#a1a1aa';
-  ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(summary.rangeLabel, 88, 186);
+  ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(summary.rangeLabel, canvas.width - 88, 132);
+  ctx.textAlign = 'left';
 
-  // Title
+  // Editorial Title & Hairline
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 72px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Weekly Recap', 88, 292);
+  ctx.font = '800 74px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText('Weekly Recap', 88, 256);
 
-  ctx.fillStyle = '#d4d4d8';
-  ctx.font = '500 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(userName || 'My week', 88, 344);
+  ctx.fillStyle = '#a1a1aa';
+  ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillText(userName || 'My week', 88, 308);
 
-  // 2x2 Metric Tiles
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillRect(88, 356, canvas.width - 176, 2);
+
+  // 2x2 Flat Matte Metric Tiles
   const tiles = [
     { label: 'TASKS DONE', value: String(summary.tasksCompleted), sub: `${summary.carryOverTasks} open` },
     { label: 'FOCUS TIME', value: summary.focusFormatted, sub: `${summary.completedFocusSessions} sessions` },
@@ -204,40 +212,46 @@ export function renderWeeklyCardPngDataUrl(params: {
     const col = i % 2;
     const row = Math.floor(i / 2);
     const x = 88 + col * (tileW + gap);
-    const y = 420 + row * (tileH + gap);
+    const y = 404 + row * (tileH + gap);
 
-    drawRoundedRect(ctx, x, y, tileW, tileH, 36);
+    drawRoundedRect(ctx, x, y, tileW, tileH, 32);
     ctx.fillStyle = bgCard;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#a1a1aa';
-    ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(tile.label, x + 36, y + 62);
-
-    ctx.fillStyle = i === 1 ? accent : '#ffffff';
-    ctx.font = '800 68px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(tile.value, x + 36, y + 162);
+    if (i === 1) {
+      ctx.fillStyle = accent;
+      drawRoundedRect(ctx, x + 36, y + 40, 36, 6, 3);
+      ctx.fill();
+    }
 
     ctx.fillStyle = '#a1a1aa';
-    ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(tile.sub, x + 36, y + 216);
+    ctx.font = '600 21px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(tile.label, x + 36, y + (i === 1 ? 82 : 66));
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 70px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(tile.value, x + 36, y + 170);
+
+    ctx.fillStyle = '#a1a1aa';
+    ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(tile.sub, x + 36, y + 220);
   });
 
   // Top Paused Apps strip
-  const stripY = 420 + 2 * (tileH + gap) + 12;
-  drawRoundedRect(ctx, 88, stripY, 904, 176, 32);
+  const stripY = 404 + 2 * (tileH + gap) + 12;
+  drawRoundedRect(ctx, 88, stripY, 904, 184, 32);
   ctx.fillStyle = bgCard;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.fillStyle = '#a1a1aa';
-  ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('DISTRACTIONS PAUSED', 124, stripY + 58);
+  ctx.font = '600 21px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText('DISTRACTIONS PAUSED', 124, stripY + 60);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -247,12 +261,14 @@ export function renderWeeklyCardPngDataUrl(params: {
       : summary.totalBlocks > 0
       ? `${summary.totalBlocks} paused this week`
       : 'No distracting apps opened during focus';
-  ctx.fillText(pausedLine.slice(0, 48), 124, stripY + 120);
+  ctx.fillText(pausedLine.slice(0, 48), 124, stripY + 124);
 
-  // Subtle footer
+  // Clean centered footer
   ctx.fillStyle = '#71717a';
-  ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Made locally on device with Taskify', 88, 1278);
+  ctx.font = '500 23px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('Made locally on device with Taskify', canvas.width / 2, 1258);
+  ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/png');
 }

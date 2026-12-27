@@ -9,24 +9,27 @@
 export const FLUID_SPRINGS = {
   modal: {
     type: 'spring' as const,
-    damping: 38,
-    stiffness: 410,
+    damping: 36,
+    stiffness: 320,
+    mass: 0.92,
     bounce: 0,
-    duration: 0.28,
+    duration: 0.36,
   },
   sheet: {
     type: 'spring' as const,
-    damping: 36,
-    stiffness: 390,
+    damping: 38,
+    stiffness: 310,
+    mass: 0.95,
     bounce: 0,
-    duration: 0.28,
+    duration: 0.38,
   },
   snappy: {
     type: 'spring' as const,
-    damping: 30,
-    stiffness: 430,
+    damping: 32,
+    stiffness: 360,
+    mass: 0.8,
     bounce: 0,
-    duration: 0.24,
+    duration: 0.28,
   },
 } as const;
 
@@ -74,28 +77,30 @@ export const SPRING_DOCK_LIQUID = {
 
 /**
  * Unified Taskify Signature Transitions (Strictly GPU Transform/Opacity Only)
- * Engineered for low-end mobile WebViews: brisk response, zero layout thrash, zero 3D perspective overhead.
+ * Tuned to calm iOS presentation pacing: cubic-bezier(0.32, 0.72, 0, 1) with zero jitter or layout thrash.
  */
+export const IOS_EASE = [0.32, 0.72, 0, 1] as const;
+
 export const SIGNATURE_TRANSITIONS = {
   cardStack: {
     type: 'tween' as const,
-    duration: 0.2,
-    ease: [0.22, 1, 0.36, 1] as const,
+    duration: 0.32,
+    ease: IOS_EASE,
   },
   sheet: {
     type: 'tween' as const,
-    duration: 0.2,
-    ease: [0.22, 1, 0.36, 1] as const,
+    duration: 0.38,
+    ease: IOS_EASE,
   },
   overlay: {
     type: 'tween' as const,
-    duration: 0.16,
-    ease: [0.22, 1, 0.36, 1] as const,
+    duration: 0.28,
+    ease: IOS_EASE,
   },
   micro: {
     type: 'tween' as const,
-    duration: 0.18,
-    ease: [0.22, 1, 0.36, 1] as const,
+    duration: 0.24,
+    ease: IOS_EASE,
   },
 } as const;
 

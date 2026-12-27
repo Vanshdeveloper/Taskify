@@ -207,7 +207,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
           >
             {/* Quick Presets Bar */}
             <div
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 scroll-smooth"
+              className="flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 scroll-smooth flex-wrap"
               style={{ touchAction: 'pan-x' }}
               onWheel={(e) => {
                 if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;

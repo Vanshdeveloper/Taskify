@@ -124,13 +124,13 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       }
       trackRef.current.style.willChange = 'transform';
       trackRef.current.style.transition = isPerformanceTier
-        ? 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)'
-        : 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1)';
+        ? 'transform 0.3s cubic-bezier(0.32, 0.72, 0, 1)'
+        : 'transform 0.34s cubic-bezier(0.32, 0.72, 0, 1)';
       trackRef.current.style.transform = `translate3d(-${activeSlideIndex * 100}%, 0, 0)`;
       if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
       transitionSafetyTimerRef.current = setTimeout(() => {
         if (trackRef.current) trackRef.current.style.willChange = 'auto';
-      }, 240);
+      }, 390);
     }
   }, [activeSlideIndex, currentSlideTab, isPerformanceTier, mountedTabs]);
 
@@ -262,10 +262,10 @@ export const LiquidTabViewport: React.FC<LiquidTabViewportProps> = ({ openSearch
       // Mark that a swipe transition is running so useEffect won't reset/restart it
       isSwipeTransitioning.current = true;
 
-      // Continuous butter-smooth GPU settle scaled by release speed.
+      // Continuous butter-smooth iOS-paced GPU settle scaled by release speed.
       // Defer React setActiveTab until the CSS transform completes so ZERO React reconciliation blocks mid-flight!
-      const duration = Math.max(0.18, Math.min(0.25, 0.24 - Math.abs(velocity) / 10000));
-      const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+      const duration = Math.max(0.28, Math.min(0.36, 0.35 - Math.abs(velocity) / 14000));
+      const easing = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
       // Settle flat 2D track cleanly into resting position
       trackRef.current.style.willChange = 'transform';

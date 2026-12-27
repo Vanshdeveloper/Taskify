@@ -35,12 +35,13 @@ export const ThemeStudio: React.FC = () => {
       {/* 1. Category Filter Tabs */}
       <div
         data-no-swipe="true"
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 no-tab-swipe"
+        className="overflow-x-auto no-scrollbar py-1 no-tab-swipe"
         style={{ touchAction: 'pan-x' }}
         onWheel={(e) => {
           if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
         }}
       >
+        <div className="flex items-center justify-center gap-2 mx-auto w-fit min-w-min">
         {categories.map((tab) => {
           const isSel = activeCategory === tab.id;
           return (
@@ -66,6 +67,7 @@ export const ThemeStudio: React.FC = () => {
             </button>
           );
         })}
+        </div>
       </div>
 
       {/* 2. Theme Cards Grid (Clean: Name, Swatches, Checkmark — zero marketing prose) */}

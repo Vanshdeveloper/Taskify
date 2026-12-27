@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -13,6 +14,8 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONObject;
 
 /**
@@ -31,6 +34,35 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
     public static final String AUTO_CHANNEL_ID = "taskify_payment_auto";
     private static final int NOTIF_ID_BASE = 45000;
     private static final int NOTIF_ID_RANGE = 400;
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        try {
+            SharedPreferences prefs = getApplicationContext()
+                    .getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putBoolean(TaskifyPaymentParser.KEY_SERVICE_CONNECTED, true).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        try {
+            SharedPreferences prefs = getApplicationContext()
+                    .getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putBoolean(TaskifyPaymentParser.KEY_SERVICE_CONNECTED, false).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void tryRequestRebind(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            NotificationListenerService.requestRebind(
+                    new ComponentName(context.getApplicationContext(), TaskifyPaymentListenerService.class)
+            );
+        } catch (Throwable ignored) {}
+    }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -57,17 +89,44 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
             Bundle extras = notif.extras;
             if (extras == null) return;
 
+            long nowWall = System.currentTimeMillis();
+            prefs.edit()
+                    .putBoolean(TaskifyPaymentParser.KEY_SERVICE_CONNECTED, true)
+                    .putString(TaskifyPaymentParser.KEY_LAST_EVENT_PKG, pkg)
+                    .putLong(TaskifyPaymentParser.KEY_LAST_EVENT_TS, nowWall)
+                    .apply();
+
             CharSequence titleCs = extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence textCs = extras.getCharSequence(Notification.EXTRA_TEXT);
             CharSequence bigTextCs = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            CharSequence subTextCs = extras.getCharSequence(Notification.EXTRA_SUB_TEXT);
+            CharSequence[] textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
 
             String title = titleCs != null ? titleCs.toString() : "";
             String shortText = textCs != null ? textCs.toString() : "";
             String bigText = bigTextCs != null ? bigTextCs.toString() : "";
-            String body = bigText.length() > shortText.length() ? bigText : shortText;
+            String subText = subTextCs != null ? subTextCs.toString() : "";
+            String primaryBody = bigText.length() > shortText.length() ? bigText : shortText;
+            if (!subText.isEmpty() && !primaryBody.contains(subText)) {
+                primaryBody = primaryBody + " " + subText;
+            }
 
-            long nowWall = System.currentTimeMillis();
-            TaskifyPaymentParser.ParsedPayment parsed = TaskifyPaymentParser.parseTransaction(pkg, title, body, nowWall);
+            List<String> candidates = new ArrayList<>();
+            candidates.add(primaryBody);
+            if (textLines != null) {
+                for (int i = textLines.length - 1; i >= 0; i--) {
+                    CharSequence line = textLines[i];
+                    if (line != null && line.length() > 0) {
+                        candidates.add(line.toString());
+                    }
+                }
+            }
+
+            TaskifyPaymentParser.ParsedPayment parsed = null;
+            for (String candidate : candidates) {
+                parsed = TaskifyPaymentParser.parseTransaction(pkg, title, candidate, nowWall);
+                if (parsed != null) break;
+            }
             if (parsed == null) return;
 
             String txId;
@@ -84,9 +143,12 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
                 autoLog = prefs.getBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, false);
                 currency = prefs.getString("currency", "\u20B9");
                 txId = "tx-pay-" + nowWall + "-" + Math.abs((pkg + parsed.description + parsed.amount).hashCode() % 10000);
+                String summary = TaskifyPaymentParser.formatConfirmTitle(parsed, currency);
 
                 SharedPreferences.Editor editor = prefs.edit()
-                        .putString(TaskifyPaymentParser.KEY_RECENT_FINGERPRINTS, updatedRecent);
+                        .putString(TaskifyPaymentParser.KEY_RECENT_FINGERPRINTS, updatedRecent)
+                        .putString(TaskifyPaymentParser.KEY_LAST_DETECTED_SUMMARY, summary)
+                        .putLong(TaskifyPaymentParser.KEY_LAST_DETECTED_TS, nowWall);
 
                 if (autoLog) {
                     String existingActions = prefs.getString(TaskifyPaymentParser.KEY_PENDING_ACTIONS, "[]");
@@ -112,6 +174,23 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
                 postConfirmNotification(appCtx, txId, parsed, currency);
             }
         } catch (Throwable ignored) {}
+    }
+
+    public static boolean postTestNotification(Context context) {
+        if (context == null) return false;
+        Context appCtx = context.getApplicationContext();
+        SharedPreferences prefs = appCtx.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+        String currency = prefs.getString("currency", "\u20B9");
+        long nowWall = System.currentTimeMillis();
+        TaskifyPaymentParser.ParsedPayment sample = TaskifyPaymentParser.parseTransaction(
+                "com.google.android.apps.nbu.paisa.user",
+                "Test payment",
+                "You paid " + currency + "120 to Test Coffee via UPI",
+                nowWall
+        );
+        if (sample == null) return false;
+        String txId = "tx-pay-test-" + nowWall;
+        return postConfirmNotification(appCtx, txId, sample, currency);
     }
 
     private static void ensureChannels(Context context) {
@@ -144,7 +223,7 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
         } catch (Throwable ignored) {}
     }
 
-    private static void postConfirmNotification(
+    private static boolean postConfirmNotification(
             Context context,
             String txId,
             TaskifyPaymentParser.ParsedPayment parsed,
@@ -195,10 +274,10 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
                 .addAction(0, "Add to Finance", addPending)
                 .addAction(0, "Ignore", ignorePending);
 
-        notifySafely(context, notifId, builder.build());
+        return notifySafely(context, notifId, builder.build());
     }
 
-    private static void postAutoLoggedNotification(
+    private static boolean postAutoLoggedNotification(
             Context context,
             String txId,
             TaskifyPaymentParser.ParsedPayment parsed,
@@ -234,16 +313,18 @@ public class TaskifyPaymentListenerService extends NotificationListenerService {
                 .setContentIntent(contentPending)
                 .addAction(0, "Undo", undoPending);
 
-        notifySafely(context, notifId, builder.build());
+        return notifySafely(context, notifId, builder.build());
     }
 
-    private static void notifySafely(Context context, int notifId, Notification notification) {
+    private static boolean notifySafely(Context context, int notifId, Notification notification) {
         try {
             NotificationManagerCompat nm = NotificationManagerCompat.from(context);
             if (nm.areNotificationsEnabled()) {
                 nm.notify(notifId, notification);
+                return true;
             }
         } catch (SecurityException ignored) {
         } catch (Throwable ignored) {}
+        return false;
     }
 }
