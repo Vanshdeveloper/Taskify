@@ -3,10 +3,10 @@
     <item android:id="@android:id/background">
         <shape
             android:shape="ring"
-            android:innerRadius="24dp"
-            android:thickness="4dp"
+            android:innerRadius="28dp"
+            android:thickness="3.5dp"
             android:useLevel="false">
-            <solid android:color="#2038BDF8" />
+            <solid android:color="#24FFFFFF" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
@@ -17,14 +17,10 @@
             android:pivotY="50%">
             <shape
                 android:shape="ring"
-                android:innerRadius="24dp"
-                android:thickness="4dp"
+                android:innerRadius="28dp"
+                android:thickness="3.5dp"
                 android:useLevel="true">
-                <gradient
-                    android:startColor="#00E5FF"
-                    android:endColor="#0284C7"
-                    android:type="sweep"
-                    android:useLevel="false" />
+                <solid android:color="#F4F4F5" />
             </shape>
         </rotate>
     </item>

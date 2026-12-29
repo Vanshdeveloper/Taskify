@@ -215,13 +215,16 @@ public class TaskifyTimerWidgetProvider extends AppWidgetProvider {
 
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.taskify_timer_widget);
 
-            // 1. Preset chip states
+            // 1. Preset chip states (monochrome Apple-style active white pill vs quiet dark text)
             views.setInt(R.id.btn_preset_15, "setBackgroundResource",
                     preset == 15 ? R.drawable.taskify_timer_chip_active_bg : R.drawable.taskify_timer_chip_bg);
+            views.setTextColor(R.id.btn_preset_15, preset == 15 ? 0xFF0D0D10 : 0xFFB4B4BE);
             views.setInt(R.id.btn_preset_25, "setBackgroundResource",
                     preset == 25 ? R.drawable.taskify_timer_chip_active_bg : R.drawable.taskify_timer_chip_bg);
+            views.setTextColor(R.id.btn_preset_25, preset == 25 ? 0xFF0D0D10 : 0xFFB4B4BE);
             views.setInt(R.id.btn_preset_50, "setBackgroundResource",
                     preset == 50 ? R.drawable.taskify_timer_chip_active_bg : R.drawable.taskify_timer_chip_bg);
+            views.setTextColor(R.id.btn_preset_50, preset == 50 ? 0xFF0D0D10 : 0xFFB4B4BE);
 
             // 2. Responsive circular progress ring (0 to 100%)
             int totalSec = prefs.getInt("timer_total_duration_sec", Math.max(1, preset * 60));

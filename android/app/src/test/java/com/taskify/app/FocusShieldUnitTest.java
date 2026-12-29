@@ -123,17 +123,20 @@ public class FocusShieldUnitTest {
 
     @Test
     public void nativeHapticScalingClampsPulseAndAmplitudeSafely() {
-        assertEquals(18, TaskifyNativeWidgetPlugin.clampHapticPulseMs(4));
+        assertEquals(28, TaskifyNativeWidgetPlugin.clampHapticPulseMs(4));
         assertEquals(65, TaskifyNativeWidgetPlugin.clampHapticPulseMs(65));
         assertEquals(140, TaskifyNativeWidgetPlugin.clampHapticPulseMs(500));
 
         assertEquals(android.os.VibrationEffect.DEFAULT_AMPLITUDE,
                 TaskifyNativeWidgetPlugin.computeHapticAmplitude(80, false));
         assertEquals(0, TaskifyNativeWidgetPlugin.computeHapticAmplitude(0, true));
-        assertEquals(134, TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
-        assertTrue(TaskifyNativeWidgetPlugin.computeHapticAmplitude(70, true)
+        assertEquals(158, TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
+        assertTrue(TaskifyNativeWidgetPlugin.computeHapticAmplitude(50, true)
                 > TaskifyNativeWidgetPlugin.computeHapticAmplitude(10, true));
-        assertEquals(255, TaskifyNativeWidgetPlugin.computeHapticAmplitude(100, true));
+        assertEquals(android.os.VibrationEffect.DEFAULT_AMPLITUDE,
+                TaskifyNativeWidgetPlugin.computeHapticAmplitude(70, true));
+        assertEquals(android.os.VibrationEffect.DEFAULT_AMPLITUDE,
+                TaskifyNativeWidgetPlugin.computeHapticAmplitude(100, true));
     }
 
     @Test

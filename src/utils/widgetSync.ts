@@ -89,7 +89,8 @@ export interface NativeWidgetBridge {
   }>;
   getFocusPermissionStatus?(): Promise<FocusPermissionStatus>;
   openFocusPermissionSettings?(options: { permission: 'usage' | 'overlay' }): Promise<{ success: boolean }>;
-  requestAddQuickSettingsTile?(): Promise<{ supported: boolean; status: string }>;
+  requestAddQuickSettingsTile?(): Promise<{ supported: boolean; status: string; code?: number; reason?: string }>;
+  setAppIconTheme?(options: { iconKey: string }): Promise<{ success: boolean; iconKey?: string; changed?: boolean }>;
   getPaymentListenerStatus?(): Promise<PaymentListenerStatus>;
   syncPaymentListenerConfig?(options: { enabled: boolean; autoLog: boolean }): Promise<{ success: boolean }>;
   openNotificationAccessSettings?(): Promise<{ success: boolean }>;
@@ -750,7 +751,12 @@ export async function openFocusPermissionSettingsSafe(permission: 'usage' | 'ove
   return false;
 }
 
-export async function requestAddQuickSettingsTileSafe(): Promise<{ supported: boolean; status: string }> {
+export async function requestAddQuickSettingsTileSafe(): Promise<{
+  supported: boolean;
+  status: string;
+  code?: number;
+  reason?: string;
+}> {
   if (
     Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
     typeof TaskifyNativeWidget.requestAddQuickSettingsTile === 'function'
@@ -762,6 +768,23 @@ export async function requestAddQuickSettingsTileSafe(): Promise<{ supported: bo
     }
   }
   return { supported: false, status: 'unavailable' };
+}
+
+export async function setNativeAppIconThemeSafe(iconKey: string): Promise<boolean> {
+  if (
+    Capacitor.isNativePlatform() &&
+    Capacitor.getPlatform() === 'android' &&
+    Capacitor.isPluginAvailable('TaskifyNativeWidget') &&
+    typeof TaskifyNativeWidget.setAppIconTheme === 'function'
+  ) {
+    try {
+      const res = await TaskifyNativeWidget.setAppIconTheme({ iconKey });
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export async function getPaymentListenerStatusSafe(): Promise<PaymentListenerStatus> {

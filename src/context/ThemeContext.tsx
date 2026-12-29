@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { SurfaceMaterial } from '../types';
+import { setNativeAppIconThemeSafe } from '../utils/widgetSync';
 
 export interface ThemeDefinition {
   id: string;
@@ -192,9 +193,90 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     description: 'Abyssal deep sea navy: Oceanic void, bioluminescent marine cyan, sky azure, and pure foam.',
     colors: ['#080e18', '#22d3ee', '#38bdf8', '#f0fdfa'],
   },
+  // New curated palettes
+  {
+    id: 'sunset-coral',
+    name: 'Sunset Coral & Plum',
+    category: 'soft',
+    description: 'Warm twilight plum canvas, muted terracotta coral, soft gold, and blush ivory.',
+    colors: ['#140d10', '#c9433a', '#fbbf24', '#fff5f5'],
+  },
+  {
+    id: 'matcha-espresso',
+    name: 'Matcha Espresso & Oat',
+    category: 'soft',
+    description: 'Earthy dark roast canvas, deep olive matcha, toasted oat latte, and warm parchment.',
+    colors: ['#11130e', '#556f2d', '#c99870', '#f7f6ee'],
+  },
+  {
+    id: 'rosewood-gold',
+    name: 'Rosewood & Champagne',
+    category: 'aesthetic',
+    description: 'Refined dusk rosewood, velvet berry mauve, soft champagne gold, and pearl white.',
+    colors: ['#140c0f', '#a84760', '#e8c48b', '#fdf6f7'],
+  },
+  {
+    id: 'arctic-violet',
+    name: 'Arctic Violet & Ice',
+    category: 'aesthetic',
+    description: 'Deep indigo twilight, electric iris violet, glacial sky blue, and frost white.',
+    colors: ['#0d0f1a', '#5254d9', '#38bdf8', '#f4f6ff'],
+  },
+  {
+    id: 'graphite-cobalt',
+    name: 'Graphite & Electric Cobalt',
+    category: 'minimalist',
+    description: 'Swiss graphite slate, precision studio cobalt, cool steel, and crisp white.',
+    colors: ['#0c0d11', '#2f60cc', '#94a3b8', '#f3f6fb'],
+  },
+  {
+    id: 'crimson-noir',
+    name: 'Crimson Noir & Ember',
+    category: 'dark',
+    description: 'Deep pitch obsidian, architectural crimson red, ember orange, and pure white.',
+    colors: ['#090608', '#c82323', '#f97316', '#fafafa'],
+  },
 ];
 
 export const ALL_THEMES: ThemeDefinition[] = PRESET_THEMES;
+
+export const THEME_ICON_MAP: Record<string, string> = {
+  'espresso-terracotta': 'espresso',
+  'peach-cashmere': 'espresso',
+  'oat-clay': 'espresso',
+  'honey-bergamot': 'gold',
+  'cinnamon-pecan': 'espresso',
+  'amber-dune': 'gold',
+  'kyoto-matcha': 'emerald',
+  'pistachio-cream': 'emerald',
+  'forest-rose': 'emerald',
+  'matcha-latte': 'emerald',
+  'matcha-espresso': 'emerald',
+  'smoked-eucalyptus': 'emerald',
+  'sage-studio': 'emerald',
+  'lavender-mist': 'lavender',
+  'tokyo-neon': 'lavender',
+  'arctic-violet': 'lavender',
+  'cherry-blossom': 'sakura',
+  'velvet-burgundy': 'sakura',
+  'rosewood-gold': 'sakura',
+  'nordic-frost': 'ocean',
+  'cloud-nine': 'ocean',
+  'midnight-ocean': 'ocean',
+  'obsidian-pure': 'cobalt',
+  'graphite-cobalt': 'cobalt',
+  'monochrome-pure': 'mono',
+  'wabi-sabi': 'mono',
+  'copenhagen-slate': 'mono',
+  'warm-sandstone': 'sand',
+  'bauhaus-umber': 'sand',
+  'sunset-coral': 'crimson',
+  'crimson-noir': 'crimson',
+};
+
+export function getAndroidIconKeyForTheme(themeId: string): string {
+  return THEME_ICON_MAP[themeId] || 'espresso';
+}
 
 interface ThemeContextType {
   theme: string;
@@ -246,6 +328,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // Ignore storage quotas / disabled storage
       }
     }
+    void setNativeAppIconThemeSafe(getAndroidIconKeyForTheme(themeId));
   };
 
   const applySurfaceToDOM = () => {

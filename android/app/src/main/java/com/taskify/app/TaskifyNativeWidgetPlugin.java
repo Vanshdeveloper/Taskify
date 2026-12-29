@@ -32,6 +32,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -750,53 +751,195 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         }
     }
 
+    private static final String[] APP_ICON_ALIASES = new String[]{
+            "espresso",
+            "emerald",
+            "lavender",
+            "sakura",
+            "ocean",
+            "cobalt",
+            "gold",
+            "mono",
+            "crimson",
+            "sand"
+    };
+
+    private static String iconAliasClassName(String pkg, String iconKey) {
+        String key = (iconKey == null || iconKey.trim().isEmpty()) ? "espresso" : iconKey.trim().toLowerCase();
+        switch (key) {
+            case "emerald": return pkg + ".IconEmerald";
+            case "lavender": return pkg + ".IconLavender";
+            case "sakura": return pkg + ".IconSakura";
+            case "ocean": return pkg + ".IconOcean";
+            case "cobalt": return pkg + ".IconCobalt";
+            case "gold": return pkg + ".IconGold";
+            case "mono": return pkg + ".IconMono";
+            case "crimson": return pkg + ".IconCrimson";
+            case "sand": return pkg + ".IconSand";
+            case "espresso":
+            default:
+                return pkg + ".IconEspresso";
+        }
+    }
+
+    @PluginMethod
+    public void setAppIconTheme(PluginCall call) {
+        String requested = call.getString("iconKey", "espresso");
+        String targetKey = "espresso";
+        if (requested != null) {
+            String normalized = requested.trim().toLowerCase();
+            for (String candidate : APP_ICON_ALIASES) {
+                if (candidate.equals(normalized)) {
+                    targetKey = candidate;
+                    break;
+                }
+            }
+        }
+
+        try {
+            Context context = getContext();
+            String pkg = context.getPackageName();
+            PackageManager pm = context.getPackageManager();
+            String targetClass = iconAliasClassName(pkg, targetKey);
+            ComponentName targetComponent = new ComponentName(pkg, targetClass);
+
+            int currentState = pm.getComponentEnabledSetting(targetComponent);
+            boolean alreadyTargetEnabled = (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+                    || ("espresso".equals(targetKey) && currentState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
+
+            boolean anyOtherEnabled = false;
+            for (String key : APP_ICON_ALIASES) {
+                if (key.equals(targetKey)) continue;
+                int state = pm.getComponentEnabledSetting(new ComponentName(pkg, iconAliasClassName(pkg, key)));
+                if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        || ("espresso".equals(key) && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)) {
+                    anyOtherEnabled = true;
+                    break;
+                }
+            }
+
+            if (alreadyTargetEnabled && !anyOtherEnabled) {
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("iconKey", targetKey);
+                res.put("changed", false);
+                call.resolve(res);
+                return;
+            }
+
+            // Enable target alias FIRST so launcher always has a valid entry point
+            pm.setComponentEnabledSetting(
+                    targetComponent,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+            );
+
+            // Disable all other icon aliases safely without killing the running process
+            for (String key : APP_ICON_ALIASES) {
+                if (key.equals(targetKey)) continue;
+                ComponentName other = new ComponentName(pkg, iconAliasClassName(pkg, key));
+                int state = pm.getComponentEnabledSetting(other);
+                if (state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                    pm.setComponentEnabledSetting(
+                            other,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                    );
+                }
+            }
+
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putString("active_icon_alias", targetKey).apply();
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            res.put("iconKey", targetKey);
+            res.put("changed", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to switch app icon", e);
+        }
+    }
+
     @PluginMethod
     public void requestAddQuickSettingsTile(final PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             JSObject res = new JSObject();
             res.put("supported", false);
-            res.put("status", "manual");
+            res.put("status", "unsupported");
+            res.put("reason", "android_below_13");
             call.resolve(res);
             return;
         }
 
-        try {
-            Context context = getContext();
-            StatusBarManager statusBarManager = context.getSystemService(StatusBarManager.class);
-            if (statusBarManager == null) {
-                JSObject res = new JSObject();
-                res.put("supported", false);
-                res.put("status", "unavailable");
-                call.resolve(res);
-                return;
-            }
-
-            statusBarManager.requestAddTileService(
-                    new ComponentName(context, TaskifyFocusTileService.class),
-                    context.getString(R.string.qs_focus_tile_label),
-                    Icon.createWithResource(context, R.drawable.ic_qs_focus_shield),
-                    Executors.newSingleThreadExecutor(),
-                    new Consumer<Integer>() {
-                        @Override
-                        public void accept(Integer resultCode) {
-                            JSObject res = new JSObject();
-                            res.put("supported", true);
-                            if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
-                                res.put("status", "added");
-                            } else if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
-                                res.put("status", "already_added");
-                            } else {
-                                res.put("status", "declined");
-                            }
-                            call.resolve(res);
-                        }
+        final Activity activity = getActivity();
+        final Context hostContext = (activity != null) ? activity : getContext();
+        final Runnable invokePin = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    StatusBarManager statusBarManager = hostContext.getSystemService(StatusBarManager.class);
+                    if (statusBarManager == null) {
+                        JSObject res = new JSObject();
+                        res.put("supported", false);
+                        res.put("status", "error_service");
+                        call.resolve(res);
+                        return;
                     }
-            );
-        } catch (Exception e) {
-            JSObject res = new JSObject();
-            res.put("supported", false);
-            res.put("status", "manual");
-            call.resolve(res);
+
+                    ComponentName component = new ComponentName(hostContext.getPackageName(), TaskifyFocusTileService.class.getName());
+                    Icon icon = Icon.createWithResource(hostContext, R.drawable.ic_qs_focus_shield);
+                    CharSequence label = hostContext.getString(R.string.qs_focus_tile_label);
+
+                    statusBarManager.requestAddTileService(
+                            component,
+                            label,
+                            icon,
+                            ContextCompat.getMainExecutor(hostContext),
+                            new Consumer<Integer>() {
+                                @Override
+                                public void accept(Integer resultCode) {
+                                    int code = resultCode != null ? resultCode : -1;
+                                    JSObject res = new JSObject();
+                                    res.put("supported", true);
+                                    res.put("code", code);
+                                    if (code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
+                                        res.put("status", "added");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                        res.put("status", "already_added");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED) {
+                                        res.put("status", "declined");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_ERROR_REQUEST_IN_PROGRESS) {
+                                        res.put("status", "error_in_progress");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_ERROR_BAD_COMPONENT
+                                            || code == StatusBarManager.TILE_ADD_REQUEST_ERROR_MISMATCHED_PACKAGE) {
+                                        res.put("status", "error_component");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_ERROR_NO_STATUS_BAR_SERVICE
+                                            || code == StatusBarManager.TILE_ADD_REQUEST_ERROR_APP_NOT_IN_FOREGROUND) {
+                                        res.put("status", "error_service");
+                                    } else if (code == StatusBarManager.TILE_ADD_REQUEST_ERROR_NOT_CURRENT_USER) {
+                                        res.put("status", "error_user");
+                                    } else {
+                                        res.put("status", "error");
+                                    }
+                                    call.resolve(res);
+                                }
+                            }
+                    );
+                } catch (Exception e) {
+                    JSObject res = new JSObject();
+                    res.put("supported", false);
+                    res.put("status", "error");
+                    res.put("reason", e.getClass().getSimpleName() + ": " + e.getMessage());
+                    call.resolve(res);
+                }
+            }
+        };
+
+        if (activity != null) {
+            activity.runOnUiThread(invokePin);
+        } else {
+            invokePin.run();
         }
     }
 
@@ -1044,7 +1187,7 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
     }
 
     public static int clampHapticPulseMs(int rawMs) {
-        return Math.max(18, Math.min(140, rawMs));
+        return Math.max(28, Math.min(140, rawMs));
     }
 
     public static int computeHapticAmplitude(int intensityPct, boolean hasAmplitudeControl) {
@@ -1053,14 +1196,17 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         }
         int clamped = Math.max(0, Math.min(100, intensityPct));
         if (clamped == 0) return 0;
-        // Start above 120/255 so budget ERM/linear actuators always spin up cleanly even at low slider settings
-        return Math.max(120, Math.min(255, Math.round(120.0f + (clamped / 100.0f) * 135.0f)));
+        if (clamped >= 65) {
+            return VibrationEffect.DEFAULT_AMPLITUDE;
+        }
+        // Start above 140/255 so budget ERM/linear actuators always spin up cleanly even at lower slider values
+        return Math.max(140, Math.min(255, Math.round(140.0f + (clamped / 65.0f) * 115.0f)));
     }
 
     @PluginMethod
     public void triggerHaptic(PluginCall call) {
         String type = call.getString("type", "click");
-        int pulseMs = clampHapticPulseMs(call.getInt("pulseMs", 40));
+        int pulseMs = clampHapticPulseMs(call.getInt("pulseMs", 45));
         int intensity = Math.max(0, Math.min(100, call.getInt("intensity", 70)));
 
         JSObject res = new JSObject();
@@ -1087,7 +1233,8 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 if (vm != null) {
                     vibrator = vm.getDefaultVibrator();
                 }
-            } else {
+            }
+            if (vibrator == null) {
                 @SuppressWarnings("deprecation")
                 Vibrator deprecatedVibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
                 vibrator = deprecatedVibrator;
@@ -1098,53 +1245,51 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 try {
                     boolean isSuccess = "success".equalsIgnoreCase(type);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        boolean supportsAmplitude = vibrator.hasAmplitudeControl();
+                        boolean supportsAmplitude = false;
+                        try {
+                            supportsAmplitude = vibrator.hasAmplitudeControl();
+                        } catch (Throwable ignored) {}
                         int amp = computeHapticAmplitude(intensity, supportsAmplitude);
                         VibrationEffect effect;
                         if (isSuccess) {
-                            int firstPulse = Math.max(24, pulseMs / 2);
-                            if (supportsAmplitude) {
-                                int firstAmp = Math.max(110, amp - 28);
-                                effect = VibrationEffect.createWaveform(
-                                        new long[]{0L, firstPulse, 45L, pulseMs},
-                                        new int[]{0, firstAmp, 0, amp},
-                                        -1
-                                );
-                            } else {
-                                effect = VibrationEffect.createWaveform(
-                                        new long[]{0L, firstPulse, 45L, pulseMs},
-                                        -1
-                                );
-                            }
+                            int firstPulse = Math.max(28, pulseMs / 2);
+                            effect = VibrationEffect.createWaveform(
+                                    new long[]{0L, firstPulse, 45L, pulseMs},
+                                    -1
+                            );
                         } else {
                             effect = VibrationEffect.createOneShot(pulseMs, amp);
                         }
 
+                        // Use USAGE_UNKNOWN on Android 13+ so explicit in-app Haptics toggle works
+                        // reliably even on OEM ROMs that silently drop USAGE_TOUCH / ASSISTANCE_SONIFICATION
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             VibrationAttributes attrs = new VibrationAttributes.Builder()
-                                    .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                    .setUsage(VibrationAttributes.USAGE_UNKNOWN)
                                     .build();
                             vibrator.vibrate(effect, attrs);
                         } else {
-                            @SuppressWarnings("deprecation")
-                            AudioAttributes attrs = new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                    .build();
-                            vibrator.vibrate(effect, attrs);
+                            vibrator.vibrate(effect);
                         }
                     } else {
                         @SuppressWarnings("deprecation")
                         long[] legacyPattern = isSuccess
-                                ? new long[]{0L, Math.max(24L, pulseMs / 2L), 45L, pulseMs}
+                                ? new long[]{0L, Math.max(28L, pulseMs / 2L), 45L, pulseMs}
                                 : new long[]{0L, pulseMs};
                         @SuppressWarnings("deprecation")
                         int repeatIndex = -1;
                         vibrator.vibrate(legacyPattern, repeatIndex);
                     }
                     vibrated = true;
-                } catch (Throwable ignored) {
-                    vibrated = false;
+                } catch (Throwable firstErr) {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vibrator.vibrate(VibrationEffect.createOneShot(pulseMs, VibrationEffect.DEFAULT_AMPLITUDE));
+                            vibrated = true;
+                        }
+                    } catch (Throwable ignored) {
+                        vibrated = false;
+                    }
                 }
             }
 
@@ -1157,7 +1302,9 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             final View webView = getBridge() != null ? getBridge().getWebView() : null;
             if (webView != null) {
                 webView.post(() -> {
-                    int flag = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING;
+                    @SuppressWarnings("deprecation")
+                    int flag = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                            | HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING;
                     int constant = "success".equalsIgnoreCase(type)
                             && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                             ? HapticFeedbackConstants.CONFIRM

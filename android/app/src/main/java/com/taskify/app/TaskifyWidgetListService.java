@@ -81,7 +81,7 @@ class TaskifyWidgetViewsFactory implements RemoteViewsService.RemoteViewsFactory
                     String title = obj.optString("title", "Task");
                     boolean done = obj.optBoolean("done", false);
                     if (!id.isEmpty()) {
-                        ListItem item = new ListItem(id, title, "task", "TASK", done);
+                        ListItem item = new ListItem(id, title, "task", "", done);
                         if (done) completed.add(item);
                         else pending.add(item);
                     }
@@ -97,7 +97,7 @@ class TaskifyWidgetViewsFactory implements RemoteViewsService.RemoteViewsFactory
                     String title = obj.optString("title", "Habit");
                     boolean done = obj.optBoolean("done", false);
                     String progress = obj.optString("progress", "");
-                    String badge = progress.isEmpty() ? "HABIT" : progress.split(" ")[0];
+                    String badge = progress.isEmpty() ? "" : progress.split(" ")[0];
                     if (!id.isEmpty()) {
                         ListItem item = new ListItem(id, title, "habit", badge, done);
                         if (done) completed.add(item);
@@ -145,17 +145,21 @@ class TaskifyWidgetViewsFactory implements RemoteViewsService.RemoteViewsFactory
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.taskify_widget_list_item);
         views.setTextViewText(R.id.item_title, item.title);
-        views.setTextViewText(R.id.item_meta, item.meta);
+        boolean hasMeta = item.meta != null && !item.meta.isEmpty();
+        views.setViewVisibility(R.id.item_meta, hasMeta ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (hasMeta) {
+            views.setTextViewText(R.id.item_meta, item.meta);
+        }
 
         if (item.done) {
             views.setInt(R.id.item_root, "setBackgroundResource", R.drawable.taskify_widget_pill_completed);
-            views.setTextColor(R.id.item_title, 0xFF8A8A94);
-            views.setTextColor(R.id.item_meta, 0xFF71717A);
+            views.setTextColor(R.id.item_title, 0xFF7A7A84);
+            views.setTextColor(R.id.item_meta, 0xFF6B6B74);
             views.setImageViewResource(R.id.item_check, R.drawable.taskify_widget_ic_check_orange);
         } else {
             views.setInt(R.id.item_root, "setBackgroundResource", R.drawable.taskify_widget_pill_pending);
-            views.setTextColor(R.id.item_title, 0xFFF4F4F5);
-            views.setTextColor(R.id.item_meta, 0xFFC4C4CC);
+            views.setTextColor(R.id.item_title, 0xFFFFFFFF);
+            views.setTextColor(R.id.item_meta, 0xFFC4C4CE);
             views.setImageViewResource(R.id.item_check, R.drawable.taskify_widget_ic_circle_unchecked);
         }
 

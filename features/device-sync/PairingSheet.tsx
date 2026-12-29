@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { GlassSheet } from '../../src/components/glassyui/GlassSheet';
 import { GlassButton } from '../../src/components/glassyui/GlassButton';
+import { CustomSelect } from '../../src/components/ui/CustomSelect';
 import { feedback } from '../../src/utils/feedback';
 import { deviceSyncEngine } from './syncEngine';
 import { useDeviceSync } from './useDeviceSync';
@@ -514,15 +515,16 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
 
             <div className="flex items-center justify-between gap-2 px-0.5">
               <span className="text-[11px] text-[var(--text-secondary)]">Data</span>
-              <select
+              <CustomSelect
+                className="w-36 shrink-0"
                 value={mergeStrategy}
-                onChange={(e) => setMergeStrategy(e.target.value as InitialMergeStrategy)}
-                className="rounded-lg bg-white/[0.06] border border-white/12 px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] focus:outline-none"
-              >
-                <option value="merge">Merge both</option>
-                <option value="keep-local">Keep mine</option>
-                <option value="use-remote">Use other</option>
-              </select>
+                onChange={(val) => setMergeStrategy(val as InitialMergeStrategy)}
+                options={[
+                  { value: 'merge', label: 'Merge both' },
+                  { value: 'keep-local', label: 'Keep mine' },
+                  { value: 'use-remote', label: 'Use other' },
+                ]}
+              />
             </div>
 
             <GlassButton

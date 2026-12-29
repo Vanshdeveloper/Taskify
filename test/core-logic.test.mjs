@@ -1514,12 +1514,12 @@ test('TASK-114: SmoothUI Component Integration, Finance Widget Purge & Widget Re
 test('TASK-115: Native Widget Redesign Execution & Cross-View SmoothUI Integration Contract', () => {
   const widgetBgCode = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_widget_background.xml'), 'utf-8');
   assert.ok(
-    widgetBgCode.includes('#D816161B') && widgetBgCode.includes('#D40D0D10') && widgetBgCode.includes('#30FFFFFF'),
-    'Widget background must use frosted translucent glass gradient and glass rim stroke'
+    widgetBgCode.includes('#E6151519') && widgetBgCode.includes('#EC09090C') && widgetBgCode.includes('#26FFFFFF'),
+    'Widget background must use smoked frosted translucent glass gradient and hairline rim stroke'
   );
 
   const listItemCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
-  assert.ok(listItemCode.includes('android:layout_height="42dp"'), 'Widget list item must have 42dp height for generous tap targets');
+  assert.ok(listItemCode.includes('android:layout_height="46dp"'), 'Widget list item must have 46dp height for generous tap targets');
 
   const quickWidgetCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_quick_widget.xml'), 'utf-8');
   assert.equal(quickWidgetCode.includes('btn_quick_expense'), false, 'Quick widget must not contain expense button');
@@ -2028,7 +2028,8 @@ async function loadBundledTsModule(relPath) {
       build.onLoad({ filter: /.*/, namespace: 'stub-ns' }, (args) => {
         if (args.path === 'react') {
           return {
-            contents: 'export function useSyncExternalStore() { return null; } export default {};',
+            contents:
+              'export function useSyncExternalStore() { return null; } export function createContext(v) { return { Provider: () => null }; } export function useContext() { return null; } export function useEffect() {} export function useState(v) { return [typeof v === "function" ? v() : v, () => {}]; } export default {};',
             loader: 'js',
           };
         }
@@ -2319,7 +2320,7 @@ test('TASK-134 Contract Test: Mobile Responsiveness, Light-Palette Accent Contra
 
   // 1. Theme foreground contrast: Monochrome Pure & Wabi-Sabi use dark ink on refined gray accents (TASK-160)
   const foregroundMatches = cssCode.match(/--accent-foreground:/g) || [];
-  assert.equal(foregroundMatches.length, 25, 'All 25 themes (:root + 24 [data-theme] blocks) must define --accent-foreground');
+  assert.equal(foregroundMatches.length, 31, 'All 31 themes (:root + 30 [data-theme] blocks) must define --accent-foreground');
   ['pistachio-cream', 'velvet-burgundy', 'sage-studio', 'warm-sandstone'].forEach((themeId) => {
     const blockMatch = cssCode.match(new RegExp(`\\[data-theme="${themeId}"\\][\\s\\S]*?\\}`));
     assert.ok(blockMatch && blockMatch[0].includes('--accent-foreground: #ffffff'), `Palette "${themeId}" must define white --accent-foreground`);
@@ -2807,7 +2808,8 @@ test('TASK-139 Step 3: Native Android haptics route cleanly with VibrationAttrib
   );
   assert.ok(
     pluginJava.includes('public void triggerHaptic(') &&
-      pluginJava.includes('VibrationAttributes.USAGE_TOUCH') &&
+      pluginJava.includes('VibrationAttributes.USAGE_UNKNOWN') &&
+      pluginJava.includes('VibrationEffect.DEFAULT_AMPLITUDE') &&
       pluginJava.includes('VibratorManager') &&
       pluginJava.includes('performHapticFeedback')
   );
@@ -3073,10 +3075,10 @@ test('TASK-155: Zero-reload tab switching, origin-aware GPU dock pill, low-end s
   assert.ok(appCode.includes("contain: 'layout paint style'"));
   assert.ok(pomodoroCode.includes("initial={{ y: '100%' }}") && pomodoroCode.includes("contain: 'layout paint style'"));
 
-  // 4. Native Android haptic routing (USAGE_TOUCH, KEYBOARD_TAP fallback, in_call guard, higher motor floor)
-  assert.ok(pluginJava.includes('VibrationAttributes.USAGE_TOUCH'));
+  // 4. Native Android haptic routing (USAGE_UNKNOWN bypasses silent OEM touch-feedback kills, KEYBOARD_TAP fallback, in_call guard, strong motor floor)
+  assert.ok(pluginJava.includes('VibrationAttributes.USAGE_UNKNOWN'));
   assert.ok(pluginJava.includes('HapticFeedbackConstants.KEYBOARD_TAP'));
-  assert.ok(pluginJava.includes('"in_call"') && pluginJava.includes('Math.max(120'));
+  assert.ok(pluginJava.includes('"in_call"') && pluginJava.includes('Math.max(140'));
   assert.ok(feedbackTs.includes("result.reason !== 'in_call'") && feedbackTs.includes('Haptics.vibrate({ duration: pulseMs })'));
 });
 
@@ -3659,4 +3661,79 @@ test('TASK-163: Clear All Data, 3-card iOS stack, timezone-aware calm notificati
   assert.ok(listService.includes('item_meta') && listService.includes('synchronized (items)'), 'TaskifyWidgetListService must render unified item_meta safely');
   assert.ok(feedLayout.includes('widget_add_btn') && feedLayout.includes('taskify_glass_add_btn'), 'Unified glass widget must include quick-add button');
   assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_glass_add_btn.xml')), 'taskify_glass_add_btn.xml must exist');
+});
+
+test('TASK-164: Portaled time picker, PairingSheet CustomSelect, auto-dim bug fix, QS tile, haptics, themes, icon aliases & glass widgets', async () => {
+  // 1. CustomTimePicker portals outside overflow-hidden containers
+  const timePicker = fs.readFileSync(path.resolve('src/components/ui/CustomTimePicker.tsx'), 'utf-8');
+  assert.ok(
+    timePicker.includes('createPortal(') && timePicker.includes('document.body') && timePicker.includes('fixed z-[99999]'),
+    'CustomTimePicker must portal its popover to document.body with fixed viewport positioning'
+  );
+
+  // 2. Connected Devices > Enter Code > Data dropdown uses CustomSelect
+  const pairing = fs.readFileSync(path.resolve('features/device-sync/PairingSheet.tsx'), 'utf-8');
+  assert.ok(pairing.includes('<CustomSelect') && !pairing.includes('<select'), 'PairingSheet must use CustomSelect instead of stock <select>');
+
+  // 3. Pomodoro auto screen-off bug fixed (isDimmed removed from listener effect deps)
+  const pomo = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  assert.ok(pomo.includes('isDimmedRef'), 'Pomodoro must read isDimmedRef inside pointermove handler');
+  assert.ok(
+    !pomo.includes('[isOpen, isDimmed, resetInactivityTimer'),
+    'Pomodoro inactivity useEffect must not depend on isDimmed or it immediately cancels dimming'
+  );
+
+  // 4. Quick Settings Tile, Haptics & Dynamic App Icon native bridge
+  const plugin = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
+  const qsBlock = plugin.slice(
+    plugin.indexOf('public void requestAddQuickSettingsTile('),
+    plugin.indexOf('public void setImmersiveMode(')
+  );
+  assert.ok(
+    qsBlock.includes('ContextCompat.getMainExecutor') &&
+      qsBlock.includes('TILE_ADD_REQUEST_ERROR_REQUEST_IN_PROGRESS') &&
+      !qsBlock.includes('Executors.newSingleThreadExecutor()'),
+    'requestAddQuickSettingsTile must use Activity main executor and report exact OS error codes'
+  );
+  assert.ok(
+    plugin.includes('VibrationAttributes.USAGE_UNKNOWN') && plugin.includes('FLAG_IGNORE_GLOBAL_SETTING'),
+    'triggerHaptic must bypass silent USAGE_TOUCH suppression for explicit in-app haptics'
+  );
+  assert.ok(
+    plugin.includes('public void setAppIconTheme(') && plugin.includes('PackageManager.DONT_KILL_APP'),
+    'TaskifyNativeWidgetPlugin must safely swap launcher icon aliases without killing the app'
+  );
+
+  // 5. New themes & complete theme -> Android icon alias mapping
+  const css = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const themeMod = await loadBundledTsModule('src/context/ThemeContext.tsx');
+  const newIds = ['sunset-coral', 'matcha-espresso', 'rosewood-gold', 'arctic-violet', 'graphite-cobalt', 'crimson-noir'];
+  for (const id of newIds) {
+    assert.ok(css.includes(`[data-theme="${id}"]`), `index.css must define ${id}`);
+    assert.ok(themeMod.PRESET_THEMES.some((t) => t.id === id), `PRESET_THEMES must include ${id}`);
+  }
+  for (const t of themeMod.PRESET_THEMES) {
+    assert.ok(themeMod.THEME_ICON_MAP[t.id], `THEME_ICON_MAP must map theme ${t.id} to an Android icon alias`);
+  }
+
+  // 6. AndroidManifest <activity-alias> entries and vector icon files
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const aliases = ['espresso', 'emerald', 'lavender', 'sakura', 'ocean', 'cobalt', 'gold', 'mono', 'crimson', 'sand'];
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  for (const key of aliases) {
+    assert.ok(manifest.includes(`android:name=".Icon${cap(key)}"`), `Manifest must declare .Icon${cap(key)}`);
+    assert.ok(fs.existsSync(path.resolve(`android/app/src/main/res/drawable/ic_app_icon_fg_${key}.xml`)), `Missing fg icon for ${key}`);
+    assert.ok(fs.existsSync(path.resolve(`android/app/src/main/res/mipmap/ic_launcher_${key}.xml`)), `Missing legacy mipmap for ${key}`);
+    assert.ok(fs.existsSync(path.resolve(`android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_${key}.xml`)), `Missing adaptive mipmap for ${key}`);
+  }
+  assert.ok(manifest.includes('android:name=".IconEspresso" android:targetActivity=".MainActivity" android:enabled="true"'), 'Only default Espresso alias may be enabled at install');
+
+  // 7. Redesigned smoked frosted-glass widgets (zero cyan clash, clean task rows, pill dock)
+  const ring = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_timer_circular_progress.xml'), 'utf-8');
+  const accentCard = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_timer_accent_card.xml'), 'utf-8');
+  const listItem = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
+  assert.ok(!ring.includes('00E5FF') && !accentCard.includes('38BDF8'), 'Timer widget drawables must drop hardcoded cyan');
+  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_quick_focus_pill.xml')));
+  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_ic_plus.xml')));
+  assert.ok(listItem.includes('android:visibility="gone"'), 'Plain task rows must hide noisy metadata badge by default');
 });

@@ -186,13 +186,15 @@ export const FocusShieldSheet: React.FC<FocusShieldSheetProps> = ({ isOpen, onCl
     feedback.playClick();
     const res = await requestAddQuickSettingsTileSafe();
     if (res.status === 'added') {
-      setTileNotice('Focus Shield tile added to Control Center.');
+      setTileNotice('Focus Time tile added to Quick Settings.');
     } else if (res.status === 'already_added') {
-      setTileNotice('Focus Shield is already in your Control Center.');
-    } else if (!res.supported) {
-      setTileNotice('Swipe down Quick Settings twice -> tap Edit (pencil) -> drag "Focus Shield" into active tiles.');
+      setTileNotice('Focus Time is already in your Quick Settings.');
+    } else if (res.status === 'error_in_progress') {
+      setTileNotice('A tile pin dialog is already open — finish it or swipe down Quick Settings.');
+    } else if (!res.supported || res.status.startsWith('error')) {
+      setTileNotice('Swipe down Quick Settings twice -> tap Edit (pencil) -> drag "Focus Time" into active tiles.');
     } else {
-      setTileNotice('Tile add cancelled. You can add it anytime from Quick Settings edit mode.');
+      setTileNotice('Tile add cancelled. You can add "Focus Time" anytime from Quick Settings edit mode.');
     }
   };
 

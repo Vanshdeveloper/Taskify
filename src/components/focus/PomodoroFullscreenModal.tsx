@@ -140,6 +140,11 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
   const inactivityTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastMoveResetRef = useRef<number>(0);
   const isImmersiveActiveRef = useRef(false);
+  const isDimmedRef = useRef(false);
+
+  useEffect(() => {
+    isDimmedRef.current = isDimmed;
+  }, [isDimmed]);
 
   // Measure window size & platform mode (Desktop vs Mobile)
   useEffect(() => {
@@ -193,7 +198,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     };
     const handlePointerMove = () => {
       const now = performance.now();
-      if (!isDimmed && now - lastMoveResetRef.current < 450) return;
+      if (!isDimmedRef.current && now - lastMoveResetRef.current < 450) return;
       lastMoveResetRef.current = now;
       resetInactivityTimer();
     };
@@ -265,7 +270,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       window.removeEventListener('touchstart', handleInteraction);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, isDimmed, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
+  }, [isOpen, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
 
   // Mobile OLED Bar Sync: tint native system bars black without collapsing/hiding them,
   // preventing Android WebView viewport resizing and safe-area inset jumps on open/close.
@@ -810,10 +815,14 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                         setQuickTileNotice('Tile added to Quick Settings.');
                       } else if (res.status === 'already_added') {
                         setQuickTileNotice('Already pinned.');
-                      } else if (!res.supported) {
-                        setQuickTileNotice('Add "Focus Time" via Quick Settings edit.');
+                      } else if (res.status === 'error_in_progress') {
+                        setQuickTileNotice('Pin prompt already open — check Quick Settings.');
+                      } else if (res.status === 'declined') {
+                        setQuickTileNotice('Pin cancelled. You can add "Focus Time" in Quick Settings edit mode.');
+                      } else if (!res.supported || res.status.startsWith('error')) {
+                        setQuickTileNotice('Open Quick Settings -> Edit -> drag "Focus Time" into active tiles.');
                       } else {
-                        setQuickTileNotice('Pin cancelled.');
+                        setQuickTileNotice('Could not pin automatically. Add "Focus Time" via Quick Settings edit.');
                       }
                     }}
                     className="h-8 px-3 rounded-full text-[11px] shrink-0"

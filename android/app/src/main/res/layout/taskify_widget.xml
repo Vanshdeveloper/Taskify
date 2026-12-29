@@ -4,15 +4,15 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="14dp"
+    android:padding="18dp"
     android:background="@drawable/taskify_widget_background">
 
-    <!-- Minimal Frosted Glass Header -->
+    <!-- Minimal Liquid-Glass Header -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="14dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -22,39 +22,26 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/widget_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/widget_title"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Today"
-                    android:textColor="#F4F4F5"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-
-                <ImageView
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
-                    android:layout_marginLeft="5dp"
-                    android:layout_marginStart="5dp"
-                    android:src="@drawable/taskify_ic_dot_orange" />
-            </LinearLayout>
+                android:text="Today"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/widget_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:text="Tasks &amp; habits"
-                android:textColor="#B4B4BC"
-                android:textSize="10sp"
+                android:textColor="#9A9AA4"
+                android:textSize="11.5sp"
                 android:maxLines="1"
                 android:ellipsize="end" />
         </LinearLayout>
@@ -63,33 +50,37 @@
             android:id="@+id/widget_progress_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginRight="6dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:text="0/0"
-            android:textColor="#F4F4F5"
-            android:textSize="10sp"
+            android:textColor="#E4E4E7"
+            android:textSize="11sp"
             android:textStyle="bold"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:fontFeatureSettings="tnum"
             android:background="@drawable/taskify_widget_progress_badge" />
 
-        <TextView
+        <FrameLayout
             android:id="@+id/widget_add_btn"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:gravity="center"
-            android:text="+"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:background="@drawable/taskify_glass_add_btn" />
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/taskify_glass_add_btn">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:src="@drawable/taskify_ic_plus"
+                android:contentDescription="Add" />
+        </FrameLayout>
     </LinearLayout>
 
-    <!-- Scrollable Unified Feed: All Tasks & Habits -->
+    <!-- Scrollable Minimal Feed: All Tasks & Habits -->
     <ListView
         android:id="@+id/widget_scroll_list"
         android:layout_width="match_parent"
@@ -97,12 +88,10 @@
         android:layout_weight="1"
         android:clipToPadding="false"
         android:divider="@android:color/transparent"
-        android:dividerHeight="6dp"
-        android:paddingTop="1dp"
-        android:paddingBottom="1dp"
+        android:dividerHeight="8dp"
         android:scrollbars="none" />
 
-    <!-- Calm Empty State -->
+    <!-- Calm Minimal Empty State -->
     <LinearLayout
         android:id="@+id/widget_empty"
         android:layout_width="match_parent"
@@ -112,12 +101,19 @@
         android:gravity="center"
         android:visibility="gone">
 
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:alpha="0.7"
+            android:src="@drawable/taskify_widget_ic_check_orange" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="All clear"
-            android:textColor="#F4F4F5"
-            android:textSize="13sp"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
@@ -125,7 +121,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="Tap + to add a task or habit"
-            android:textColor="#A1A1AA"
-            android:textSize="10sp" />
+            android:textColor="#8E8E98"
+            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>
