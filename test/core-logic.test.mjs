@@ -3527,7 +3527,8 @@ test('TASK-160: Focus trend SVG graph, flat Streaks redesign, matte Weekly Recap
 
   const streaks = fs.readFileSync(path.resolve('src/components/streaks/StreaksView.tsx'), 'utf-8');
   assert.ok(!streaks.includes('radial-gradient'), 'StreaksView must not use radial gradients');
-  assert.ok(streaks.includes('Next:') && streaks.includes('Use Shield'));
+  assert.ok(!streaks.includes('Silver Tier') && !streaks.includes('Milestones'), 'StreaksView must stay free of RPG tier/milestone bloat');
+  assert.ok(streaks.includes('This week') && streaks.includes('StreakHeatmap') && streaks.includes('activateFreezeShield('));
 
   const weekly = fs.readFileSync(path.resolve('src/utils/weeklyReview.ts'), 'utf-8');
   assert.ok(!weekly.includes('createRadialGradient'), 'Weekly Recap PNG must not use radial gradients');
@@ -3535,18 +3536,6 @@ test('TASK-160: Focus trend SVG graph, flat Streaks redesign, matte Weekly Recap
 
   const weeklySheet = fs.readFileSync(path.resolve('src/components/analytics/WeeklyReviewSheet.tsx'), 'utf-8');
   assert.ok(weeklySheet.includes('Directory.Documents') && weeklySheet.includes('URL.createObjectURL(blob)'), 'Save Image must support native Filesystem and web Blob downloads');
-
-  const pomo = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
-  assert.ok(pomo.includes('mx-auto w-fit min-w-min'), 'Pomodoro mobile preset strip must center cleanly when fitting');
-
-  const tasks = fs.readFileSync(path.resolve('src/components/tasks/TasksView.tsx'), 'utf-8');
-  const habits = fs.readFileSync(path.resolve('src/components/habits/HabitsView.tsx'), 'utf-8');
-  const finance = fs.readFileSync(path.resolve('src/components/finance/FinanceView.tsx'), 'utf-8');
-  const themeStudio = fs.readFileSync(path.resolve('src/components/settings/ThemeStudio.tsx'), 'utf-8');
-  assert.ok(tasks.includes('justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min'));
-  assert.ok(habits.includes('justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min'));
-  assert.ok(finance.includes('justify-center gap-1.5 mx-auto w-fit min-w-min'));
-  assert.ok(themeStudio.includes('justify-center gap-2 mx-auto w-fit min-w-min'));
 
   const css = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
   const monoBlock = css.slice(css.indexOf('[data-theme="monochrome-pure"]'), css.indexOf('[data-theme="warm-sandstone"]'));

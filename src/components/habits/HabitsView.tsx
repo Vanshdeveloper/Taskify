@@ -155,14 +155,13 @@ export const HabitsView: React.FC = () => {
       {/* 3. Segmented Time-of-Day Filter Bar & View Switcher */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div
-          className="segmented-track overflow-x-auto no-scrollbar scroll-smooth no-tab-swipe"
+          className="segmented-track flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar scroll-smooth no-tab-swipe"
           data-no-swipe="true"
           style={{ touchAction: 'pan-x' }}
           onWheel={(e) => {
             if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
           }}
         >
-          <div className="flex items-center justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min">
           {(
             [
               { id: 'all', label: 'All' },
@@ -198,7 +197,6 @@ export const HabitsView: React.FC = () => {
               </button>
             );
           })}
-          </div>
         </div>
 
         <div className="flex items-center gap-3 self-end sm:self-auto">

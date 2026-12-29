@@ -266,7 +266,7 @@ export const TaskScheduleView: React.FC<TaskScheduleViewProps> = ({
           <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
             Anytime ({allDayTasks.length})
           </span>
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {allDayTasks.map((task) => {
               const isDone = task.status === 'completed';
               const cat = getCategoryTheme(task.category);

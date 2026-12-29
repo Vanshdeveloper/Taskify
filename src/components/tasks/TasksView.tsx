@@ -275,13 +275,12 @@ export const TasksView: React.FC = () => {
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           {/* Filter Pills */}
           <div
-            className="segmented-track overflow-x-auto no-scrollbar scroll-smooth"
+            className="segmented-track flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar scroll-smooth"
             style={{ touchAction: 'pan-x' }}
             onWheel={(e) => {
               if (e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
             }}
           >
-            <div className="flex items-center justify-center gap-1 sm:gap-1.5 mx-auto w-fit min-w-min">
             {(
               [
                 { id: 'all', label: `All ${tasks.length}` },
@@ -316,7 +315,6 @@ export const TasksView: React.FC = () => {
                 </button>
               );
             })}
-            </div>
           </div>
 
           {/* Search, Category, Sorting (F12) & View Switcher - Harmonized H-9 Standard */}

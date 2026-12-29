@@ -449,7 +449,7 @@ const QuickCaptureSheetContent: React.FC<{ onClose: () => void }> = ({ onClose }
                     }`}
                   />
                   {parsedTaskPreview?.hasTokens && (
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       {parsedTaskPreview.recurrence && (
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/10 text-zinc-200 border border-white/10">
                           {formatRecurrenceLabel(parsedTaskPreview.recurrence)}

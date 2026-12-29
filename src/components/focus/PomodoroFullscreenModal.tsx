@@ -1309,7 +1309,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
               </div>
 
               {/* Quiet Session Tag Strip */}
-              <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
+              <div className="flex items-center justify-center gap-1.5 mt-3.5 flex-wrap">
                 {FOCUS_SESSION_TAGS.map((tag) => {
                   const isSel = sessionTag === tag;
                   return (
@@ -1607,8 +1607,7 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
             {/* Bottom Controls Cluster: Presets, Session Tags & Quiet Hint */}
             <div className="w-full flex flex-col items-center gap-3.5 pt-4 pb-1">
               {/* Duration Preset Chips */}
-              <div className="w-full overflow-x-auto no-scrollbar px-4 scroll-edge-x">
-                <div className="flex items-center justify-center gap-2 mx-auto w-fit min-w-min">
+              <div className="w-full flex items-center justify-start sm:justify-center gap-2 overflow-x-auto no-scrollbar px-4 pr-6 scroll-edge-x">
                 {POMODORO_PRESETS.map((p) => {
                   const isSelected = selectedPresetSeconds === p.seconds;
                   return (
@@ -1664,11 +1663,10 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
                   <Sliders className="w-3 h-3" />
                   <span>{isCustomSelected ? formatDurationShort(selectedPresetSeconds) : 'Custom'}</span>
                 </button>
-                </div>
               </div>
 
               {/* Mobile Session Tag Chips */}
-              <div className="flex items-center justify-center gap-2 flex-wrap px-2">
+              <div className="flex items-center justify-center gap-1.5 flex-wrap px-2">
                 {FOCUS_SESSION_TAGS.map((tag) => {
                   const isSel = sessionTag === tag;
                   return (

@@ -1533,7 +1533,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                         <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                           Armed for next focus session
                         </span>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
+                        <div className="flex flex-wrap gap-1.5">
                           {armedShieldApps.slice(0, 6).map((app) => (
                             <span
                               key={app}
@@ -1654,7 +1654,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({ 
                 <div style={{ width: `${activityBreakdown.habitsPct}%` }} className="bg-emerald-500 h-full" />
               </div>
 
-              <div className="flex items-center justify-center text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-x-5 gap-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 pt-0.5 flex-wrap gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-orange-500" />
                   <span>Focus ({activityBreakdown.focusPct}%)</span>
