@@ -451,6 +451,9 @@ ipcMain.on('set-window-icon', (event, dataUrl) => {
         if (process.platform === 'darwin' && app.dock) {
           app.dock.setIcon(img);
         }
+        if (tray && !tray.isDestroyed?.()) {
+          tray.setImage(img.resize({ width: 16, height: 16 }));
+        }
       }
     } catch (err) {
       console.error('Failed to set dynamic window icon:', err);

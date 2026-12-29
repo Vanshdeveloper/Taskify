@@ -256,7 +256,8 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
               className="sticky top-0 z-20 w-full min-h-[60px] px-5 sm:px-7 py-3 flex items-center justify-between border-b border-white/8 shrink-0"
               style={{
                 backgroundColor: 'var(--bg-canvas)',
-                paddingTop: 'calc(max(var(--sat, 0px), 0.75rem) + 0.35rem)',
+                paddingTop: 'calc(max(var(--sat, 0px), 0.25rem) + 0.65rem)',
+                paddingBottom: '0.65rem',
               }}
             >
               <div className="flex items-center gap-2.5">

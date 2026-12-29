@@ -38,7 +38,7 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
 
   const getInnerCircleColor = () => {
     if (aesthetic === 'minimal-obsidian') {
-      return '#160f0d';
+      return 'var(--bg-canvas)';
     }
     return '#ffffff';
   };
@@ -46,8 +46,14 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
   if (aesthetic === 'text-brackets') {
     return (
       <div
-        style={{ width: size, height: size, backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
-        className={`rounded-[6px] border border-white/10 flex items-center justify-center font-mono font-black text-white shrink-0 select-none shadow-sm ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'var(--bg-canvas)',
+          borderColor: 'color-mix(in srgb, var(--accent-primary) 42%, transparent)',
+          color: 'var(--accent-primary)',
+        }}
+        className={`rounded-[6px] border flex items-center justify-center font-mono font-black shrink-0 select-none shadow-sm ${className}`}
       >
         <span style={{ fontSize: Math.max(9, Math.round(size * 0.52)) }}>[T]</span>
       </div>
@@ -57,8 +63,13 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
   if (aesthetic === 'text-terminal') {
     return (
       <div
-        style={{ width: size, height: size, backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
-        className={`rounded-[6px] border border-white/10 flex items-center justify-center font-mono font-black shrink-0 select-none shadow-sm ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'var(--bg-canvas)',
+          borderColor: 'color-mix(in srgb, var(--accent-primary) 42%, transparent)',
+        }}
+        className={`rounded-[6px] border flex items-center justify-center font-mono font-black shrink-0 select-none shadow-sm ${className}`}
       >
         <span style={{ fontSize: Math.max(9, Math.round(size * 0.48)), color: 'var(--accent-primary)' }}>///</span>
       </div>
@@ -68,8 +79,13 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
   if (aesthetic === 'text-spark') {
     return (
       <div
-        style={{ width: size, height: size, backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
-        className={`rounded-[6px] border border-white/10 flex items-center justify-center font-black shrink-0 select-none shadow-sm ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'var(--bg-canvas)',
+          borderColor: 'color-mix(in srgb, var(--accent-primary) 42%, transparent)',
+        }}
+        className={`rounded-[6px] border flex items-center justify-center font-black shrink-0 select-none shadow-sm ${className}`}
       >
         <span style={{ fontSize: Math.max(10, Math.round(size * 0.6)), color: 'var(--accent-primary)' }}>✦</span>
       </div>
@@ -79,8 +95,13 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
   if (aesthetic === 'text-dot') {
     return (
       <div
-        style={{ width: size, height: size, backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
-        className={`rounded-[6px] border border-white/10 flex items-center justify-center font-display font-black text-white shrink-0 select-none shadow-sm gap-0.5 ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'var(--bg-canvas)',
+          borderColor: 'color-mix(in srgb, var(--accent-primary) 42%, transparent)',
+        }}
+        className={`rounded-[6px] border flex items-center justify-center font-display font-black text-white shrink-0 select-none shadow-sm gap-0.5 ${className}`}
       >
         <span style={{ fontSize: Math.max(10, Math.round(size * 0.6)) }}>T</span>
         <span
@@ -94,8 +115,14 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
   if (aesthetic === 'text-caps') {
     return (
       <div
-        style={{ width: size, height: size, backgroundColor: 'rgba(255, 255, 255, 0.08)' }}
-        className={`rounded-[6px] border border-white/10 flex items-center justify-center font-display font-black text-white shrink-0 select-none shadow-sm ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: 'var(--bg-canvas)',
+          borderColor: 'color-mix(in srgb, var(--accent-primary) 42%, transparent)',
+          color: 'var(--accent-primary)',
+        }}
+        className={`rounded-[6px] border flex items-center justify-center font-display font-black shrink-0 select-none shadow-sm ${className}`}
       >
         <span style={{ fontSize: Math.max(8, Math.round(size * 0.45)) }}>TK</span>
       </div>

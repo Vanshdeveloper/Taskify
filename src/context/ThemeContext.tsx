@@ -131,8 +131,8 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     id: 'monochrome-pure',
     name: 'Monochrome Pure & Titanium',
     category: 'minimalist',
-    description: 'Pure executive minimalism: Deep titanium obsidian, titanium gray accents, zinc mist, and crisp ivory typography.',
-    colors: ['#0b0b0e', '#a1a1aa', '#8f8f99', '#f4f4f5'],
+    description: 'Pure executive minimalism: Deep titanium obsidian, graphite titanium accents, zinc mist, and soft ivory typography.',
+    colors: ['#0b0b0e', '#686873', '#8f8f99', '#f4f4f5'],
   },
   {
     id: 'warm-sandstone',
@@ -145,8 +145,8 @@ export const PRESET_THEMES: ThemeDefinition[] = [
     id: 'wabi-sabi',
     name: 'Wabi-Sabi Charcoal & Rice Paper',
     category: 'minimalist',
-    description: 'Japanese artisan minimalism: Raw sumi charcoal canvas, warm stone gray accents, river pebble, and soft porcelain.',
-    colors: ['#121211', '#a39d93', '#8c867d', '#f5f3ef'],
+    description: 'Japanese artisan minimalism: Raw sumi charcoal canvas, warm stone graphite accents, river pebble, and soft porcelain.',
+    colors: ['#121211', '#6d675e', '#8c867d', '#f5f3ef'],
   },
   {
     id: 'copenhagen-slate',
@@ -207,6 +207,8 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 const PREFERENCE_STORAGE_KEY = 'taskify_theme_preference';
+const CANVAS_STORAGE_KEY = 'taskify_theme_canvas';
+const ACCENT_STORAGE_KEY = 'taskify_theme_accent';
 const SURFACE_STORAGE_KEY = 'taskify_surface_material';
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -225,6 +227,25 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const applyThemeToDOM = (themeId: string) => {
     if (typeof document === 'undefined') return;
     document.documentElement.setAttribute('data-theme', themeId);
+    const themeObj = ALL_THEMES.find((t) => t.id === themeId);
+    const canvasColor = themeObj?.colors[0] || '#160f0d';
+    const accentColor = themeObj?.colors[1] || '#f26a36';
+    document.documentElement.style.backgroundColor = canvasColor;
+    if (document.body) {
+      document.body.style.backgroundColor = canvasColor;
+    }
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.content = canvasColor;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CANVAS_STORAGE_KEY, canvasColor);
+        localStorage.setItem(ACCENT_STORAGE_KEY, accentColor);
+      } catch {
+        // Ignore storage quotas / disabled storage
+      }
+    }
   };
 
   const applySurfaceToDOM = () => {

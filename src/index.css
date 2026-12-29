@@ -369,8 +369,8 @@
     --border-subtle: rgba(255, 255, 255, 0.10);
     --border-card: rgba(255, 255, 255, 0.16);
     --border-focus: rgba(161, 161, 170, 0.55);
-    --accent-primary: #a1a1aa;        /* Titanium Gray */
-    --accent-primary-hover: #c4c4cc;
+    --accent-primary: #686873;        /* Refined Titanium Graphite */
+    --accent-primary-hover: #7a7a86;
     --accent-secondary: #8f8f99;      /* Zinc Mist */
     --accent-secondary-hover: #d4d4d8;
     --accent-success: #10b981;
@@ -380,7 +380,7 @@
     --text-muted: #8a8a94;
     --dock-bg: #16161a;
     --dock-border: rgba(255, 255, 255, 0.18);
-    --accent-foreground: #09090b;
+    --accent-foreground: #f4f4f5;
   }
 
   /* Warm Sandstone & Alabaster */
@@ -537,8 +537,8 @@
     --border-subtle: rgba(248, 246, 242, 0.10);
     --border-card: rgba(248, 246, 242, 0.15);
     --border-focus: rgba(163, 157, 147, 0.55);
-    --accent-primary: #a39d93;        /* Warm Stone Gray */
-    --accent-primary-hover: #b8b2a8;
+    --accent-primary: #6d675e;        /* Warm Stone Graphite */
+    --accent-primary-hover: #7f786d;
     --accent-secondary: #8c867d;      /* River Pebble */
     --accent-secondary-hover: #aba59b;
     --accent-success: #6e8263;
@@ -548,7 +548,7 @@
     --text-muted: #938c82;
     --dock-bg: #181716;
     --dock-border: rgba(232, 228, 220, 0.18);
-    --accent-foreground: #111112;
+    --accent-foreground: #f5f3ef;
   }
 
   /* Copenhagen Slate & Raw Linen (Danish Architectural Minimalist) */

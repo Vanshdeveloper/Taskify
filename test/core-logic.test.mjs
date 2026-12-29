@@ -2285,8 +2285,8 @@ test('TASK-132 Contract Test: Whole-App Unification, Segmented Analytics, Habit 
   const cssCode = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
 
   assert.ok(
-    appCode.includes('hideBrand={showSplash || isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}'),
-    'App.tsx must hide Navbar logo whenever fullscreen or drawer overlays open'
+    appCode.includes('hideBrand={showSplash}'),
+    'App.tsx must hide Navbar logo during SplashScreen handoff without blinking during overlays'
   );
   assert.equal(navbarCode.includes('transition-all'), false, 'Navbar must avoid transition-all blur re-rasterization');
   assert.ok(inspectorCode.includes('z-[75]') && !inspectorCode.includes('backdropFilter'), 'SlideOverInspector must sit at z-[75] without backdropFilter thrashing during slide');
@@ -2321,8 +2321,8 @@ test('TASK-134 Contract Test: Mobile Responsiveness, Light-Palette Accent Contra
     const blockMatch = cssCode.match(new RegExp(`\\[data-theme="${themeId}"\\][\\s\\S]*?\\}`));
     assert.ok(blockMatch && blockMatch[0].includes('--accent-foreground: #ffffff'), `Palette "${themeId}" must define white --accent-foreground`);
   });
-  assert.ok(cssCode.match(/\[data-theme="monochrome-pure"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #09090b'));
-  assert.ok(cssCode.match(/\[data-theme="wabi-sabi"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #111112'));
+  assert.ok(cssCode.match(/\[data-theme="monochrome-pure"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #f4f4f5'));
+  assert.ok(cssCode.match(/\[data-theme="wabi-sabi"\][\s\S]*?\}/)?.[0].includes('--accent-foreground: #f5f3ef'));
   assert.ok(cssCode.includes('color: var(--accent-foreground, #ffffff);'), '.glass-expo-accent must expose --accent-foreground');
   assert.equal(/prominent:\s*\n?\s*['"][^'"]*text-white/.test(glassBtnCode), false, 'GlassButton prominent variant must respect --accent-foreground');
   assert.ok(confirmCode.includes('!text-white'), 'ConfirmDeleteModal rose delete CTA must retain explicit !text-white');
@@ -3540,6 +3540,43 @@ test('TASK-160: Focus trend SVG graph, flat Streaks redesign, matte Weekly Recap
   const css = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
   const monoBlock = css.slice(css.indexOf('[data-theme="monochrome-pure"]'), css.indexOf('[data-theme="warm-sandstone"]'));
   const wabiBlock = css.slice(css.indexOf('[data-theme="wabi-sabi"]'), css.indexOf('[data-theme="copenhagen-slate"]'));
-  assert.ok(monoBlock.includes('--accent-primary: #a1a1aa;') && monoBlock.includes('--accent-foreground: #09090b;'));
-  assert.ok(wabiBlock.includes('--accent-primary: #a39d93;') && wabiBlock.includes('--accent-foreground: #111112;'));
+  assert.ok(monoBlock.includes('--accent-primary: #686873;') && monoBlock.includes('--accent-foreground: #f4f4f5;'));
+  assert.ok(wabiBlock.includes('--accent-primary: #6d675e;') && wabiBlock.includes('--accent-foreground: #f5f3ef;'));
+});
+
+test('TASK-162: Refined gray accents, non-resizing Pomodoro bars, steady Navbar behind Settings & theme-synced icon/splash', () => {
+  const css = fs.readFileSync(path.resolve('src/index.css'), 'utf-8');
+  const monoBlock = css.slice(css.indexOf('[data-theme="monochrome-pure"]'), css.indexOf('[data-theme="warm-sandstone"]'));
+  const wabiBlock = css.slice(css.indexOf('[data-theme="wabi-sabi"]'), css.indexOf('[data-theme="copenhagen-slate"]'));
+  assert.ok(!monoBlock.includes('--accent-foreground: #09090b;'), 'monochrome-pure must not use harsh black accent text');
+  assert.ok(!wabiBlock.includes('--accent-foreground: #111112;'), 'wabi-sabi must not use harsh black accent text');
+
+  const pomo = fs.readFileSync(path.resolve('src/components/focus/PomodoroFullscreenModal.tsx'), 'utf-8');
+  const pluginJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
+  assert.ok(!pomo.includes('StatusBar.hide()'), 'Pomodoro must not call StatusBar.hide() which resizes Android WebView');
+  assert.ok(pomo.includes('safeArea.top > 0 ?'), 'Pomodoro mobile padding must stay anchored to initial measured safeArea');
+  assert.ok(!pluginJava.includes('controller.hide('), 'setImmersiveMode must tint bars without collapsing system bar geometry');
+  assert.ok(pluginJava.includes('applySystemBarColor(window, Color.BLACK, Color.BLACK);'));
+
+  const navbar = fs.readFileSync(path.resolve('src/components/layout/Navbar.tsx'), 'utf-8');
+  const app = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
+  assert.ok(navbar.includes('shrink-0') && !navbar.includes('opacity: hideChrome ? 0 : 1'), 'Navbar must stay mounted without blinking behind Settings/overlays');
+  assert.ok(app.includes('hideBrand={showSplash}'), 'App must hide Navbar brand only during SplashScreen handoff');
+
+  const favicon = fs.readFileSync(path.resolve('src/utils/favicon.ts'), 'utf-8');
+  const brandLogo = fs.readFileSync(path.resolve('src/components/ui/BrandLogo.tsx'), 'utf-8');
+  const splash = fs.readFileSync(path.resolve('src/components/ui/SplashScreen.tsx'), 'utf-8');
+  const themeCtx = fs.readFileSync(path.resolve('src/context/ThemeContext.tsx'), 'utf-8');
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf-8');
+  const electronMain = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+
+  assert.ok(!favicon.includes('fill="#160f0d"'), 'Favicon SVGs must use active theme canvas color instead of hardcoded espresso');
+  assert.ok(favicon.includes('activeThemeCanvasColor = ') && favicon.includes('fill="${activeThemePrimaryColor}">TK</text>'));
+  assert.ok(app.includes('syncAppFavicon(settings.appAesthetic || \'text-caps\', currentAccent, currentCanvas);'));
+  assert.ok(brandLogo.includes("color: 'var(--accent-primary)'") && !brandLogo.includes("return '#160f0d';"));
+  assert.ok(electronMain.includes('tray.setImage('), 'Electron must sync system tray icon with active theme');
+  assert.ok(splash.includes("backgroundColor: 'var(--bg-canvas)'") && !splash.includes('#160f0d'));
+  assert.ok(themeCtx.includes('taskify_theme_canvas') && themeCtx.includes('taskify_theme_accent'));
+  assert.ok(!indexHtml.includes('#160f0d !important'), 'index.html must not force hardcoded #160f0d !important over active theme');
+  assert.ok(indexHtml.includes('taskify_theme_canvas') && indexHtml.includes('taskify_theme_accent'));
 });

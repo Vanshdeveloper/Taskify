@@ -143,7 +143,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
         }}
         className="absolute inset-0"
         style={{
-          backgroundColor: 'var(--bg-canvas, #160f0d)',
+          backgroundColor: 'var(--bg-canvas)',
           willChange: 'opacity',
         }}
       />
@@ -160,12 +160,16 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
               className="flex flex-col items-center justify-center gap-3 select-none"
             >
               <div
-                className="w-5 h-5 rounded-full border-2 border-white/20 animate-spin"
+                className="w-5 h-5 rounded-full border-2 animate-spin"
                 style={{
+                  borderColor: 'color-mix(in srgb, var(--text-primary) 18%, transparent)',
                   borderTopColor: 'var(--accent-primary)',
                 }}
               />
-              <span className="font-display font-medium text-xs sm:text-sm tracking-tight text-zinc-300">
+              <span
+                className="font-display font-medium text-xs sm:text-sm tracking-tight"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 Starting Taskify
               </span>
             </motion.div>
@@ -227,7 +231,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ isReady, onFinished 
           >
             <span
               ref={textRef}
-              className="font-display font-black text-lg sm:text-xl text-white tracking-[-0.04em] leading-none block pr-2"
+              className="font-display font-black text-lg sm:text-xl tracking-[-0.04em] leading-none block pr-2"
+              style={{ color: 'var(--text-primary)' }}
             >
               Taskify
             </span>

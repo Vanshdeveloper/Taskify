@@ -14,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
@@ -28,7 +29,7 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.WindowInsets;
+import android.view.Window;
 import android.view.WindowInsetsController;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
@@ -67,6 +68,9 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
 
     private static final String ACTION_INSTALL_COMMIT = "com.taskify.app.ACTION_INSTALL_COMMIT";
     private File pendingInstallApkFile = null;
+    private boolean hasSavedBarColors = false;
+    private int savedStatusBarColor = Color.TRANSPARENT;
+    private int savedNavigationBarColor = 0xFF09090B;
 
     @Override
     protected void handleOnResume() {
@@ -812,34 +816,42 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
             @Override
             public void run() {
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowInsetsController controller = getActivity().getWindow().getInsetsController();
-                        if (controller != null) {
-                            if (enabled) {
-                                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                            } else {
-                                controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                            }
+                    Window window = getActivity().getWindow();
+                    if (window == null) {
+                        call.reject("Window unavailable");
+                        return;
+                    }
+
+                    // Keep system bar geometry locked so WebView never resizes or shifts safe-area insets.
+                    // Blend bars seamlessly into OLED black while Focus Timer is open.
+                    @SuppressWarnings("deprecation")
+                    int currentStatusColor = window.getStatusBarColor();
+                    @SuppressWarnings("deprecation")
+                    int currentNavColor = window.getNavigationBarColor();
+
+                    if (enabled) {
+                        if (!hasSavedBarColors) {
+                            savedStatusBarColor = currentStatusColor;
+                            savedNavigationBarColor = currentNavColor;
+                            hasSavedBarColors = true;
                         }
+                        applySystemBarColor(window, Color.BLACK, Color.BLACK);
                     } else {
-                        View decorView = getActivity().getWindow().getDecorView();
-                        if (enabled) {
-                            decorView.setSystemUiVisibility(
-                                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            );
-                        } else {
-                            decorView.setSystemUiVisibility(
-                                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            );
+                        int restoreStatus = hasSavedBarColors ? savedStatusBarColor : Color.TRANSPARENT;
+                        int restoreNav = hasSavedBarColors ? savedNavigationBarColor : 0xFF09090B;
+                        hasSavedBarColors = false;
+                        applySystemBarColor(window, restoreStatus, restoreNav);
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowInsetsController controller = window.getInsetsController();
+                        if (controller != null) {
+                            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                            controller.setSystemBarsAppearance(0, mask);
                         }
                     }
+
                     JSObject res = new JSObject();
                     res.put("success", true);
                     call.resolve(res);
@@ -848,6 +860,12 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 }
             }
         });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applySystemBarColor(Window window, int statusColor, int navColor) {
+        window.setStatusBarColor(statusColor);
+        window.setNavigationBarColor(navColor);
     }
 
     /**

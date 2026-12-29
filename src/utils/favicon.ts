@@ -26,8 +26,22 @@ export const AESTHETIC_DEFINITIONS: {
  * Dynamically updates the browser tab favicon (Chrome, Safari, Firefox, Edge)
  * to mirror the user's chosen aesthetic and active theme color.
  */
-export function syncAppFavicon(aesthetic: AppAesthetic, activeThemePrimaryColor = '#f26a36') {
-  if (typeof document === 'undefined' || Capacitor.isNativePlatform()) return;
+export function syncAppFavicon(
+  aesthetic: AppAesthetic,
+  activeThemePrimaryColor = '#f26a36',
+  activeThemeCanvasColor = '#160f0d'
+) {
+  if (typeof document === 'undefined') return;
+
+  // Always keep mobile browser/PWA theme-color synced with the active theme canvas
+  try {
+    const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.content = activeThemeCanvasColor;
+  } catch {
+    // Ignore DOM meta update failures
+  }
+
+  if (Capacitor.isNativePlatform()) return;
 
   let outerColor = activeThemePrimaryColor;
 
@@ -42,14 +56,16 @@ export function syncAppFavicon(aesthetic: AppAesthetic, activeThemePrimaryColor 
 
   if (aesthetic === 'text-dot') {
     svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <rect width="100" height="100" rx="24" fill="#160f0d"/>
+      <rect width="100" height="100" rx="24" fill="${activeThemeCanvasColor}"/>
+      <rect x="4" y="4" width="92" height="92" rx="20" fill="none" stroke="${activeThemePrimaryColor}" stroke-opacity="0.35" stroke-width="3"/>
       <text x="44" y="68" font-family="-apple-system, system-ui, sans-serif" font-weight="900" font-size="54" text-anchor="middle" fill="#ffffff">T</text>
       <circle cx="68" cy="62" r="7" fill="${activeThemePrimaryColor}"/>
     </svg>`;
   } else if (aesthetic === 'text-caps') {
     svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <rect width="100" height="100" rx="24" fill="#160f0d"/>
-      <text x="50" y="65" font-family="-apple-system, system-ui, sans-serif" font-weight="900" font-size="44" text-anchor="middle" fill="#ffffff">TK</text>
+      <rect width="100" height="100" rx="24" fill="${activeThemeCanvasColor}"/>
+      <rect x="4" y="4" width="92" height="92" rx="20" fill="none" stroke="${activeThemePrimaryColor}" stroke-opacity="0.42" stroke-width="4"/>
+      <text x="50" y="65" font-family="-apple-system, system-ui, sans-serif" font-weight="900" font-size="44" text-anchor="middle" fill="${activeThemePrimaryColor}">TK</text>
     </svg>`;
   } else if (aesthetic.startsWith('text-')) {
     let glyph = 'T';
@@ -58,15 +74,15 @@ export function syncAppFavicon(aesthetic: AppAesthetic, activeThemePrimaryColor 
     else if (aesthetic === 'text-spark') glyph = '✦';
 
     svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <rect width="100" height="100" rx="24" fill="#160f0d"/>
+      <rect width="100" height="100" rx="24" fill="${activeThemeCanvasColor}"/>
       <text x="50" y="${glyph.length > 2 ? '60' : '68'}" font-family="-apple-system, system-ui, sans-serif" font-weight="900" font-size="${glyph.length > 2 ? '42' : '56'}" text-anchor="middle" fill="${activeThemePrimaryColor}">${glyph}</text>
     </svg>`;
   } else {
     // Concentric circular squircle app icon standard
     svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-      <rect width="100" height="100" rx="24" fill="#160f0d"/>
+      <rect width="100" height="100" rx="24" fill="${activeThemeCanvasColor}"/>
       <circle cx="50" cy="50" r="38" fill="${outerColor}"/>
-      <circle cx="50" cy="50" r="17" fill="${aesthetic === 'minimal-obsidian' ? '#160f0d' : '#ffffff'}"/>
+      <circle cx="50" cy="50" r="17" fill="${aesthetic === 'minimal-obsidian' ? activeThemeCanvasColor : '#ffffff'}"/>
     </svg>`;
   }
 

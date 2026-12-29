@@ -20,7 +20,6 @@ import {
   PanelTop,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
-import { StatusBar } from '@capacitor/status-bar';
 import { useFocusTimer } from '../../hooks/useFocusTimer';
 import { focusTimerStore } from '../../utils/focusTimer';
 import { sanitizeBlockedApps } from '../../utils/focusShield';
@@ -268,8 +267,8 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     };
   }, [isOpen, isDimmed, resetInactivityTimer, status, pause, resume, start, reset, onClose, isCustomModalOpen, isSettingsOpen, handleSelectPresetSeconds]);
 
-  // Mobile Native Immersive Mode: wait until open slide finishes (~400ms) before hiding bars,
-  // and restore bars ONLY after the close slide finishes so Android WebView never resizes/tears mid-flight.
+  // Mobile OLED Bar Sync: tint native system bars black without collapsing/hiding them,
+  // preventing Android WebView viewport resizing and safe-area inset jumps on open/close.
   useEffect(() => {
     if (!isOpen || isDesktop) return;
 
@@ -278,14 +277,6 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
       isImmersiveActiveRef.current = active;
 
       if (Capacitor.isNativePlatform()) {
-        try {
-          if (active) {
-            await StatusBar.hide();
-          } else {
-            await StatusBar.show();
-          }
-        } catch {}
-
         try {
           if (typeof TaskifyNativeWidget.setImmersiveMode === 'function') {
             await TaskifyNativeWidget.setImmersiveMode({ enabled: active });
@@ -303,14 +294,13 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     };
   }, [isOpen, isDesktop]);
 
-  // Restore system bars cleanly AFTER the exit slide completes (prevents close tearing)
+  // Restore system bar colors cleanly AFTER the exit slide completes (prevents close flicker)
   useEffect(() => {
     if (isOpen) return;
     if (!isImmersiveActiveRef.current || !Capacitor.isNativePlatform()) return;
     const exitTimer = setTimeout(() => {
       if (!isImmersiveActiveRef.current) return;
       isImmersiveActiveRef.current = false;
-      StatusBar.show().catch(() => {});
       if (typeof TaskifyNativeWidget.setImmersiveMode === 'function') {
         TaskifyNativeWidget.setImmersiveMode({ enabled: false }).catch(() => {});
       }
@@ -318,11 +308,10 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
     return () => clearTimeout(exitTimer);
   }, [isOpen]);
 
-  // Restore system bars on unmount / modal close
+  // Restore system bar colors on unmount / modal close
   useEffect(() => {
     return () => {
       if (isImmersiveActiveRef.current && Capacitor.isNativePlatform()) {
-        StatusBar.show().catch(() => {});
         if (typeof TaskifyNativeWidget.setImmersiveMode === 'function') {
           TaskifyNativeWidget.setImmersiveMode({ enabled: false }).catch(() => {});
         }
@@ -1364,8 +1353,8 @@ export const PomodoroFullscreenModal: React.FC<PomodoroFullscreenModalProps> = (
           className="fixed inset-0 z-[90] overflow-hidden flex flex-col items-center justify-between select-none touch-manipulation cursor-pointer"
           style={{
             backgroundColor: '#000000', // Pure OLED Pitch Black (pixels 100% off)
-            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
-            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
+            paddingTop: safeArea.top > 0 ? `${safeArea.top + 16}px` : 'calc(env(safe-area-inset-top, 0px) + 16px)',
+            paddingBottom: safeArea.bottom > 0 ? `${safeArea.bottom + 28}px` : 'calc(env(safe-area-inset-bottom, 0px) + 28px)',
             paddingLeft: 'env(safe-area-inset-left, 0px)',
             paddingRight: 'env(safe-area-inset-right, 0px)',
             contain: 'layout paint style',

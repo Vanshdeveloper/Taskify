@@ -47,13 +47,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header
       aria-hidden={hideChrome}
-      className={`sticky top-0 z-30 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04] ${chromeClass}`}
+      className={`sticky top-0 z-30 shrink-0 w-full px-5 sm:px-8 flex flex-col justify-center select-none border-b border-white/[0.04] ${chromeClass}`}
       style={{
         minHeight: heightConfig.minHeight,
         paddingTop: `calc(max(var(--sat, 0px), 0.25rem) + ${heightConfig.paddingY})`,
         paddingBottom: heightConfig.paddingY,
-        opacity: hideChrome ? 0 : 1,
-        visibility: hideChrome ? 'hidden' : 'visible',
         pointerEvents: hideChrome ? 'none' : 'auto',
       }}
     >

@@ -54,11 +54,12 @@ const FaviconManager: React.FC = () => {
   const { theme, themes } = useTheme();
   const { settings } = useAppSettings();
   const currentThemeObj = useMemo(() => themes.find((t) => t.id === theme), [themes, theme]);
+  const currentCanvas = currentThemeObj ? currentThemeObj.colors[0] : '#160f0d';
   const currentAccent = currentThemeObj ? currentThemeObj.colors[1] : '#f26a36';
 
   useEffect(() => {
-    syncAppFavicon(settings.appAesthetic || 'text-caps', currentAccent);
-  }, [settings.appAesthetic, currentAccent]);
+    syncAppFavicon(settings.appAesthetic || 'text-caps', currentAccent, currentCanvas);
+  }, [settings.appAesthetic, currentAccent, currentCanvas]);
 
   return null;
 };
@@ -370,7 +371,7 @@ const MainLayout: React.FC = () => {
       <NavbarWithStreak
         onOpenStreaks={openStreaks}
         onOpenInspector={openInspector}
-        hideBrand={showSplash || isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}
+        hideBrand={showSplash}
         hideChrome={isStreaksOpen || isExecutiveDashboardOpen || isInspectorOpen || isPomodoroOpen}
       />
 

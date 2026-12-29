@@ -16,8 +16,21 @@
       (function() {
         try {
           var t = localStorage.getItem('taskify_theme_preference');
+          var c = localStorage.getItem('taskify_theme_canvas');
+          var a = localStorage.getItem('taskify_theme_accent');
+          var hexRe = /^#[0-9a-fA-F]{6}$/;
           if (t && t !== 'espresso-terracotta') {
             document.documentElement.setAttribute('data-theme', t);
+          }
+          if (c && hexRe.test(c)) {
+            document.documentElement.style.backgroundColor = c;
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', c);
+          }
+          if (c && a && hexRe.test(c) && hexRe.test(a)) {
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="' + c + '"/><rect x="4" y="4" width="92" height="92" rx="20" fill="none" stroke="' + a + '" stroke-opacity="0.42" stroke-width="4"/><text x="50" y="65" font-family="-apple-system,system-ui,sans-serif" font-weight="900" font-size="44" text-anchor="middle" fill="' + a + '">TK</text></svg>';
+            var icon = document.querySelector('link[rel="icon"]');
+            if (icon) icon.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(svg));
           }
         } catch(e) {}
       })();
@@ -25,10 +38,10 @@
     <style>
       :root {
         color-scheme: dark;
-        background-color: #160f0d;
+        background-color: var(--bg-canvas, #160f0d);
       }
       html, body {
-        background-color: #160f0d !important;
+        background-color: var(--bg-canvas, #160f0d);
         color-scheme: dark;
         margin: 0;
         padding: 0;
@@ -37,13 +50,13 @@
         overflow-x: hidden;
       }
       #root {
-        background-color: #160f0d !important;
+        background-color: var(--bg-canvas, #160f0d);
         width: 100%;
         height: 100%;
       }
     </style>
   </head>
-  <body class="h-full bg-[#160f0d] text-zinc-100 antialiased selection:bg-orange-500/30 selection:text-orange-200 overflow-x-hidden">
+  <body class="h-full text-zinc-100 antialiased selection:bg-orange-500/30 selection:text-orange-200 overflow-x-hidden" style="background-color: var(--bg-canvas, #160f0d);">
     <div id="root" class="h-full flex flex-col"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
