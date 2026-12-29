@@ -42,7 +42,6 @@ import {
   pollWidgetEvents,
   syncFocusShieldState,
   getNativeTimerStateSafe,
-  syncPaymentListenerConfigSafe,
 } from '../utils/widgetSync';
 import { focusTimerStore, type FocusSessionEventPayload } from '../utils/focusTimer';
 import { focusSoundscapeEngine } from '../utils/focusSoundscape';
@@ -331,8 +330,6 @@ const DEFAULT_SETTINGS: UserSettings = {
   focusAutoStartBreaks: false,
   focusSoundscape: 'off',
   focusSoundscapeVolume: 40,
-  paymentListenerEnabled: false,
-  paymentListenerAutoLog: false,
   dailyBriefingEnabled: true,
   morningBriefingTime: DEFAULT_MORNING_BRIEFING_TIME,
   eveningBriefingTime: DEFAULT_EVENING_BRIEFING_TIME,
@@ -541,8 +538,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       focusAutoStartBreaks: map.focusAutoStartBreaks ?? DEFAULT_SETTINGS.focusAutoStartBreaks,
       focusSoundscape: map.focusSoundscape ?? DEFAULT_SETTINGS.focusSoundscape,
       focusSoundscapeVolume: map.focusSoundscapeVolume !== undefined ? Number(map.focusSoundscapeVolume) : (DEFAULT_SETTINGS.focusSoundscapeVolume ?? 40),
-      paymentListenerEnabled: map.paymentListenerEnabled ?? DEFAULT_SETTINGS.paymentListenerEnabled,
-      paymentListenerAutoLog: map.paymentListenerAutoLog ?? DEFAULT_SETTINGS.paymentListenerAutoLog,
       dailyBriefingEnabled: map.dailyBriefingEnabled ?? DEFAULT_SETTINGS.dailyBriefingEnabled,
       morningBriefingTime: map.morningBriefingTime ?? DEFAULT_SETTINGS.morningBriefingTime,
       eveningBriefingTime: map.eveningBriefingTime ?? DEFAULT_SETTINGS.eveningBriefingTime,
@@ -550,15 +545,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hasSeenTour: map.hasSeenTour ?? DEFAULT_SETTINGS.hasSeenTour,
     };
   }, [settingsEntries]);
-
-  // Synchronize Automatic Payment Listener config to Android native prefs
-  useEffect(() => {
-    if (!isDbReady || Capacitor.getPlatform() !== 'android') return;
-    void syncPaymentListenerConfigSafe(
-      Boolean(settings.paymentListenerEnabled),
-      Boolean(settings.paymentListenerAutoLog)
-    );
-  }, [isDbReady, settings.paymentListenerEnabled, settings.paymentListenerAutoLog]);
 
   // Synchronize haptics user preference with the feedback engine
   useEffect(() => {
@@ -1821,27 +1807,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             paymentMethod: 'card',
             date: getTodayString(),
           });
-        },
-        onAddPayment: async (payment) => {
-          await addTransaction({
-            id: payment.id,
-            type: payment.type,
-            amount: payment.amount,
-            category: payment.type === 'income' ? 'Income' : 'General',
-            description: payment.note || (payment.type === 'income' ? 'Payment received' : 'Detected payment'),
-            paymentMethod: payment.paymentMethod,
-            date: payment.timestamp ? formatDateKeyFromTimestamp(payment.timestamp) : getTodayString(),
-          });
-        },
-        onRemoveTransaction: async (txId) => {
-          const existing = await db.transactions.get(txId);
-          if (!existing) return;
-          if (deviceSyncEngine.isPaired()) {
-            await db.transactions.update(txId, { deletedAt: Date.now(), ...syncStamp() });
-            void deviceSyncEngine.recordLocalMutation('transactions', txId, true);
-          } else {
-            await db.transactions.delete(txId);
-          }
         },
         onTimerAction: async (action, minutes) => {
           const snap = focusTimerStore.getSnapshot();

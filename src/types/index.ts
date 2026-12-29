@@ -215,8 +215,6 @@ export interface UserSettings {
   focusAutoStartBreaks?: boolean;
   focusSoundscape?: FocusSoundscapeMode;
   focusSoundscapeVolume?: number;
-  paymentListenerEnabled?: boolean;
-  paymentListenerAutoLog?: boolean;
   dailyBriefingEnabled?: boolean;
   morningBriefingTime?: string; // HH:MM in userTimeZone (default "09:30")
   eveningBriefingTime?: string; // HH:MM in userTimeZone (default "20:00")

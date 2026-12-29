@@ -40,7 +40,6 @@ import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from '../settings/ThemeStudio';
 import { KeyboardShortcutsSection } from '../settings/KeyboardShortcutsSection';
-import { PaymentListenerControls } from '../settings/PaymentListenerControls';
 import {
   APP_VERSION,
   useAppUpdater,
@@ -451,9 +450,6 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       <ChevronRight className="w-3.5 h-3.5" />
                     </div>
                   </div>
-
-                  {/* Automatic Payment Listener (Android only) */}
-                  <PaymentListenerControls variant="row" />
                 </div>
               </div>
 

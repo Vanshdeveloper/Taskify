@@ -1519,11 +1519,10 @@ test('TASK-115: Native Widget Redesign Execution & Cross-View SmoothUI Integrati
   );
 
   const listItemCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
-  assert.ok(listItemCode.includes('android:layout_height="46dp"'), 'Widget list item must have 46dp height for generous tap targets');
+  assert.ok(listItemCode.includes('android:layout_height="40dp"') && listItemCode.includes('android:textSize="12sp"'), 'Widget list item must use compact 40dp rows and 12sp title font');
 
-  const quickWidgetCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_quick_widget.xml'), 'utf-8');
-  assert.equal(quickWidgetCode.includes('btn_quick_expense'), false, 'Quick widget must not contain expense button');
-  assert.ok(quickWidgetCode.includes('btn_quick_focus') && quickWidgetCode.includes('btn_quick_task'), 'Quick widget must contain task, routine, and focus hero button');
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/res/layout/taskify_quick_widget.xml')), false, 'Quick capture widget must be removed');
+  assert.ok(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyHabitsWidgetProvider.java')), 'Dedicated Habits widget must exist');
 
   const timerWidgetCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_timer_widget.xml'), 'utf-8');
   assert.ok(timerWidgetCode.includes('btn_preset_15'), 'Timer widget must include 15m preset chip');
@@ -1546,10 +1545,10 @@ test('TASK-115: Native Widget Redesign Execution & Cross-View SmoothUI Integrati
 
 test('TASK-116: Authoritative README Polish & Commitment Section Pruning Contract', () => {
   const readmeCode = fs.readFileSync(path.resolve('README.md'), 'utf-8');
-  assert.ok(readmeCode.includes('img.shields.io/github/v/release'), 'README must include GitHub release badge');
-  assert.ok(readmeCode.includes('img.shields.io/badge/storage-100%25%20offline-success'), 'README must include 100% offline badge');
-  assert.ok(readmeCode.includes('SmoothUI Android Widgets'), 'README must highlight SmoothUI Android widgets');
-  assert.equal(readmeCode.includes('- **Finance**:'), false, 'README must not list Finance as a core feature');
+  assert.ok(readmeCode.includes('style=for-the-badge'), 'README must include clean for-the-badge pills');
+  assert.ok(readmeCode.includes('100%25%20OFFLINE'), 'README must highlight 100% offline storage');
+  assert.ok(readmeCode.includes('Frosted-Glass Android Widgets'), 'README must highlight frosted-glass Android widgets');
+  assert.ok(readmeCode.includes('taskify-pictures/shot%202x.jpeg'), 'README must display the hero showcase shot');
 
   const gitignoreCode = fs.readFileSync(path.resolve('.gitignore'), 'utf-8');
   assert.ok(gitignoreCode.includes('website-template/'), '.gitignore must ignore website-template directory');
@@ -3469,24 +3468,16 @@ test('TASK-158: Modal border/notes height, ordinal word NLP, smooth tab swipe, A
     assert.ok(envText.includes('/image'), '.env must reference /image');
   }
 
-  // 6. Automatic Payment Listener Android service + privacy guard (zero SMS permissions)
+  // 6. Automatic Payment Listener removed per user directive (zero SMS / notification listener permissions)
   const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
-  const listenerJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java'), 'utf-8');
-  const receiverJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentActionReceiver.java'), 'utf-8');
-  const parserJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java'), 'utf-8');
-  const pluginJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
-  const controlsCode = fs.readFileSync(path.resolve('src/components/settings/PaymentListenerControls.tsx'), 'utf-8');
-
-  assert.ok(manifest.includes('BIND_NOTIFICATION_LISTENER_SERVICE') && manifest.includes('TaskifyPaymentListenerService'));
   assert.ok(
-    !manifest.includes('android.permission.READ_SMS') && !manifest.includes('android.permission.RECEIVE_SMS'),
-    'Must not request READ_SMS or RECEIVE_SMS permissions'
+    !manifest.includes('android.permission.READ_SMS') &&
+      !manifest.includes('android.permission.RECEIVE_SMS') &&
+      !manifest.includes('BIND_NOTIFICATION_LISTENER_SERVICE') &&
+      !manifest.includes('TaskifyPaymentListenerService'),
+    'Must not request SMS or notification listener permissions'
   );
-  assert.ok(listenerJava.includes('TaskifyPaymentParser.KEY_ENABLED, false'), 'Payment listener must exit early when disabled');
-  assert.ok(receiverJava.includes('ACTION_ADD_PAYMENT') && receiverJava.includes('ACTION_UNDO_PAYMENT'));
-  assert.ok(parserJava.includes('DEDUPE_WINDOW_MS = 120_000L'));
-  assert.ok(pluginJava.includes('getPaymentListenerStatus') && pluginJava.includes('openNotificationAccessSettings') && pluginJava.includes('openAppInfoSettings'));
-  assert.ok(controlsCode.includes('1-Tap Confirm') && controlsCode.includes('Auto-Log') && controlsCode.includes('App Info'));
+  assert.equal(fs.existsSync(path.resolve('src/components/settings/PaymentListenerControls.tsx')), false);
 });
 
 test('TASK-159: Tour button alignment, Pomodoro spacing & non-tearing iOS transitions, Finance custom pickers & payment listener hardening', () => {
@@ -3514,16 +3505,10 @@ test('TASK-159: Tour button alignment, Pomodoro spacing & non-tearing iOS transi
   assert.ok(finPanel.includes('<CustomSelect') && finPanel.includes('<CustomDatePicker'), 'FinanceAutomationPanel must use CustomSelect and CustomDatePicker');
   assert.ok(!finPanel.includes('<select') && !finPanel.includes('type="date"'), 'FinanceAutomationPanel must not render stock select or date inputs');
 
-  // 5. Payment listener Android 13 rebind, text-lines, notification permission & Test Alert
-  const listenerJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java'), 'utf-8');
-  const parserJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java'), 'utf-8');
-  const pluginJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
-  const controlsCode = fs.readFileSync(path.resolve('src/components/settings/PaymentListenerControls.tsx'), 'utf-8');
-
-  assert.ok(listenerJava.includes('onListenerConnected') && listenerJava.includes('requestRebind') && listenerJava.includes('EXTRA_TEXT_LINES'));
-  assert.ok(parserJava.includes('HARD_IGNORE_PHRASES') && parserJava.includes('SOFT_PROMO_PHRASES') && parserJava.includes('com.vivo.message'));
-  assert.ok(pluginJava.includes('sendTestPaymentNotification') && pluginJava.includes('openAppNotificationSettings') && pluginJava.includes('notificationsAllowed'));
-  assert.ok(controlsCode.includes('Test Alert') && controlsCode.includes('Allow Alerts') && controlsCode.includes('Listening'));
+  // 5. Payment listener fully removed per TASK-165
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentActionReceiver.java')), false);
 });
 
 test('TASK-160: Focus trend SVG graph, flat Streaks redesign, matte Weekly Recap & Save Image fix, centered chips, Monochrome/Wabi-Sabi contrast', () => {
@@ -3628,9 +3613,8 @@ test('TASK-163: Clear All Data, 3-card iOS stack, timezone-aware calm notificati
 
   assert.ok(settings.includes('Daily briefings') && settings.includes('Timezone') && inspector.includes('Daily Briefings') && inspector.includes('Timezone'), 'Settings & Inspector must expose notification timezone controls');
 
-  // 4. Minimal frosted-glass Android widgets replacing the 4 removed widgets
+  // 4. Frosted-glass Android widgets (obsolete compact/matrix/small widgets removed; Tasks & Habits separated in TASK-165)
   const removedFiles = [
-    'android/app/src/main/java/com/taskify/app/TaskifyHabitsWidgetProvider.java',
     'android/app/src/main/java/com/taskify/app/TaskifyHabitsCompactWidgetProvider.java',
     'android/app/src/main/java/com/taskify/app/TaskifyMatrixWidgetProvider.java',
     'android/app/src/main/java/com/taskify/app/TaskifySmallWidgetProvider.java',
@@ -3639,7 +3623,6 @@ test('TASK-163: Clear All Data, 3-card iOS stack, timezone-aware calm notificati
     'android/app/src/main/res/layout/taskify_matrix_widget.xml',
     'android/app/src/main/res/layout/taskify_matrix_list_item.xml',
     'android/app/src/main/res/layout/taskify_small_widget.xml',
-    'android/app/src/main/res/xml/taskify_habits_widget_info.xml',
     'android/app/src/main/res/xml/taskify_habits_compact_widget_info.xml',
     'android/app/src/main/res/xml/taskify_matrix_widget_info.xml',
     'android/app/src/main/res/xml/taskify_small_widget_info.xml',
@@ -3649,18 +3632,15 @@ test('TASK-163: Clear All Data, 3-card iOS stack, timezone-aware calm notificati
   }
 
   const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
-  for (const removed of ['TaskifyHabitsWidgetProvider', 'TaskifyHabitsCompactWidgetProvider', 'TaskifyMatrixWidgetProvider', 'TaskifySmallWidgetProvider']) {
+  for (const removed of ['TaskifyHabitsCompactWidgetProvider', 'TaskifyMatrixWidgetProvider', 'TaskifySmallWidgetProvider', 'TaskifyQuickActionsWidgetProvider']) {
     assert.equal(manifest.includes(removed), false, `AndroidManifest must not register removed widget ${removed}`);
   }
-  for (const kept of ['TaskifyWidgetProvider', 'TaskifyQuickActionsWidgetProvider', 'TaskifyTimerWidgetProvider']) {
+  for (const kept of ['TaskifyWidgetProvider', 'TaskifyHabitsWidgetProvider', 'TaskifyTimerWidgetProvider']) {
     assert.ok(manifest.includes(kept), `AndroidManifest must register glass widget ${kept}`);
   }
 
   const listService = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyWidgetListService.java'), 'utf-8');
-  const feedLayout = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget.xml'), 'utf-8');
-  assert.ok(listService.includes('item_meta') && listService.includes('synchronized (items)'), 'TaskifyWidgetListService must render unified item_meta safely');
-  assert.ok(feedLayout.includes('widget_add_btn') && feedLayout.includes('taskify_glass_add_btn'), 'Unified glass widget must include quick-add button');
-  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_glass_add_btn.xml')), 'taskify_glass_add_btn.xml must exist');
+  assert.ok(listService.includes('item_meta') && listService.includes('synchronized (items)'), 'TaskifyWidgetListService must render item_meta safely');
 });
 
 test('TASK-164: Portaled time picker, PairingSheet CustomSelect, auto-dim bug fix, QS tile, haptics, themes, icon aliases & glass widgets', async () => {
@@ -3728,12 +3708,62 @@ test('TASK-164: Portaled time picker, PairingSheet CustomSelect, auto-dim bug fi
   }
   assert.ok(manifest.includes('android:name=".IconEspresso" android:targetActivity=".MainActivity" android:enabled="true"'), 'Only default Espresso alias may be enabled at install');
 
-  // 7. Redesigned smoked frosted-glass widgets (zero cyan clash, clean task rows, pill dock)
+  // 7. Redesigned smoked frosted-glass widgets (zero cyan clash, clean compact rows, quick capture removed in TASK-165)
   const ring = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_timer_circular_progress.xml'), 'utf-8');
   const accentCard = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_timer_accent_card.xml'), 'utf-8');
   const listItem = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
   assert.ok(!ring.includes('00E5FF') && !accentCard.includes('38BDF8'), 'Timer widget drawables must drop hardcoded cyan');
-  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_quick_focus_pill.xml')));
-  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_ic_plus.xml')));
   assert.ok(listItem.includes('android:visibility="gone"'), 'Plain task rows must hide noisy metadata badge by default');
+});
+
+test('TASK-165: Deferred icon alias swap (no theme crash), separate Tasks/Habits widgets without quick capture, payment detection purged & README hero', () => {
+  // 1. Theme switch defers PackageManager alias toggling to handleOnStop() so Android never kills the foreground task
+  const plugin = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'), 'utf-8');
+  const setAliasBlock = plugin.slice(
+    plugin.indexOf('public void setAppIconTheme('),
+    plugin.indexOf('private static String getCurrentlyEnabledIconAlias(')
+  );
+  assert.ok(plugin.includes('protected void handleOnStop()') && plugin.includes('applyPendingAppIconAlias('), 'Alias swap must execute in handleOnStop');
+  assert.ok(setAliasBlock.includes('pending_icon_alias') && !setAliasBlock.includes('setComponentEnabledSetting('), 'setAppIconTheme must queue alias change without disabling active launcher in foreground');
+
+  // 2. Separate Tasks & Habits widgets, compact 12sp font, zero quick capture
+  const widgetLayout = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget.xml'), 'utf-8');
+  const itemLayout = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
+  const tasksJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyWidgetProvider.java'), 'utf-8');
+  const habitsJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyHabitsWidgetProvider.java'), 'utf-8');
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+
+  assert.ok(!widgetLayout.includes('widget_add_btn'), 'Widget header must not contain quick-add button');
+  assert.ok(itemLayout.includes('android:textSize="12sp"') && itemLayout.includes('android:layout_height="40dp"'), 'Widget item rows must use smaller 12sp font and 40dp compact height');
+  assert.ok(tasksJava.includes('String feedType = isHabits ? "habits" : "tasks";'), 'Feed widgets must filter strictly to tasks or habits');
+  assert.ok(habitsJava.includes('updateFeedWidget(context, appWidgetManager, appWidgetId, true);'), 'Habits widget must delegate to habits feed');
+  assert.ok(manifest.includes('TaskifyWidgetProvider') && manifest.includes('TaskifyHabitsWidgetProvider') && manifest.includes('TaskifyTimerWidgetProvider'));
+  assert.ok(!manifest.includes('TaskifyQuickActionsWidgetProvider') && !manifest.includes('TaskifyQuickCaptureActivity'));
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyQuickActionsWidgetProvider.java')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyQuickCaptureActivity.java')), false);
+
+  // 3. Automatic payment detection completely removed
+  const settings = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspector = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const appCtx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const widgetSync = fs.readFileSync(path.resolve('src/utils/widgetSync.ts'), 'utf-8');
+  const types = fs.readFileSync(path.resolve('src/types/index.ts'), 'utf-8');
+
+  assert.equal(fs.existsSync(path.resolve('src/components/settings/PaymentListenerControls.tsx')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentListenerService.java')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentActionReceiver.java')), false);
+  assert.equal(fs.existsSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyPaymentParser.java')), false);
+  assert.ok(!manifest.includes('TaskifyPaymentListenerService') && !manifest.includes('TaskifyPaymentActionReceiver') && !manifest.includes('BIND_NOTIFICATION_LISTENER_SERVICE'));
+  assert.ok(!plugin.includes('getPaymentListenerStatus') && !plugin.includes('syncPaymentListenerConfig'));
+  assert.ok(!settings.includes('PaymentListenerControls') && !inspector.includes('PaymentListenerControls'));
+  assert.ok(!appCtx.includes('paymentListenerEnabled') && !appCtx.includes('onAddPayment'));
+  assert.ok(!widgetSync.includes('syncPaymentListenerConfigSafe') && !widgetSync.includes('onAddPayment'));
+  assert.ok(!types.includes('paymentListenerEnabled'));
+
+  // 4. README redesign with DashHub-style centered header, for-the-badge pills & taskify-pictures hero
+  const readme = fs.readFileSync(path.resolve('README.md'), 'utf-8');
+  assert.ok(readme.includes('<h1 align="center">Taskify</h1>'));
+  assert.ok(readme.includes('style=for-the-badge'));
+  assert.ok(readme.includes('taskify-pictures/shot%202x.jpeg') && fs.existsSync(path.resolve('taskify-pictures/shot 2x.jpeg')));
+  assert.ok(!readme.includes('Quick Actions') && !readme.includes('7-Day Consistency Matrix'));
 });

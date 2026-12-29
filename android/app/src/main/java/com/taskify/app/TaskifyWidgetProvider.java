@@ -119,8 +119,9 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
 
                 editor.apply();
 
-                // Trigger widget UI refresh on unified glass feed
+                // Trigger widget UI refresh on Tasks & Habits glass widgets
                 updateAllWidgets(context);
+                TaskifyHabitsWidgetProvider.updateAllWidgets(context);
                 return true;
             }
         } catch (Throwable t) {
@@ -288,8 +289,9 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
 
             editor.apply();
 
-            // Refresh unified glass feed widget instantly
+            // Refresh Tasks & Habits glass widgets instantly
             updateAllWidgets(context);
+            TaskifyHabitsWidgetProvider.updateAllWidgets(context);
         } catch (Throwable t) {
             t.printStackTrace();
         }
@@ -312,23 +314,28 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
     }
 
     public static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
+        updateFeedWidget(context, appWidgetManager, appWidgetId, false);
+    }
+
+    public static void updateFeedWidget(
+            Context context,
+            AppWidgetManager appWidgetManager,
+            int appWidgetId,
+            boolean isHabits
+    ) {
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
 
             String dayShort = prefs.getString("day_short", "Today");
             String dateStr = prefs.getString("date_str", "");
-            int completedTasks = prefs.getInt("completed_count", 0);
-            int totalTasks = prefs.getInt("total_count", 0);
-            int completedHabits = prefs.getInt("habits_completed_count", 0);
-            int totalHabits = prefs.getInt("habits_total_count", 0);
-            int totalCompleted = completedTasks + completedHabits;
-            int totalAll = Math.max(totalCompleted, totalTasks + totalHabits);
-            int remaining = Math.max(0, totalAll - totalCompleted);
+            int completedCount = prefs.getInt(isHabits ? "habits_completed_count" : "completed_count", 0);
+            int totalCount = Math.max(completedCount, prefs.getInt(isHabits ? "habits_total_count" : "total_count", 0));
+            int remaining = Math.max(0, totalCount - completedCount);
 
-            String title = "Today";
+            String title = isHabits ? "Today's Habits" : "Today's Tasks";
             String subtitle;
-            if (totalAll == 0) {
-                subtitle = dateStr.isEmpty() ? "Tasks & habits" : dayShort + ", " + dateStr;
+            if (totalCount == 0) {
+                subtitle = dateStr.isEmpty() ? (isHabits ? "Daily routines" : "Tasks") : dayShort + ", " + dateStr;
             } else if (remaining == 0) {
                 subtitle = "All done";
             } else {
@@ -338,7 +345,12 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.taskify_widget);
             views.setTextViewText(R.id.widget_title, title);
             views.setTextViewText(R.id.widget_subtitle, subtitle);
-            views.setTextViewText(R.id.widget_progress_badge, totalCompleted + "/" + totalAll);
+            views.setTextViewText(R.id.widget_progress_badge, completedCount + "/" + totalCount);
+            views.setTextViewText(R.id.widget_empty_title, isHabits ? "No habits today" : "All clear");
+            views.setTextViewText(
+                    R.id.widget_empty_subtitle,
+                    isHabits ? "All daily habits are clear" : "No pending tasks scheduled"
+            );
 
             int immutableFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -349,29 +361,23 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
             Intent openAppIntent = new Intent(context, MainActivity.class);
             openAppIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             views.setOnClickPendingIntent(R.id.widget_header, PendingIntent.getActivity(
-                    context, 0, openAppIntent, immutableFlags
+                    context, isHabits ? 10 : 0, openAppIntent, immutableFlags
             ));
 
-            // Header (+) quick-add button opens instant capture dialog
-            Intent quickAddIntent = new Intent(context, TaskifyQuickCaptureActivity.class);
-            quickAddIntent.putExtra(TaskifyQuickCaptureActivity.EXTRA_TYPE, "task");
-            quickAddIntent.setData(Uri.parse("taskify://widget/quick-add/" + appWidgetId));
-            views.setOnClickPendingIntent(R.id.widget_add_btn, PendingIntent.getActivity(
-                    context, 200 + appWidgetId, quickAddIntent, immutableFlags
-            ));
-
-            // Bind Y-Axis Scrollable ListView showing all Tasks & Habits
+            // Bind Y-Axis Scrollable ListView filtered strictly to Tasks or Habits
+            String feedType = isHabits ? "habits" : "tasks";
             Intent serviceIntent = new Intent(context, TaskifyWidgetListService.class);
             serviceIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-            serviceIntent.putExtra("feed_type", "all");
-            serviceIntent.setData(Uri.parse("taskify://widget/service/all/" + appWidgetId));
+            serviceIntent.putExtra("feed_type", feedType);
+            serviceIntent.setData(Uri.parse("taskify://widget/service/" + feedType + "/" + appWidgetId));
             views.setRemoteAdapter(R.id.widget_scroll_list, serviceIntent);
             views.setEmptyView(R.id.widget_scroll_list, R.id.widget_empty);
 
             // Bind PendingIntent template for direct tactile check-offs without opening the app
-            Intent toggleTemplate = new Intent(context, TaskifyWidgetProvider.class);
+            Class<?> targetProvider = isHabits ? TaskifyHabitsWidgetProvider.class : TaskifyWidgetProvider.class;
+            Intent toggleTemplate = new Intent(context, targetProvider);
             toggleTemplate.setAction(ACTION_TOGGLE_ITEM);
-            toggleTemplate.setData(Uri.parse("taskify://widget/template/all/" + appWidgetId));
+            toggleTemplate.setData(Uri.parse("taskify://widget/template/" + feedType + "/" + appWidgetId));
 
             int templateFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -380,7 +386,7 @@ public class TaskifyWidgetProvider extends AppWidgetProvider {
 
             PendingIntent templatePending = PendingIntent.getBroadcast(
                     context,
-                    1000 + appWidgetId,
+                    (isHabits ? 2000 : 1000) + appWidgetId,
                     toggleTemplate,
                     templateFlags
             );

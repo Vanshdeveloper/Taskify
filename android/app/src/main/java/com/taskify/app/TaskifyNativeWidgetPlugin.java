@@ -86,6 +86,16 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         }
     }
 
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        Activity activity = getActivity();
+        if (activity != null && activity.isChangingConfigurations()) {
+            return;
+        }
+        applyPendingAppIconAlias(getContext());
+    }
+
     @PluginMethod
     public void syncWidgetState(PluginCall call) {
         try {
@@ -213,9 +223,9 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
 
             TaskifyFocusShieldManager.reconcileBlockerService(context);
 
-            // Broadcast immediate widget updates across active minimal glass widgets
+            // Broadcast immediate widget updates across active frosted-glass widgets
             TaskifyWidgetProvider.updateAllWidgets(context);
-            TaskifyQuickActionsWidgetProvider.updateAllWidgets(context);
+            TaskifyHabitsWidgetProvider.updateAllWidgets(context);
             TaskifyTimerWidgetProvider.updateAllWidgets(context);
 
             JSObject res = new JSObject();
@@ -588,169 +598,6 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         }
     }
 
-    @PluginMethod
-    public void getPaymentListenerStatus(PluginCall call) {
-        try {
-            Context context = getContext();
-            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
-            String pkg = context.getPackageName();
-            String enabledListeners = Settings.Secure.getString(
-                    context.getContentResolver(),
-                    "enabled_notification_listeners"
-            );
-            boolean accessGranted = false;
-            if (enabledListeners != null && !enabledListeners.isEmpty()) {
-                for (String flat : enabledListeners.split(":")) {
-                    ComponentName cn = ComponentName.unflattenFromString(flat);
-                    if (cn != null && pkg.equals(cn.getPackageName())) {
-                        accessGranted = true;
-                        break;
-                    }
-                }
-            }
-            boolean enabled = prefs.getBoolean(TaskifyPaymentParser.KEY_ENABLED, false);
-            boolean autoLog = prefs.getBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, false);
-            boolean notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled();
-            boolean serviceConnected = prefs.getBoolean(TaskifyPaymentParser.KEY_SERVICE_CONNECTED, false);
-            if (accessGranted && enabled && !serviceConnected) {
-                TaskifyPaymentListenerService.tryRequestRebind(context);
-            }
-            JSObject res = new JSObject();
-            res.put("accessGranted", accessGranted);
-            res.put("notificationsAllowed", notificationsAllowed);
-            res.put("serviceConnected", serviceConnected);
-            res.put("enabled", enabled);
-            res.put("autoLog", autoLog);
-            res.put("lastEventPkg", prefs.getString(TaskifyPaymentParser.KEY_LAST_EVENT_PKG, ""));
-            res.put("lastEventTs", prefs.getLong(TaskifyPaymentParser.KEY_LAST_EVENT_TS, 0L));
-            res.put("lastDetectedSummary", prefs.getString(TaskifyPaymentParser.KEY_LAST_DETECTED_SUMMARY, ""));
-            res.put("lastDetectedTs", prefs.getLong(TaskifyPaymentParser.KEY_LAST_DETECTED_TS, 0L));
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to inspect notification access", e);
-        }
-    }
-
-    @PluginMethod
-    public void syncPaymentListenerConfig(PluginCall call) {
-        try {
-            Context context = getContext();
-            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-            boolean autoLog = Boolean.TRUE.equals(call.getBoolean("autoLog", false));
-            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit()
-                    .putBoolean(TaskifyPaymentParser.KEY_ENABLED, enabled)
-                    .putBoolean(TaskifyPaymentParser.KEY_AUTO_LOG, autoLog)
-                    .apply();
-
-            if (enabled) {
-                TaskifyPaymentListenerService.tryRequestRebind(context);
-            }
-
-            JSObject res = new JSObject();
-            res.put("success", true);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to sync payment listener config", e);
-        }
-    }
-
-    @PluginMethod
-    public void sendTestPaymentNotification(PluginCall call) {
-        try {
-            Context context = getContext();
-            boolean posted = TaskifyPaymentListenerService.postTestNotification(context);
-            JSObject res = new JSObject();
-            res.put("success", posted);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to post test payment notification", e);
-        }
-    }
-
-    @PluginMethod
-    public void openAppNotificationSettings(PluginCall call) {
-        try {
-            Context context = getContext();
-            Activity activity = getActivity();
-            Intent intent = new Intent();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
-            } else {
-                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                intent.setData(Uri.parse("package:" + context.getPackageName()));
-            }
-            if (activity != null) {
-                activity.startActivity(intent);
-            } else {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-            }
-            JSObject res = new JSObject();
-            res.put("success", true);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to open app notification settings", e);
-        }
-    }
-
-    @PluginMethod
-    public void openNotificationAccessSettings(PluginCall call) {
-        try {
-            Context context = getContext();
-            Activity activity = getActivity();
-            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-            try {
-                if (activity != null) {
-                    activity.startActivity(intent);
-                } else {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(intent);
-                }
-            } catch (Exception fallbackErr) {
-                Intent appInfo = new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + context.getPackageName())
-                );
-                if (activity != null) {
-                    activity.startActivity(appInfo);
-                } else {
-                    appInfo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(appInfo);
-                }
-            }
-            JSObject res = new JSObject();
-            res.put("success", true);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to open notification access settings", e);
-        }
-    }
-
-    @PluginMethod
-    public void openAppInfoSettings(PluginCall call) {
-        try {
-            Context context = getContext();
-            Activity activity = getActivity();
-            Intent intent = new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + context.getPackageName())
-            );
-            if (activity != null) {
-                activity.startActivity(intent);
-            } else {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-            }
-            JSObject res = new JSObject();
-            res.put("success", true);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to open app info settings", e);
-        }
-    }
-
     private static final String[] APP_ICON_ALIASES = new String[]{
             "espresso",
             "emerald",
@@ -798,10 +645,57 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
 
         try {
             Context context = getContext();
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            String currentActive = getCurrentlyEnabledIconAlias(context);
+            if (targetKey.equals(currentActive)) {
+                prefs.edit().remove("pending_icon_alias").putString("active_icon_alias", targetKey).apply();
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("iconKey", targetKey);
+                res.put("changed", false);
+                res.put("deferred", false);
+                call.resolve(res);
+                return;
+            }
+
+            // Defer PackageManager.setComponentEnabledSetting until handleOnStop() so Android never
+            // kills/closes the running app task while the user is browsing themes in the foreground.
+            prefs.edit().putString("pending_icon_alias", targetKey).apply();
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            res.put("iconKey", targetKey);
+            res.put("changed", true);
+            res.put("deferred", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to queue app icon change", e);
+        }
+    }
+
+    private static String getCurrentlyEnabledIconAlias(Context context) {
+        String pkg = context.getPackageName();
+        PackageManager pm = context.getPackageManager();
+        for (String key : APP_ICON_ALIASES) {
+            int state = pm.getComponentEnabledSetting(new ComponentName(pkg, iconAliasClassName(pkg, key)));
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    || ("espresso".equals(key) && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)) {
+                return key;
+            }
+        }
+        return "espresso";
+    }
+
+    private static void applyPendingAppIconAlias(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            String targetKey = prefs.getString("pending_icon_alias", null);
+            if (targetKey == null || targetKey.trim().isEmpty()) return;
+
             String pkg = context.getPackageName();
             PackageManager pm = context.getPackageManager();
-            String targetClass = iconAliasClassName(pkg, targetKey);
-            ComponentName targetComponent = new ComponentName(pkg, targetClass);
+            ComponentName targetComponent = new ComponentName(pkg, iconAliasClassName(pkg, targetKey));
 
             int currentState = pm.getComponentEnabledSetting(targetComponent);
             boolean alreadyTargetEnabled = (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
@@ -818,47 +712,33 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
                 }
             }
 
-            if (alreadyTargetEnabled && !anyOtherEnabled) {
-                JSObject res = new JSObject();
-                res.put("success", true);
-                res.put("iconKey", targetKey);
-                res.put("changed", false);
-                call.resolve(res);
-                return;
-            }
+            if (!alreadyTargetEnabled || anyOtherEnabled) {
+                // Enable target alias FIRST so the launcher always retains an entry point
+                pm.setComponentEnabledSetting(
+                        targetComponent,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                );
 
-            // Enable target alias FIRST so launcher always has a valid entry point
-            pm.setComponentEnabledSetting(
-                    targetComponent,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-            );
-
-            // Disable all other icon aliases safely without killing the running process
-            for (String key : APP_ICON_ALIASES) {
-                if (key.equals(targetKey)) continue;
-                ComponentName other = new ComponentName(pkg, iconAliasClassName(pkg, key));
-                int state = pm.getComponentEnabledSetting(other);
-                if (state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
-                    pm.setComponentEnabledSetting(
-                            other,
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP
-                    );
+                // Disable remaining aliases safely while app is already in the background
+                for (String key : APP_ICON_ALIASES) {
+                    if (key.equals(targetKey)) continue;
+                    ComponentName other = new ComponentName(pkg, iconAliasClassName(pkg, key));
+                    if (pm.getComponentEnabledSetting(other) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                        pm.setComponentEnabledSetting(
+                                other,
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP
+                        );
+                    }
                 }
             }
 
-            SharedPreferences prefs = context.getSharedPreferences(TaskifyWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit().putString("active_icon_alias", targetKey).apply();
-
-            JSObject res = new JSObject();
-            res.put("success", true);
-            res.put("iconKey", targetKey);
-            res.put("changed", true);
-            call.resolve(res);
-        } catch (Exception e) {
-            call.reject("Failed to switch app icon", e);
-        }
+            prefs.edit()
+                    .putString("active_icon_alias", targetKey)
+                    .remove("pending_icon_alias")
+                    .apply();
+        } catch (Throwable ignored) {}
     }
 
     @PluginMethod

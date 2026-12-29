@@ -5,12 +5,12 @@
     <string name="package_name">com.taskify.app</string>
     <string name="custom_url_scheme">com.taskify.app</string>
 
-    <!-- Minimal Glass Widgets (3 cohesive responsive widgets) -->
-    <string name="widget_tasks_name">Tasks &amp; Habits</string>
-    <string name="widget_tasks_desc">Minimal frosted glass list of all today\'s tasks and habits with quick add and tap-to-complete.</string>
+    <!-- Minimal Frosted Glass Widgets (Tasks, Habits, Focus Timer) -->
+    <string name="widget_tasks_name">Tasks</string>
+    <string name="widget_tasks_desc">Compact frosted glass list of today\'s tasks with tap-to-complete.</string>
 
-    <string name="widget_quick_name">Quick Add</string>
-    <string name="widget_quick_desc">Minimal glass bar to add a task, habit, or start focus in one tap.</string>
+    <string name="widget_habits_name">Habits</string>
+    <string name="widget_habits_desc">Compact frosted glass list of daily habits with progress and tap-to-complete.</string>
 
     <string name="widget_timer_name">Focus Timer</string>
     <string name="widget_timer_desc">Minimal glass countdown timer with quick presets and live progress ring.</string>

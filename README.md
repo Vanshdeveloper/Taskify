@@ -1,87 +1,89 @@
-# Taskify
+<h1 align="center">Taskify</h1>
 
 <p align="center">
-  <a href="https://github.com/Vanshdeveloper/Taskify/releases/latest"><img src="https://img.shields.io/github/v/release/Vanshdeveloper/Taskify?color=F26A36&label=release" alt="Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/storage-100%25%20offline-success" alt="100% Offline" />
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-informational" alt="Platforms" />
+  Local-first task, habit, focus timer &amp; finance workspace for Android, desktop &amp; web.
 </p>
 
-Taskify is a free and open-source personal productivity app built for speed, simplicity, and complete privacy. It runs entirely on your device with zero cloud servers, no mandatory user accounts, and no telemetry.
+<p align="center">
+  <a href="https://github.com/Vanshdeveloper/Taskify/releases/latest">
+    <img src="https://img.shields.io/badge/DOWNLOAD-FOR%20ANDROID-F26A36?style=for-the-badge&logo=android&logoColor=white&labelColor=18181B" alt="Download for Android" />
+  </a>
+  <a href="https://github.com/Vanshdeveloper/Taskify/releases/latest">
+    <img src="https://img.shields.io/badge/DESKTOP-WIN%20%C2%B7%20MAC%20%C2%B7%20LINUX-3B82F6?style=for-the-badge&logo=electron&logoColor=white&labelColor=18181B" alt="Desktop Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/STORAGE-100%25%20OFFLINE-22C55E?style=for-the-badge&labelColor=18181B" alt="100% Offline" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/LICENSE-MIT-71717A?style=for-the-badge&labelColor=18181B" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/RELEASE-LATEST-A855F7?style=for-the-badge&logo=github&logoColor=white&labelColor=18181B" alt="Latest Release" />
+</p>
+
+<p align="center">
+  <img src="taskify-pictures/shot%202x.jpeg" alt="Taskify: Plan clearly. Stay focused. Stay private." width="100%" />
+</p>
+
+<p align="center">
+  <sub>Zero cloud servers. No mandatory accounts. No telemetry. Your data stays on your device.</sub>
+</p>
 
 ---
 
 ## Features
 
-- **Tasks**: Create and prioritize tasks with subtasks, due dates, categories, and fast keyboard navigation (`J`/`K`/`Space`/`E`/`D`).
-- **Habits & Streaks**: Track daily routines, build consistency momentum, and view 7-day matrix history.
-- **Focus Timer**: Work in Pomodoro sessions with 15m, 25m, and 50m presets, ticking audio, and edge perimeter lighting.
-- **Notepad**: Distraction-free writing with full undo/redo history, checklist formatting, and instant autosave.
-- **SmoothUI Android Widgets**: Native home-screen widgets for Focus Timer, Today Tasks, Daily Routines, 7-Day Consistency Matrix, and Quick Actions.
-- **100% Local Storage**: All records persist locally in IndexedDB. Export and import full JSON backups at any time.
+- **Tasks & Focus Stack**: Prioritize daily work with subtasks, recurring schedules, keyboard shortcuts (`J`/`K`/`Space`/`E`/`D`), and a layered swipe card stack on the home screen.
+- **Habits & Streaks**: Build daily routines with completion history, 7-day rhythm tracking, freeze shields, and a calm heatmap.
+- **Focus Timer & Shield**: Drift-free Pomodoro timer with OLED auto screen-off, ambient soundscapes, Quick Settings tile, and optional app blocking while focusing.
+- **Personal Finance**: Track income, expenses, recurring bills, category budgets, and savings goals privately on device.
+- **Scratchpad & Notes**: Distraction-free notes and two-sided flashcards with undo/redo history and instant autosave.
+- **Frosted-Glass Android Widgets**: Separate **Tasks**, **Habits**, and **Focus Timer** home-screen widgets with compact typography and direct tap-to-complete.
+- **31 Themes & Synced Icons**: Curated dark, cozy, pastel, and minimalist palettes with matching web favicon, desktop tray icon, and Android launcher icons.
+- **Private Device Sync & Backups**: Opt-in encrypted peer sync plus one-tap JSON backup export, restore, and start-fresh clearing.
 
 ---
 
 ## Downloads
 
-Official builds are available for desktop and mobile:
-
-| Platform | Format | Release |
+| Platform | Format | Link |
 |:---|:---|:---|
-| Windows | `.exe` (Installer) | [Download for Windows](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
+| Android | `.apk` | [Download APK](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
+| Windows | `.exe` | [Download for Windows](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
 | macOS | `.dmg` | [Download for macOS](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
 | Linux | `.AppImage` | [Download for Linux](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
-| Android | `.apk` (Direct package) | [Download APK](https://github.com/Vanshdeveloper/Taskify/releases/latest) |
 
 ---
 
-## Development Setup
+## Quick Start
 
-Requirements:
-- Node.js 20 or newer
-- npm 10 or newer
+Requires Node.js 20+ and npm 10+.
 
 ```bash
-# Clone the repository
 git clone https://github.com/Vanshdeveloper/Taskify.git
-
-# Install dependencies
 cd Taskify
 npm install
 
-# Start local development server
-npm run dev
-
-# Run unit and contract tests
-npm test
-
-# Build for production
-npm run build
+npm run dev    # Start local dev server
+npm test       # Run unit & contract tests
+npm run build  # Type-check & production build
 ```
 
-### Mobile Sync (Capacitor)
+### Mobile (Capacitor)
 
 ```bash
-# Synchronize web assets to native Android and iOS folders
-npm run cap:sync
-
-# Open Android Studio project
-npm run cap:android
-
-# Open iOS Xcode project
-npm run cap:ios
+npm run cap:sync     # Sync web build to Android & iOS
+npm run cap:android  # Open Android Studio
+npm run cap:ios      # Open Xcode
 ```
 
 ---
 
 ## Why I built this
 
-I vibe-coded Taskify for people who want to track everything in one private place: daily tasks, habits, focus blocks, and quick notes. Most tools force you into monthly subscriptions, mandatory accounts, and scattered apps. Taskify keeps all your data strictly on your device with zero tracking.
+I vibe-coded Taskify for people who want to track everything in one private place: daily tasks, habits, focus blocks, notes, and personal finance. Most tools force you into monthly subscriptions, mandatory accounts, and scattered apps. Taskify keeps all your data strictly on your device with zero tracking.
 
-Try out the app on your desktop or phone. If you spot a bug or have ideas for the layout, navigation, or features, open an issue on GitHub. If you want to fix something or refine the code, submit a pull request. I review every submission and merge verified improvements directly into main.
+If you spot a bug or have ideas for the layout, navigation, or features, open an issue on GitHub or submit a pull request.
 
 ---
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Licensed under the [MIT License](LICENSE).
