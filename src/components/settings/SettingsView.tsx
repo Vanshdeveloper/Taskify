@@ -19,11 +19,19 @@ import {
   Shield,
   Moon,
   Wifi,
+  Trash2,
+  Bell,
 } from 'lucide-react';
 import { formatDeviceSyncSummary, PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useApp } from '../../context/AppContext';
 import { GlassButton } from '../glassyui/GlassButton';
 import { CustomSelect } from '../ui/CustomSelect';
+import { CustomTimePicker } from '../ui/CustomTimePicker';
+import {
+  DEFAULT_EVENING_BRIEFING_TIME,
+  DEFAULT_MORNING_BRIEFING_TIME,
+  getCommonTimeZones,
+} from '../../utils/daypartGreetings';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from './ThemeStudio';
@@ -44,6 +52,7 @@ export const SettingsView: React.FC = () => {
     exportDataAsJson,
     importDataFromJson,
     resetToDefaults,
+    clearAllData,
     openExecutiveDashboard,
     openFocusShield,
     requestDelete,
@@ -158,6 +167,19 @@ export const SettingsView: React.FC = () => {
 
     setTimeout(() => setImportStatus(null), 3500);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleClearAll = () => {
+    feedback.playClick();
+    requestDelete({
+      title: 'Start Fresh?',
+      message: 'Clear all tasks, habits, finances, notes, and history so you can start from zero. Your theme and preferences stay intact. This cannot be undone.',
+      confirmText: 'Clear All Data',
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        await clearAllData();
+      },
+    });
   };
 
   const handleReset = () => {
@@ -582,6 +604,108 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
+      {/* Notifications (Timezone-Aware Daily Briefings) */}
+      <div
+        className="solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col gap-4 border"
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
+      >
+        <div className="flex items-center justify-between gap-4 pb-3 hairline-b">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              <Bell className="w-3.5 h-3.5" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm font-bold text-white tracking-tight">
+                Notifications
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Calm morning and evening summaries in your timezone.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-label="Daily briefings"
+            aria-checked={settings.dailyBriefingEnabled !== false}
+            onClick={async () => {
+              const nextVal = !(settings.dailyBriefingEnabled !== false);
+              feedback.playClick();
+              await updateSettings({ dailyBriefingEnabled: nextVal });
+            }}
+            className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 flex items-center justify-start pressable ${
+              settings.dailyBriefingEnabled !== false ? '' : 'bg-white/12'
+            }`}
+            style={{
+              backgroundColor: settings.dailyBriefingEnabled !== false ? 'var(--accent-primary)' : undefined,
+            }}
+          >
+            <motion.div
+              initial={false}
+              animate={{ x: settings.dailyBriefingEnabled !== false ? 20 : 0 }}
+              transition={SIGNATURE_TRANSITIONS.micro}
+              className="w-5 h-5 rounded-full bg-white shadow-sm"
+            />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <div>
+            <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+              Timezone
+            </label>
+            <CustomSelect
+              value={settings.userTimeZone || 'auto'}
+              onChange={async (val) => {
+                feedback.playClick();
+                await updateSettings({ userTimeZone: val });
+              }}
+              options={getCommonTimeZones()}
+            />
+          </div>
+
+          {settings.dailyBriefingEnabled !== false && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+                  Morning Briefing
+                </label>
+                <CustomTimePicker
+                  value={settings.morningBriefingTime || DEFAULT_MORNING_BRIEFING_TIME}
+                  onChange={async (timeStr) => {
+                    feedback.playClick();
+                    await updateSettings({ morningBriefingTime: timeStr });
+                  }}
+                  placeholder="09:30 AM"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+                  Evening Summary
+                </label>
+                <CustomTimePicker
+                  value={settings.eveningBriefingTime || DEFAULT_EVENING_BRIEFING_TIME}
+                  onChange={async (timeStr) => {
+                    feedback.playClick();
+                    await updateSettings({ eveningBriefingTime: timeStr });
+                  }}
+                  placeholder="08:00 PM"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Focus Timer (minimal: edge glow + auto screen-off only; curvature & bezel inset auto-fit) */}
       <div
         className="solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col gap-3.5 border"
@@ -772,14 +896,25 @@ export const SettingsView: React.FC = () => {
             <span>Restore Backup</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleReset}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 text-xs font-medium text-rose-300 pressable ml-auto transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-rose-400" />
-            <span>Reset Data</span>
-          </button>
+          <div className="flex items-center gap-2 ml-auto flex-wrap">
+            <button
+              type="button"
+              onClick={handleClearAll}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-300 pressable transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+              <span>Clear All Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 text-xs font-medium text-zinc-300 pressable transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Reset Data</span>
+            </button>
+          </div>
         </div>
       </div>
 

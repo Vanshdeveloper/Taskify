@@ -59,6 +59,7 @@ export function ScrollableCardStack<T>({
   cardClassName,
   frameOffset = -8,
   scaleFactor = 0.035,
+  visibleDepth = 3,
   minHeight = 254,
   resetKey,
   onIndexChange,
@@ -316,8 +317,14 @@ export function ScrollableCardStack<T>({
   const activeItem = items[safeIndex];
   const activeKey = activeItem !== undefined ? getKey(activeItem, safeIndex) : 'empty';
   const hasStack = items.length > 1;
-  const hasUpcomingPeek = safeIndex < items.length - 1;
-  const topStackRoom = hasStack ? Math.abs(frameOffset) + 2 : 0;
+  const maxBackLayers = Math.max(0, Math.min(Math.max(1, visibleDepth) - 1, items.length - 1 - safeIndex));
+  const hasUpcomingPeek = maxBackLayers > 0;
+  const reservedBackLayers = Math.max(0, Math.min(Math.max(1, visibleDepth) - 1, items.length - 1));
+  const topStackRoom = hasStack ? Math.abs(frameOffset) * reservedBackLayers + 4 : 0;
+  const backLayerDepths = useMemo(
+    () => Array.from({ length: maxBackLayers }, (_, i) => maxBackLayers - i),
+    [maxBackLayers]
+  );
 
   const dotWindow = useMemo(() => {
     const maxDots = 7;
@@ -357,19 +364,32 @@ export function ScrollableCardStack<T>({
             minHeight: `${minHeight}px`,
           }}
         >
-          {/* Single subtle clean deck rim peeking behind when more cards follow */}
-          {hasUpcomingPeek && (
-            <div
-              aria-hidden="true"
-              className="col-start-1 row-start-1 rounded-[24px] border pointer-events-none origin-top"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-subtle)',
-                transform: `translate3d(0, ${frameOffset}px, 0) scale(${1 - scaleFactor})`,
-                zIndex: 1,
-              }}
-            />
-          )}
+          {/* Crisp iOS-style layered solid deck rims peeking behind active card (up to 3 total visible cards, zero ghosting) */}
+          {hasUpcomingPeek &&
+            backLayerDepths.map((depth) => {
+              const offsetY = frameOffset * depth;
+              const scaleVal = Math.max(0.84, 1 - scaleFactor * depth);
+              const isDeepest = depth >= 2;
+              return (
+                <div
+                  key={`deck-layer-${depth}`}
+                  aria-hidden="true"
+                  className="col-start-1 row-start-1 rounded-[24px] border pointer-events-none origin-top transition-transform duration-200 ease-out"
+                  style={{
+                    backgroundColor: isDeepest
+                      ? 'color-mix(in srgb, var(--bg-subtle) 82%, black 18%)'
+                      : 'var(--bg-subtle)',
+                    borderColor: isDeepest
+                      ? 'var(--border-subtle)'
+                      : 'color-mix(in srgb, var(--border-card) 85%, transparent)',
+                    boxShadow: 'inset 0 1px 0 0 rgba(255, 255, 255, 0.08)',
+                    opacity: isDeepest ? 0.65 : 0.9,
+                    transform: `translate3d(0, ${offsetY}px, 0) scale(${scaleVal})`,
+                    zIndex: Math.max(0, 2 - depth),
+                  }}
+                />
+              );
+            })}
 
           {/* Active Card with Pure GPU Directional Slide */}
           {activeItem !== undefined && (

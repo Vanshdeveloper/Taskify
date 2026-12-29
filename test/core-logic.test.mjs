@@ -1246,8 +1246,8 @@ test('TASK-102: Focus Timer Edge Light Gating & Android BigTextStyle Full Notifi
   assert.ok(edgeMatches && edgeMatches.length >= 2, 'Edge glowing SVG perimeter must be guarded by isEdgeProgressOn in both Desktop and Mobile view branches');
 
   // 2. Android BigTextStyle Notification Formatting
-  assert.ok(reminderCode.includes('largeBody: greeting.body'), 'Daypart notifications must supply largeBody for Android BigTextStyle to prevent sentence truncation');
-  assert.ok(reminderCode.includes('largeBody: poke.body'), 'Daily poke notifications must supply largeBody');
+  assert.ok(reminderCode.includes('largeBody: greeting.body'), 'Briefing notifications must supply largeBody for Android BigTextStyle to prevent sentence truncation');
+  assert.ok(!reminderCode.includes('DAILY_POKE_SCHEDULE'), 'Unsolicited 2-hour daily poke spam must remain removed');
   assert.ok(reminderCode.includes('largeBody: expandedBody'), 'Task and habit reminders must supply largeBody');
 });
 
@@ -1302,7 +1302,7 @@ test('TASK-106: Dynamic Navbar App Icon, Analytics Plain-Writing & Habit Reminde
 
   // 3. Habit Reminders Gating When Checked Off
   assert.ok(reminderCode.includes('isCompletedToday'), 'Reminder engine must check whether habit is already completed today');
-  assert.ok(appCtxCode.includes('syncNativeScheduledReminders(tasks, habits, settings.userName, habitLogs)'), 'AppContext must pass habitLogs to reminder synchronizer');
+  assert.ok(appCtxCode.includes('syncNativeScheduledReminders(tasks, habits, settings.userName, habitLogs,'), 'AppContext must pass habitLogs and timezone/briefing options to reminder synchronizer');
   assert.ok(appCtxCode.includes("prev?.type === 'habit' && prev.entityId === habitId"), 'Habit completion must dismiss any active reminder alerts');
 });
 
@@ -1513,10 +1513,13 @@ test('TASK-114: SmoothUI Component Integration, Finance Widget Purge & Widget Re
 
 test('TASK-115: Native Widget Redesign Execution & Cross-View SmoothUI Integration Contract', () => {
   const widgetBgCode = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/taskify_widget_background.xml'), 'utf-8');
-  assert.ok(widgetBgCode.includes('#FA18181B') && widgetBgCode.includes('#FA09090B'), 'Widget background must use SmoothUI OLED zinc gradient');
+  assert.ok(
+    widgetBgCode.includes('#D816161B') && widgetBgCode.includes('#D40D0D10') && widgetBgCode.includes('#30FFFFFF'),
+    'Widget background must use frosted translucent glass gradient and glass rim stroke'
+  );
 
   const listItemCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget_list_item.xml'), 'utf-8');
-  assert.ok(listItemCode.includes('android:layout_height="40dp"'), 'Widget list item must have 40dp height for generous tap targets');
+  assert.ok(listItemCode.includes('android:layout_height="42dp"'), 'Widget list item must have 42dp height for generous tap targets');
 
   const quickWidgetCode = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_quick_widget.xml'), 'utf-8');
   assert.equal(quickWidgetCode.includes('btn_quick_expense'), false, 'Quick widget must not contain expense button');
@@ -3579,4 +3582,81 @@ test('TASK-162: Refined gray accents, non-resizing Pomodoro bars, steady Navbar 
   assert.ok(themeCtx.includes('taskify_theme_canvas') && themeCtx.includes('taskify_theme_accent'));
   assert.ok(!indexHtml.includes('#160f0d !important'), 'index.html must not force hardcoded #160f0d !important over active theme');
   assert.ok(indexHtml.includes('taskify_theme_canvas') && indexHtml.includes('taskify_theme_accent'));
+});
+
+test('TASK-163: Clear All Data, 3-card iOS stack, timezone-aware calm notifications & minimal glass widgets', async () => {
+  // 1. Clear All Data / Start Fresh button without auto re-seeding
+  const seed = fs.readFileSync(path.resolve('src/db/seed.ts'), 'utf-8');
+  const appCtx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const settings = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspector = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  assert.ok(seed.includes("db.settings.get('hasStartedFresh')") && seed.includes('taskify_started_fresh'), 'seed.ts must skip demo re-seed after Clear All Data');
+  assert.ok(appCtx.includes('clearAllData: () => Promise<void>;') && appCtx.includes('hasStartedFresh'), 'AppContext must expose clearAllData and persist hasStartedFresh');
+  assert.ok(settings.includes('Clear All Data') && inspector.includes('Clear All Data'), 'Both SettingsView and SlideOverInspector must provide Clear All Data');
+
+  // 2. Home page drag-to-mark-done stack renders up to 3 layered cards (active + 2 back rims)
+  const stack = fs.readFileSync(path.resolve('src/components/ui/smooth/ScrollableCardStack.tsx'), 'utf-8');
+  assert.ok(stack.includes('visibleDepth = 3') && stack.includes('backLayerDepths') && stack.includes('deck-layer-${depth}'), 'ScrollableCardStack must render layered back deck rims for visibleDepth = 3');
+
+  // 3. Calm, professional, timezone-aware notifications (runtime verification)
+  const greetings = await loadBundledTsModule('src/utils/daypartGreetings.ts');
+  const pokes = await loadBundledTsModule('src/utils/pokeMessages.ts');
+  assert.equal(pokes.DAILY_POKE_SCHEDULE.length, 0, 'Unsolicited 2-hour poke spam schedule must be empty');
+  assert.equal(greetings.DAYPART_SCHEDULE.length, 2, 'Daily briefings must be capped at morning and evening');
+
+  const istInstant = new Date('2026-12-29T03:30:00Z'); // 09:00 AM in Asia/Kolkata (+05:30)
+  const istNow = greetings.getNowInTimeZone('Asia/Kolkata', istInstant);
+  assert.equal(istNow.hhmm, '09:00', 'Asia/Kolkata offset (+05:30) must map 03:30Z to 09:00 local');
+  assert.equal(istNow.dateKey, '2026-12-29');
+
+  const convertedUtc = greetings.zonedWallClockToDate(2026, 12, 29, 9, 30, 'Asia/Kolkata');
+  assert.equal(convertedUtc.toISOString(), '2026-12-29T04:00:00.000Z', '09:30 IST must convert exactly to 04:00 UTC');
+
+  const nextEvening = greetings.getNextOccurrenceInTimeZone('20:00', 'Asia/Kolkata', istInstant);
+  assert.equal(nextEvening.toISOString(), '2026-12-29T14:30:00.000Z', '20:00 IST later same day must convert to 14:30 UTC');
+
+  assert.equal(greetings.shouldSendDaypartBriefing('morning', 0, 0, 0), false, 'Empty morning briefing must be suppressed');
+  assert.equal(greetings.shouldSendDaypartBriefing('morning', 2, 0, 0), true, 'Morning briefing with pending tasks must fire');
+  assert.equal(greetings.shouldSendDaypartBriefing('night', 0, 0, 3), true, 'Evening summary with completed work must fire');
+
+  const morningClear = greetings.generateDaypartGreeting('morning', 'Vansh', 0, 0, 0);
+  const morningPoke = pokes.getPokeNotification('Vansh', 0, undefined, 9);
+  assert.ok(!/clean sweep|enjoy your evening/i.test(morningClear.body), 'Morning copy must not contain clean-sweep/evening language');
+  assert.ok(!/clean sweep|enjoy your evening/i.test(morningPoke.body), 'Morning poke helper must respect localHour');
+
+  assert.ok(settings.includes('Daily briefings') && settings.includes('Timezone') && inspector.includes('Daily Briefings') && inspector.includes('Timezone'), 'Settings & Inspector must expose notification timezone controls');
+
+  // 4. Minimal frosted-glass Android widgets replacing the 4 removed widgets
+  const removedFiles = [
+    'android/app/src/main/java/com/taskify/app/TaskifyHabitsWidgetProvider.java',
+    'android/app/src/main/java/com/taskify/app/TaskifyHabitsCompactWidgetProvider.java',
+    'android/app/src/main/java/com/taskify/app/TaskifyMatrixWidgetProvider.java',
+    'android/app/src/main/java/com/taskify/app/TaskifySmallWidgetProvider.java',
+    'android/app/src/main/res/layout/taskify_habits_widget.xml',
+    'android/app/src/main/res/layout/taskify_habits_compact_widget.xml',
+    'android/app/src/main/res/layout/taskify_matrix_widget.xml',
+    'android/app/src/main/res/layout/taskify_matrix_list_item.xml',
+    'android/app/src/main/res/layout/taskify_small_widget.xml',
+    'android/app/src/main/res/xml/taskify_habits_widget_info.xml',
+    'android/app/src/main/res/xml/taskify_habits_compact_widget_info.xml',
+    'android/app/src/main/res/xml/taskify_matrix_widget_info.xml',
+    'android/app/src/main/res/xml/taskify_small_widget_info.xml',
+  ];
+  for (const rel of removedFiles) {
+    assert.equal(fs.existsSync(path.resolve(rel)), false, `Obsolete widget file must be removed: ${rel}`);
+  }
+
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  for (const removed of ['TaskifyHabitsWidgetProvider', 'TaskifyHabitsCompactWidgetProvider', 'TaskifyMatrixWidgetProvider', 'TaskifySmallWidgetProvider']) {
+    assert.equal(manifest.includes(removed), false, `AndroidManifest must not register removed widget ${removed}`);
+  }
+  for (const kept of ['TaskifyWidgetProvider', 'TaskifyQuickActionsWidgetProvider', 'TaskifyTimerWidgetProvider']) {
+    assert.ok(manifest.includes(kept), `AndroidManifest must register glass widget ${kept}`);
+  }
+
+  const listService = fs.readFileSync(path.resolve('android/app/src/main/java/com/taskify/app/TaskifyWidgetListService.java'), 'utf-8');
+  const feedLayout = fs.readFileSync(path.resolve('android/app/src/main/res/layout/taskify_widget.xml'), 'utf-8');
+  assert.ok(listService.includes('item_meta') && listService.includes('synchronized (items)'), 'TaskifyWidgetListService must render unified item_meta safely');
+  assert.ok(feedLayout.includes('widget_add_btn') && feedLayout.includes('taskify_glass_add_btn'), 'Unified glass widget must include quick-add button');
+  assert.ok(fs.existsSync(path.resolve('android/app/src/main/res/drawable/taskify_glass_add_btn.xml')), 'taskify_glass_add_btn.xml must exist');
 });

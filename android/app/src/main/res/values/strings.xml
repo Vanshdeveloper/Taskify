@@ -5,39 +5,15 @@
     <string name="package_name">com.taskify.app</string>
     <string name="custom_url_scheme">com.taskify.app</string>
 
-    <!-- 1. Today's Tasks -->
-    <string name="widget_tasks_name">"Today\'s Tasks"</string>
-    <string name="widget_tasks_desc">"Interactive scrollable list of today\'s tasks with instant Apple Glass check-offs."</string>
+    <!-- Minimal Glass Widgets (3 cohesive responsive widgets) -->
+    <string name="widget_tasks_name">Tasks &amp; Habits</string>
+    <string name="widget_tasks_desc">Minimal frosted glass list of all today\'s tasks and habits with quick add and tap-to-complete.</string>
 
-    <!-- 2. Scrollable Day Feed -->
-    <string name="widget_feed_name">"Scrollable Day Feed"</string>
-    <string name="widget_feed_desc">"Date briefing with scrollable Y-axis feed of all your tasks and routines."</string>
+    <string name="widget_quick_name">Quick Add</string>
+    <string name="widget_quick_desc">Minimal glass bar to add a task, habit, or start focus in one tap.</string>
 
-    <!-- 3. Daily Routines -->
-    <string name="widget_habits_name">"Daily Routines"</string>
-    <string name="widget_habits_desc">"Interactive scrollable list of daily habits and streaks."</string>
-
-    <!-- 4. Quick Actions -->
-    <string name="widget_quick_name">"Quick Actions"</string>
-    <string name="widget_quick_desc">"Instant 1-tap launchers for tasks, routines, expenses, and focus timer."</string>
-
-    <!-- 6. Focus Timer -->
-    <string name="widget_timer_name">"Focus Timer"</string>
-    <string name="widget_timer_desc">"Live home-screen countdown with 1-tap presets and native chronometer."</string>
-
-    <!-- 7. Habit Consistency Matrix -->
-    <string name="widget_matrix_name">"Habit Consistency Matrix"</string>
-    <string name="widget_matrix_desc">"7-day consistency dot grid with live streak flame tracking."</string>
-
-    <!-- 8. Routines Checklist -->
-    <string name="widget_compact_habits_name">"Routines Checklist"</string>
-    <string name="widget_compact_habits_desc">"Line-wise display of daily habits with circle badge and pending count."</string>
-
-    <!-- Aliases for backwards compatibility -->
-    <string name="widget_medium_name">"Today\'s Tasks"</string>
-    <string name="widget_medium_desc">"Interactive scrollable list of today\'s tasks with instant Apple Glass check-offs."</string>
-    <string name="widget_small_name">"Scrollable Day Feed"</string>
-    <string name="widget_small_desc">"Date briefing with scrollable Y-axis feed of all your tasks and routines."</string>
+    <string name="widget_timer_name">Focus Timer</string>
+    <string name="widget_timer_desc">Minimal glass countdown timer with quick presets and live progress ring.</string>
 
     <!-- Focus Time Control Center Quick Settings Tile -->
     <string name="qs_focus_tile_label">Focus Time</string>

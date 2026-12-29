@@ -217,6 +217,10 @@ export interface UserSettings {
   focusSoundscapeVolume?: number;
   paymentListenerEnabled?: boolean;
   paymentListenerAutoLog?: boolean;
+  dailyBriefingEnabled?: boolean;
+  morningBriefingTime?: string; // HH:MM in userTimeZone (default "09:30")
+  eveningBriefingTime?: string; // HH:MM in userTimeZone (default "20:00")
+  userTimeZone?: string; // "auto" or IANA timezone (e.g. "Asia/Kolkata")
   hasSeenTour?: boolean;
 }
 

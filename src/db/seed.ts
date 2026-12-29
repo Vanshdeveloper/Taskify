@@ -3,6 +3,19 @@ import type { Task, Habit, Transaction } from '../types';
 import { autodetectCurrency } from '../utils/currency';
 
 export async function seedInitialDataIfNeeded() {
+  // Never re-seed demo records after the user explicitly chooses "Clear All Data / Start Fresh"
+  try {
+    const freshEntry = await db.settings.get('hasStartedFresh');
+    if (
+      freshEntry?.value === true ||
+      (typeof localStorage !== 'undefined' && localStorage.getItem('taskify_started_fresh') === 'true')
+    ) {
+      return;
+    }
+  } catch {
+    // Proceed with standard check if settings lookup fails
+  }
+
   const taskCount = await db.tasks.count();
   const habitLogCount = await db.habitLogs.count();
 

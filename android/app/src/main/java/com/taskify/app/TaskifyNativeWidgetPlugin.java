@@ -212,14 +212,10 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
 
             TaskifyFocusShieldManager.reconcileBlockerService(context);
 
-            // Broadcast immediate widget updates across all widget providers
+            // Broadcast immediate widget updates across active minimal glass widgets
             TaskifyWidgetProvider.updateAllWidgets(context);
-            TaskifyHabitsWidgetProvider.updateAllWidgets(context);
-            TaskifySmallWidgetProvider.updateAllWidgets(context);
             TaskifyQuickActionsWidgetProvider.updateAllWidgets(context);
             TaskifyTimerWidgetProvider.updateAllWidgets(context);
-            TaskifyMatrixWidgetProvider.updateAllWidgets(context);
-            TaskifyHabitsCompactWidgetProvider.updateAllWidgets(context);
 
             JSObject res = new JSObject();
             res.put("success", true);

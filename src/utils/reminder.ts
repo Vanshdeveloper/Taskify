@@ -1,9 +1,15 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import type { ReminderPreset, Task, Habit, HabitLog } from '../types';
-import { getTodayString } from '../db';
-import { getDailyPoke, DAILY_POKE_SCHEDULE } from './pokeMessages';
-import { DAYPART_SCHEDULE, generateDaypartGreeting } from './daypartGreetings';
+import {
+  buildBriefingSchedule,
+  generateDaypartGreeting,
+  getNextOccurrenceInTimeZone,
+  getNowInTimeZone,
+  resolveUserTimeZone,
+  shouldSendDaypartBriefing,
+  zonedWallClockToDate,
+} from './daypartGreetings';
 import { focusTimerStore } from './focusTimer';
 import { syncNativeTimer } from './widgetSync';
 
@@ -157,15 +163,23 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
+export interface NotificationSyncOptions {
+  dailyBriefingEnabled?: boolean;
+  morningBriefingTime?: string;
+  eveningBriefingTime?: string;
+  userTimeZone?: string;
+}
+
 /**
  * Synchronize native OS background alarms via @capacitor/local-notifications.
- * Ensures notifications trigger reliably even when Taskify is closed or killed!
+ * Schedules only user-enabled reminders and at most two calm timezone-aware daily briefings.
  */
 export async function syncNativeScheduledReminders(
   tasks: Task[],
   habits: Habit[],
   userName: string = 'Alex',
-  habitLogs: HabitLog[] = []
+  habitLogs: HabitLog[] = [],
+  options?: NotificationSyncOptions
 ): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
 
@@ -183,6 +197,9 @@ export async function syncNativeScheduledReminders(
 
     const notifications: LocalNotificationSchema[] = [];
     const nowMs = Date.now();
+    const timeZone = resolveUserTimeZone(options?.userTimeZone);
+    const zonedNow = getNowInTimeZone(timeZone, new Date(nowMs));
+    const todayStr = zonedNow.dateKey;
 
     // Preserve active Focus/Pomodoro timer notification if running (allowWhileIdle prevents Doze delay)
     const timerSnap = focusTimerStore.getSnapshot();
@@ -192,8 +209,8 @@ export async function syncNativeScheduledReminders(
         title: timerSnap.mode === 'focus' ? 'Focus session complete' : 'Break finished',
         body:
           timerSnap.mode === 'focus'
-            ? 'Time for a well-deserved break.'
-            : 'Ready for your next focus session.',
+            ? 'Your focus session has ended.'
+            : 'Break time is complete.',
         channelId: 'taskify_timer_complete',
         schedule: { at: new Date(nowMs + timerSnap.remainingMs), allowWhileIdle: true },
         smallIcon: 'ic_stat_taskify',
@@ -202,7 +219,7 @@ export async function syncNativeScheduledReminders(
       });
     }
 
-    // 1. Schedule one-time task reminders
+    // 1. Schedule one-time task reminders in the user's configured timezone
     tasks.forEach((t) => {
       if (t.status === 'completed' || !t.reminderEnabled) return;
       if (!t.dueDate) return;
@@ -218,24 +235,23 @@ export async function syncNativeScheduledReminders(
         const [yearStr, monthStr, dayStr] = t.dueDate.split('-');
         const [hStr, mStr] = targetTime.split(':');
         if (yearStr && monthStr && dayStr && hStr && mStr) {
-          const scheduledDate = new Date(
+          const scheduledDate = zonedWallClockToDate(
             parseInt(yearStr, 10),
-            parseInt(monthStr, 10) - 1,
+            parseInt(monthStr, 10),
             parseInt(dayStr, 10),
             parseInt(hStr, 10),
             parseInt(mStr, 10),
-            0
+            timeZone
           );
 
-          // Only schedule if the alarm is in the future (plus 5s margin)
           if (scheduledDate.getTime() > nowMs + 5000) {
             const bodyText = t.dueTime
               ? `Due at ${formatTime12Hour(t.dueTime)} • ${t.category}`
-              : `Scheduled for today • ${t.category}`;
+              : `Scheduled today • ${t.category}`;
             const expandedBody = t.description ? `${bodyText}\n${t.description}` : bodyText;
             notifications.push({
               id: stringToIntegerId(`task-${t.id}-${t.dueDate}-${targetTime}`),
-              title: `Task Reminder: ${t.title}`,
+              title: `Task due: ${t.title}`,
               body: bodyText,
               largeBody: expandedBody,
               summaryText: t.category || 'Task Reminder',
@@ -250,138 +266,135 @@ export async function syncNativeScheduledReminders(
               extra: { type: 'task', id: t.id },
             });
           }
-          }
-        });
+        }
       });
+    });
 
-      // 2. Schedule daily habit reminders (strictly gated against habits completed today)
-      const todayStr = getTodayString();
-      const nowDate = new Date();
+    // 2. Schedule daily habit reminders (gated against habits already completed today)
+    habits.forEach((h) => {
+      if (!h.reminderEnabled || !h.reminderTimes || !h.reminderTimes.length) return;
 
-      habits.forEach((h) => {
-        if (!h.reminderEnabled || !h.reminderTimes || !h.reminderTimes.length) return;
+      const isCompletedToday = habitLogs.some(
+        (l) => l.habitId === h.id && l.date === todayStr && (l.completed || l.currentCount >= h.targetCount)
+      );
 
-        // If habit is already checked off / completed today, do not schedule for today
-        const isCompletedToday = habitLogs.some(
-          (l) => l.habitId === h.id && l.date === todayStr && (l.completed || l.currentCount >= h.targetCount)
-        );
+      h.reminderTimes.forEach((time) => {
+        const [hStr, mStr] = time.split(':');
+        const hour = parseInt(hStr, 10);
+        const minute = parseInt(mStr, 10);
+        if (!isNaN(hour) && !isNaN(minute)) {
+          const bodyText = `Target: ${h.targetCount} ${h.unit} • ${h.timeOfDay}`;
+          const expandedBody = h.description ? `${bodyText}\n${h.description}` : bodyText;
 
-        h.reminderTimes.forEach((time) => {
-          const [hStr, mStr] = time.split(':');
-          const hour = parseInt(hStr, 10);
-          const minute = parseInt(mStr, 10);
-          if (!isNaN(hour) && !isNaN(minute)) {
-            const bodyText = `Time for your daily routine: ${h.targetCount} ${h.unit} • ${h.timeOfDay}`;
-            const expandedBody = h.description ? `${bodyText}\n${h.description}` : bodyText;
+          const scheduledToday = zonedWallClockToDate(
+            zonedNow.year,
+            zonedNow.month,
+            zonedNow.day,
+            hour,
+            minute,
+            timeZone
+          );
 
-            const scheduledToday = new Date(
-              nowDate.getFullYear(),
-              nowDate.getMonth(),
-              nowDate.getDate(),
+          let scheduledDate: Date;
+          if (isCompletedToday || scheduledToday.getTime() <= nowMs + 5000) {
+            const nextDay = new Date(Date.UTC(zonedNow.year, zonedNow.month - 1, zonedNow.day + 1, 12, 0, 0));
+            scheduledDate = zonedWallClockToDate(
+              nextDay.getUTCFullYear(),
+              nextDay.getUTCMonth() + 1,
+              nextDay.getUTCDate(),
               hour,
               minute,
-              0
+              timeZone
             );
-
-            let scheduledDate: Date;
-            if (isCompletedToday || scheduledToday.getTime() <= nowMs + 5000) {
-              // Habit is checked off today or time has passed: schedule for tomorrow
-              const tomorrow = new Date(nowDate);
-              tomorrow.setDate(tomorrow.getDate() + 1);
-              scheduledDate = new Date(
-                tomorrow.getFullYear(),
-                tomorrow.getMonth(),
-                tomorrow.getDate(),
-                hour,
-                minute,
-                0
-              );
-            } else {
-              // Not yet completed today and time is in future: schedule for today
-              scheduledDate = scheduledToday;
-            }
-
-            notifications.push({
-              id: stringToIntegerId(`habit-${h.id}-${time}`),
-              title: `Daily Routine: ${h.name}`,
-              body: bodyText,
-              largeBody: expandedBody,
-              summaryText: 'Daily Routine',
-              channelId: 'taskify_reminders',
-              smallIcon: 'ic_stat_taskify',
-              iconColor: '#f26a36',
-              schedule: {
-                at: scheduledDate,
-                allowWhileIdle: true,
-              },
-              autoCancel: true,
-              extra: { type: 'habit', id: h.id },
-            });
+          } else {
+            scheduledDate = scheduledToday;
           }
-        });
+
+          notifications.push({
+            id: stringToIntegerId(`habit-${h.id}-${time}`),
+            title: `Habit: ${h.name}`,
+            body: bodyText,
+            largeBody: expandedBody,
+            summaryText: 'Habit Reminder',
+            channelId: 'taskify_reminders',
+            smallIcon: 'ic_stat_taskify',
+            iconColor: '#f26a36',
+            schedule: {
+              at: scheduledDate,
+              allowWhileIdle: true,
+            },
+            autoCancel: true,
+            extra: { type: 'habit', id: h.id },
+          });
+        }
+      });
+    });
+
+    // 3. Schedule at most 2 calm daily briefings in the user's timezone (no 2-hour poke spam)
+    const briefingEnabled = options?.dailyBriefingEnabled !== false;
+    if (briefingEnabled) {
+      const pendingTasksToday = tasks.filter((t) => t.status !== 'completed' && t.dueDate === todayStr).length;
+      const completedTasksToday = tasks.filter((t) => t.status === 'completed' && t.dueDate === todayStr).length;
+      const pendingHabitsToday = habits.filter((h) => {
+        const log = habitLogs.find((l) => l.habitId === h.id && l.date === todayStr);
+        return !(log?.completed || (log && log.currentCount >= h.targetCount));
+      }).length;
+      const completedHabitsToday = Math.max(0, habits.length - pendingHabitsToday);
+      const completedTodayCount = completedTasksToday + completedHabitsToday;
+
+      const schedule = buildBriefingSchedule({
+        morningBriefingTime: options?.morningBriefingTime,
+        eveningBriefingTime: options?.eveningBriefingTime,
       });
 
-      // 3. Schedule daily recurring witty poke notifications (7 times/day spaced every 2 hours)
-      const pendingCount = tasks.filter((t) => t.status !== 'completed').length;
-      DAILY_POKE_SCHEDULE.forEach((slot, idx) => {
-        const poke = getDailyPoke(userName, pendingCount, idx + 1);
-        notifications.push({
-          id: stringToIntegerId(`daily-poke-${slot.slotId}`),
-          title: poke.title,
-          body: poke.body,
-          largeBody: poke.body,
-          summaryText: 'Taskify Focus',
-          channelId: 'taskify_reminders',
-          smallIcon: 'ic_stat_taskify',
-          iconColor: '#f26a36',
-          schedule: {
-            on: { hour: slot.hour, minute: slot.minute },
-            allowWhileIdle: true,
-          },
-          autoCancel: true,
-          extra: { type: 'poke', slot: slot.slotId },
-        });
-      });
-
-      // 4. Schedule daily recurring contextual daypart notifications (Morning, Afternoon, Night)
-      const pendingHabitsCount = habits.length;
-      DAYPART_SCHEDULE.forEach((slot) => {
-        const greeting = generateDaypartGreeting(slot.slotId, userName, pendingCount, pendingHabitsCount);
+      schedule.forEach((slot) => {
+        if (!shouldSendDaypartBriefing(slot.slotId, pendingTasksToday, pendingHabitsToday, completedTodayCount)) {
+          return;
+        }
+        const greeting = generateDaypartGreeting(
+          slot.slotId,
+          userName,
+          pendingTasksToday,
+          pendingHabitsToday,
+          completedTodayCount
+        );
+        const nextAt = getNextOccurrenceInTimeZone(slot.timeStr, timeZone, new Date(nowMs));
         notifications.push({
           id: stringToIntegerId(`daypart-greeting-${slot.slotId}`),
           title: greeting.title,
           body: greeting.body,
           largeBody: greeting.body,
-          summaryText: 'Daily Briefing',
+          summaryText: slot.label,
           channelId: 'taskify_reminders',
           smallIcon: 'ic_stat_taskify',
           iconColor: '#f26a36',
           schedule: {
-            on: { hour: slot.hour, minute: slot.minute },
+            at: nextAt,
             allowWhileIdle: true,
           },
           autoCancel: true,
           extra: { type: 'daypart', slot: slot.slotId },
         });
       });
-
-      if (notifications.length > 0) {
-        await LocalNotifications.schedule({ notifications });
-      }
-
-      if (timerSnap.status === 'running' && timerSnap.remainingMs > 1000) {
-        void syncNativeTimer(
-          true,
-          timerSnap.remainingSeconds,
-          timerSnap.durationSeconds,
-          undefined,
-          timerSnap.mode
-        );
-      }
-    } catch (err) {
-      console.error('[Notification] Error syncing background reminders:', err);
     }
+
+    if (notifications.length > 0) {
+      await LocalNotifications.schedule({ notifications });
+    }
+
+    if (timerSnap.status === 'running' && timerSnap.remainingMs > 1000) {
+      void syncNativeTimer(
+        true,
+        timerSnap.remainingSeconds,
+        timerSnap.durationSeconds,
+        undefined,
+        timerSnap.mode
+      );
+    }
+  } catch (err) {
+    console.error('[Notification] Error syncing background reminders:', err);
   }
+}
 
   /**
    * Trigger native OS notification when app is backgrounded / not active

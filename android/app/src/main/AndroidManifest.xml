@@ -77,7 +77,7 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
-        <!-- 1. Today's Tasks Widget -->
+        <!-- 1. Today Glass Feed Widget (All Tasks & Habits) -->
         <receiver
             android:name=".TaskifyWidgetProvider"
             android:label="@string/widget_tasks_name"
@@ -94,41 +94,7 @@
                 android:resource="@xml/taskify_widget_info" />
         </receiver>
 
-        <!-- 2. Daily Routines Widget -->
-        <receiver
-            android:name=".TaskifyHabitsWidgetProvider"
-            android:label="@string/widget_habits_name"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.taskify.app.ACTION_TOGGLE_ITEM" />
-                <action android:name="android.intent.action.DATE_CHANGED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/taskify_habits_widget_info" />
-        </receiver>
-
-        <!-- 3. Scrollable Day Feed Widget -->
-        <receiver
-            android:name=".TaskifySmallWidgetProvider"
-            android:label="@string/widget_feed_name"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.taskify.app.ACTION_TOGGLE_ITEM" />
-                <action android:name="android.intent.action.DATE_CHANGED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/taskify_small_widget_info" />
-        </receiver>
-
-        <!-- 4. Quick Actions Widget -->
+        <!-- 2. Quick Add Glass Bar Widget -->
         <receiver
             android:name=".TaskifyQuickActionsWidgetProvider"
             android:label="@string/widget_quick_name"
@@ -141,7 +107,7 @@
                 android:resource="@xml/taskify_quick_widget_info" />
         </receiver>
 
-        <!-- 6. Focus Pomodoro Timer Widget -->
+        <!-- 3. Focus Timer Glass Widget -->
         <receiver
             android:name=".TaskifyTimerWidgetProvider"
             android:label="@string/widget_timer_name"
@@ -155,34 +121,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/taskify_timer_widget_info" />
-        </receiver>
-
-        <!-- 7. Habit Consistency Matrix Widget -->
-        <receiver
-            android:name=".TaskifyMatrixWidgetProvider"
-            android:label="@string/widget_matrix_name"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.taskify.app.ACTION_TOGGLE_ITEM" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/taskify_matrix_widget_info" />
-        </receiver>
-
-        <!-- 8. Compact Routines Checklist Widget -->
-        <receiver
-            android:name=".TaskifyHabitsCompactWidgetProvider"
-            android:label="@string/widget_compact_habits_name"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.taskify.app.ACTION_TOGGLE_ITEM" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/taskify_habits_compact_widget_info" />
         </receiver>
 
         <!-- RemoteViewsService for Y-Axis Scrollable ListView in Widgets -->

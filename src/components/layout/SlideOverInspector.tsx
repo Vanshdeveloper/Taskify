@@ -24,10 +24,18 @@ import {
   Shield,
   Moon,
   Wifi,
+  Trash2,
+  Bell,
 } from 'lucide-react';
 import { formatDeviceSyncSummary, PairingSheet, useDeviceSync } from '@features/device-sync';
 import { useAppNavigation, useAppSettings } from '../../context/AppContext';
 import { CustomSelect } from '../ui/CustomSelect';
+import { CustomTimePicker } from '../ui/CustomTimePicker';
+import {
+  DEFAULT_EVENING_BRIEFING_TIME,
+  DEFAULT_MORNING_BRIEFING_TIME,
+  getCommonTimeZones,
+} from '../../utils/daypartGreetings';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from '../settings/ThemeStudio';
@@ -56,6 +64,7 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
     exportDataAsJson,
     importDataFromJson,
     resetToDefaults,
+    clearAllData,
   } = useAppSettings();
   const {
     openExecutiveDashboard,
@@ -157,6 +166,20 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
       if (fileInputRef.current) fileInputRef.current.value = '';
       setTimeout(() => setImportStatus(null), 3000);
     }
+  };
+
+  const handleClearAllData = () => {
+    feedback.playClick();
+    requestDelete({
+      title: 'Start Fresh?',
+      message: 'Clear all tasks, habits, finances, notes, and history so you can start from zero. Your theme and preferences stay intact. This cannot be undone.',
+      confirmText: 'Clear All Data',
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        await clearAllData();
+        onClose();
+      },
+    });
   };
 
   const handleResetDatabase = () => {
@@ -621,6 +644,103 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
               </div>
 
               {/* ========================================================
+                  SECTION 3A: NOTIFICATIONS (Timezone-Aware Briefings)
+                  ======================================================== */}
+              <div className="flex flex-col gap-1.5">
+                <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                  Notifications
+                </span>
+
+                <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6">
+                  <div className="p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--accent-primary) 14%, transparent)',
+                          borderColor: 'color-mix(in srgb, var(--accent-primary) 26%, transparent)',
+                          color: 'var(--accent-primary)',
+                        }}
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-semibold text-white">Daily Briefings</span>
+                        <span className="text-[10px] text-zinc-400 truncate">Morning & evening only</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Daily briefings"
+                      aria-checked={settings.dailyBriefingEnabled !== false}
+                      onClick={async () => {
+                        const nextVal = !(settings.dailyBriefingEnabled !== false);
+                        feedback.playClick();
+                        await updateSettings({ dailyBriefingEnabled: nextVal });
+                      }}
+                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                        settings.dailyBriefingEnabled !== false ? '' : 'bg-zinc-700'
+                      }`}
+                      style={{
+                        backgroundColor: settings.dailyBriefingEnabled !== false ? 'var(--accent-primary)' : undefined,
+                      }}
+                    >
+                      <motion.div
+                        initial={false}
+                        animate={{ x: settings.dailyBriefingEnabled !== false ? 20 : 0 }}
+                        transition={SIGNATURE_TRANSITIONS.micro}
+                        className="w-5 h-5 rounded-full bg-white shadow-sm"
+                      />
+                    </button>
+                  </div>
+
+                  <div className="p-3.5 flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold text-white shrink-0">Timezone</span>
+                    <div className="w-44 sm:w-52 shrink-0">
+                      <CustomSelect
+                        value={settings.userTimeZone || 'auto'}
+                        onChange={async (val) => {
+                          feedback.playClick();
+                          await updateSettings({ userTimeZone: val });
+                        }}
+                        options={getCommonTimeZones()}
+                      />
+                    </div>
+                  </div>
+
+                  {settings.dailyBriefingEnabled !== false && (
+                    <div className="p-3.5 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <span className="block text-[10px] text-zinc-400 mb-1">Morning</span>
+                        <CustomTimePicker
+                          value={settings.morningBriefingTime || DEFAULT_MORNING_BRIEFING_TIME}
+                          onChange={async (timeStr) => {
+                            feedback.playClick();
+                            await updateSettings({ morningBriefingTime: timeStr });
+                          }}
+                          placeholder="09:30 AM"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-zinc-400 mb-1">Evening</span>
+                        <CustomTimePicker
+                          value={settings.eveningBriefingTime || DEFAULT_EVENING_BRIEFING_TIME}
+                          onChange={async (timeStr) => {
+                            feedback.playClick();
+                            await updateSettings({ eveningBriefingTime: timeStr });
+                          }}
+                          placeholder="08:00 PM"
+                          align="right"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ========================================================
                   SECTION 3B: FOCUS TIMER (Minimal — auto-fits bezels)
                   ======================================================== */}
               <div className="flex flex-col gap-1.5">
@@ -799,19 +919,40 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                     />
                   </label>
 
-                  {/* Reset Database Row */}
+                  {/* Clear All Data (Start Fresh from Zero) Row */}
                   <div
-                    onClick={handleResetDatabase}
+                    onClick={handleClearAllData}
                     className="p-3.5 flex items-center justify-between gap-3 hover:bg-rose-500/10 transition-colors cursor-pointer text-rose-400"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </div>
-                      <span className="text-xs font-semibold">Reset Data</span>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold">Clear All Data</span>
+                        <span className="text-[10px] text-rose-300/70">Start fresh with zero items</span>
+                      </div>
                     </div>
 
                     <ChevronRight className="w-4 h-4 text-rose-500/50" />
+                  </div>
+
+                  {/* Reset Database Row */}
+                  <div
+                    onClick={handleResetDatabase}
+                    className="p-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors cursor-pointer text-zinc-300"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/10 flex items-center justify-center text-zinc-300 shrink-0">
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold">Reset Data</span>
+                        <span className="text-[10px] text-zinc-400">Load sample starter data</span>
+                      </div>
+                    </div>
+
+                    <ChevronRight className="w-4 h-4 text-zinc-500" />
                   </div>
                 </div>
               </div>

@@ -175,11 +175,8 @@ public class TaskifyQuickCaptureActivity extends Activity {
             editor.putString("pending_actions", actions.toString());
             editor.apply();
 
-            // Refresh all widgets immediately on home screen
+            // Refresh unified glass feed widget immediately on home screen
             TaskifyWidgetProvider.updateAllWidgets(this);
-            TaskifyHabitsWidgetProvider.updateAllWidgets(this);
-            TaskifyMatrixWidgetProvider.updateAllWidgets(this);
-            TaskifySmallWidgetProvider.updateAllWidgets(this);
 
         } catch (Exception e) {
             e.printStackTrace();

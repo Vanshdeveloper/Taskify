@@ -25,8 +25,14 @@ import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteMod
 import { feedback, triggerCompletionConfetti } from '../utils/feedback';
 import { formatTime12Hour, sendNativeNotification, requestNotificationPermission, syncNativeScheduledReminders } from '../utils/reminder';
 import { autodetectCurrency } from '../utils/currency';
-import { getPokeNotification, DAILY_POKE_TIMES } from '../utils/pokeMessages';
-import { DAYPART_SCHEDULE, generateDaypartGreeting } from '../utils/daypartGreetings';
+import {
+  buildBriefingSchedule,
+  DEFAULT_EVENING_BRIEFING_TIME,
+  DEFAULT_MORNING_BRIEFING_TIME,
+  generateDaypartGreeting,
+  getNowInTimeZone,
+  shouldSendDaypartBriefing,
+} from '../utils/daypartGreetings';
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
 import { buildNextRecurringTask } from '../utils/taskRecurrence';
 import { setQuickCapturePrefill } from '../utils/quickCaptureBridge';
@@ -138,6 +144,7 @@ interface AppContextType {
   exportDataAsJson: () => Promise<string>;
   importDataFromJson: (jsonString: string) => Promise<boolean>;
   resetToDefaults: () => Promise<void>;
+  clearAllData: () => Promise<void>;
 
   // Gen-Z Delete Confirmation
   isDeleteConfirmOpen: boolean;
@@ -244,7 +251,7 @@ export type AppNavigationContextType = Pick<
 
 export type AppSettingsContextType = Pick<
   AppContextType,
-  'settings' | 'updateSettings' | 'exportDataAsJson' | 'importDataFromJson' | 'resetToDefaults'
+  'settings' | 'updateSettings' | 'exportDataAsJson' | 'importDataFromJson' | 'resetToDefaults' | 'clearAllData'
 >;
 
 export type AppDataContextType = Pick<
@@ -326,6 +333,10 @@ const DEFAULT_SETTINGS: UserSettings = {
   focusSoundscapeVolume: 40,
   paymentListenerEnabled: false,
   paymentListenerAutoLog: false,
+  dailyBriefingEnabled: true,
+  morningBriefingTime: DEFAULT_MORNING_BRIEFING_TIME,
+  eveningBriefingTime: DEFAULT_EVENING_BRIEFING_TIME,
+  userTimeZone: 'auto',
   hasSeenTour: false,
 };
 
@@ -532,6 +543,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       focusSoundscapeVolume: map.focusSoundscapeVolume !== undefined ? Number(map.focusSoundscapeVolume) : (DEFAULT_SETTINGS.focusSoundscapeVolume ?? 40),
       paymentListenerEnabled: map.paymentListenerEnabled ?? DEFAULT_SETTINGS.paymentListenerEnabled,
       paymentListenerAutoLog: map.paymentListenerAutoLog ?? DEFAULT_SETTINGS.paymentListenerAutoLog,
+      dailyBriefingEnabled: map.dailyBriefingEnabled ?? DEFAULT_SETTINGS.dailyBriefingEnabled,
+      morningBriefingTime: map.morningBriefingTime ?? DEFAULT_SETTINGS.morningBriefingTime,
+      eveningBriefingTime: map.eveningBriefingTime ?? DEFAULT_SETTINGS.eveningBriefingTime,
+      userTimeZone: map.userTimeZone ?? DEFAULT_SETTINGS.userTimeZone,
       hasSeenTour: map.hasSeenTour ?? DEFAULT_SETTINGS.hasSeenTour,
     };
   }, [settingsEntries]);
@@ -1391,6 +1406,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const resetToDefaults = useCallback(async () => {
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem('taskify_started_fresh');
+      } catch {}
+    }
     await db.tasks.clear();
     await db.habits.clear();
     await db.habitLogs.clear();
@@ -1398,6 +1418,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await db.settings.clear();
     await db.scratchcards.clear();
     await seedInitialDataIfNeeded();
+    feedback.playClick();
+  }, []);
+
+  const clearAllData = useCallback(async () => {
+    const currentSettings = latestBackgroundStateRef.current.settings;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem('taskify_started_fresh', 'true');
+      } catch {}
+    }
+    await db.transaction(
+      'rw',
+      [db.tasks, db.habits, db.habitLogs, db.transactions, db.scratchcards, db.syncOutbox, db.settings],
+      async () => {
+        await db.tasks.clear();
+        await db.habits.clear();
+        await db.habitLogs.clear();
+        await db.transactions.clear();
+        await db.scratchcards.clear();
+        await db.syncOutbox.clear();
+        await db.settings.bulkPut([
+          { key: 'hasStartedFresh', value: true },
+          { key: 'hasSeenTour', value: true },
+          { key: 'userName', value: currentSettings.userName || 'Alex' },
+          { key: 'currency', value: currentSettings.currency || autodetectCurrency().symbol || '$' },
+          { key: 'currencyExplicit', value: Boolean(currentSettings.currencyExplicit) },
+          { key: 'monthlyBudget', value: currentSettings.monthlyBudget || 2400 },
+          { key: 'freezeShields', value: 2 },
+          { key: 'frozenDates', value: [] },
+          { key: 'focusSessionsHistory', value: [] },
+          { key: 'focusShieldEvents', value: [] },
+          { key: 'recurringBills', value: [] },
+          { key: 'categoryBudgets', value: {} },
+          { key: 'savingsGoals', value: [] },
+        ]);
+      }
+    );
+    firedReminderKeysRef.current.clear();
+    setActiveReminderAlert(null);
+    focusTimerStore.reset();
+    void syncNativeScheduledReminders([], [], currentSettings.userName || 'Alex', []);
+    void syncWidgetData({
+      tasks: [],
+      habits: [],
+      habitLogs: [],
+      transactions: [],
+      currency: currentSettings.currency,
+      monthlyBudget: currentSettings.monthlyBudget,
+      userName: currentSettings.userName,
+      timerRunning: false,
+      timerDurationMs: 25 * 60 * 1000,
+      timerRemainingMs: 25 * 60 * 1000,
+    });
     feedback.playClick();
   }, []);
 
@@ -1440,11 +1513,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings: curSettings,
       } = latestBackgroundStateRef.current;
 
-      const now = new Date();
-      const currentHH = String(now.getHours()).padStart(2, '0');
-      const currentMM = String(now.getMinutes()).padStart(2, '0');
-      const currentHHMM = `${currentHH}:${currentMM}`;
-      const todayStr = getTodayString();
+      const zonedNow = getNowInTimeZone(curSettings.userTimeZone);
+      const currentHHMM = zonedNow.hhmm;
+      const todayStr = zonedNow.dateKey;
 
       // Check tasks due today with reminder enabled
       curTasks.forEach((t) => {
@@ -1515,71 +1586,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       });
 
-      // Check daily recurring pokes (7 times/day spaced every 2 hours: 09:30 AM to 09:30 PM)
-      if (DAILY_POKE_TIMES.includes(currentHHMM)) {
-        const pokeKey = `daily-poke-${todayStr}-${currentHHMM}`;
-        if (!firedReminderKeysRef.current.has(pokeKey)) {
-          firedReminderKeysRef.current.add(pokeKey);
-          const pendingTasks = curTasks.filter((t) => t.status !== 'completed');
-          const poke = getPokeNotification(curSettings.userName || 'Alex', pendingTasks.length, pendingTasks[0]?.title);
+      // Calm, timezone-aware daily briefings (max 2/day: Morning Briefing & Evening Summary; zero 2-hour poke spam)
+      if (curSettings.dailyBriefingEnabled !== false) {
+        const briefingSchedule = buildBriefingSchedule({
+          morningBriefingTime: curSettings.morningBriefingTime,
+          eveningBriefingTime: curSettings.eveningBriefingTime,
+        });
+        const daypartMatch = briefingSchedule.find((s) => s.timeStr === currentHHMM);
+        if (daypartMatch) {
+          const daypartKey = `daypart-${daypartMatch.slotId}-${todayStr}`;
+          if (!firedReminderKeysRef.current.has(daypartKey)) {
+            firedReminderKeysRef.current.add(daypartKey);
 
-          if (typeof document !== 'undefined' && !document.hidden) {
-            setActiveReminderAlert({
-              id: pokeKey,
-              type: 'poke',
-              entityId: poke.id,
-              title: `${poke.emoji} ${poke.title}`,
-              subtitle: poke.body,
-              time: currentHHMM,
-            });
-            feedback.playSuccessChime();
-          } else {
-            sendNativeNotification(`${poke.emoji} ${poke.title}`, {
-              body: poke.body,
-              tag: pokeKey,
-            });
-          }
-        }
-      }
+            const pendingTasksCount = curTasks.filter(
+              (t) => t.status !== 'completed' && t.dueDate === todayStr
+            ).length;
+            const completedTasksCount = curTasks.filter(
+              (t) => t.status === 'completed' && t.dueDate === todayStr
+            ).length;
 
-      // Check contextual Daypart Motivational Notifications (08:30, 13:30, 20:30)
-      const daypartMatch = DAYPART_SCHEDULE.find((s) => s.timeStr === currentHHMM);
-      if (daypartMatch) {
-        const daypartKey = `daypart-${daypartMatch.slotId}-${todayStr}`;
-        if (!firedReminderKeysRef.current.has(daypartKey)) {
-          firedReminderKeysRef.current.add(daypartKey);
+            const pendingHabitsCount = curHabits.filter((h) => {
+              const todayLog = curLogs.find((l) => l.habitId === h.id && l.date === todayStr);
+              return !(todayLog?.completed || (todayLog && todayLog.currentCount >= h.targetCount));
+            }).length;
+            const completedHabitsCount = Math.max(0, curHabits.length - pendingHabitsCount);
+            const completedTodayCount = completedTasksCount + completedHabitsCount;
 
-          const pendingTasksCount = curTasks.filter(
-            (t) => t.status !== 'completed' && t.dueDate === todayStr
-          ).length;
+            if (shouldSendDaypartBriefing(daypartMatch.slotId, pendingTasksCount, pendingHabitsCount, completedTodayCount)) {
+              const greeting = generateDaypartGreeting(
+                daypartMatch.slotId,
+                curSettings.userName || 'Alex',
+                pendingTasksCount,
+                pendingHabitsCount,
+                completedTodayCount
+              );
 
-          const pendingHabitsCount = curHabits.filter((h) => {
-            const todayLog = curLogs.find((l) => l.habitId === h.id && l.date === todayStr);
-            return !todayLog?.completed;
-          }).length;
-
-          const greeting = generateDaypartGreeting(
-            daypartMatch.slotId,
-            curSettings.userName || 'Alex',
-            pendingTasksCount,
-            pendingHabitsCount
-          );
-
-          if (typeof document !== 'undefined' && !document.hidden) {
-            setActiveReminderAlert({
-              id: daypartKey,
-              type: 'daypart',
-              entityId: daypartMatch.slotId,
-              title: `${greeting.emoji} ${greeting.title}`,
-              subtitle: greeting.body,
-              time: currentHHMM,
-            });
-            feedback.playSuccessChime();
-          } else {
-            sendNativeNotification(`${greeting.emoji} ${greeting.title}`, {
-              body: greeting.body,
-              tag: daypartKey,
-            });
+              if (typeof document !== 'undefined' && !document.hidden) {
+                setActiveReminderAlert({
+                  id: daypartKey,
+                  type: 'daypart',
+                  entityId: daypartMatch.slotId,
+                  title: greeting.title,
+                  subtitle: greeting.body,
+                  time: currentHHMM,
+                });
+                feedback.playSuccessChime();
+              } else {
+                sendNativeNotification(greeting.title, {
+                  body: greeting.body,
+                  tag: daypartKey,
+                });
+              }
+            }
           }
         }
       }
@@ -1606,7 +1664,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isDbReady) return;
     const timer = setTimeout(() => {
-      syncNativeScheduledReminders(tasks, habits, settings.userName, habitLogs);
+      syncNativeScheduledReminders(tasks, habits, settings.userName, habitLogs, {
+        dailyBriefingEnabled: settings.dailyBriefingEnabled,
+        morningBriefingTime: settings.morningBriefingTime,
+        eveningBriefingTime: settings.eveningBriefingTime,
+        userTimeZone: settings.userTimeZone,
+      });
       const timerSnap = focusTimerStore.getSnapshot();
       syncWidgetData({
         tasks,
@@ -1625,7 +1688,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       clearTimeout(timer);
     };
-  }, [isDbReady, tasks, habits, habitLogs, transactions, settings.currency, settings.monthlyBudget, settings.userName]);
+  }, [
+    isDbReady,
+    tasks,
+    habits,
+    habitLogs,
+    transactions,
+    settings.currency,
+    settings.monthlyBudget,
+    settings.userName,
+    settings.dailyBriefingEnabled,
+    settings.morningBriefingTime,
+    settings.eveningBriefingTime,
+    settings.userTimeZone,
+  ]);
 
   // Midnight calendar rollover listener for widgets and UI
   // Ensures when the day turns at 00:00, habits and widget status reset automatically
@@ -2157,8 +2233,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       exportDataAsJson,
       importDataFromJson,
       resetToDefaults,
+      clearAllData,
     }),
-    [settings, updateSettings, exportDataAsJson, importDataFromJson, resetToDefaults]
+    [settings, updateSettings, exportDataAsJson, importDataFromJson, resetToDefaults, clearAllData]
   );
 
   const dataValue = useMemo<AppDataContextType>(
