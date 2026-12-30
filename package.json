@@ -1,7 +1,7 @@
 {
   "name": "taskify",
   "private": true,
-  "version": "1.0.30",
+  "version": "1.0.31",
   "description": "Private, offline-first personal productivity app with tasks, habits, daily safe-to-spend, and focus timer",
   "author": "Vanshdeveloper",
   "license": "MIT",
@@ -66,7 +66,8 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "scripts/local-sync-hub.cjs"
+      "scripts/local-sync-hub.cjs",
+      "scripts/list-desktop-apps.cjs"
     ],
     "win": {
       "icon": "electron/icon.ico",

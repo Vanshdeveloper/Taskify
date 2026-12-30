@@ -3709,3 +3709,22 @@ test('TASK-165: Deferred icon alias swap (no theme crash), separate Tasks/Habits
   assert.ok(readme.includes('taskify-pictures/shot%202x.jpeg') && fs.existsSync(path.resolve('taskify-pictures/shot 2x.jpeg')));
   assert.ok(!readme.includes('Quick Actions') && !readme.includes('7-Day Consistency Matrix'));
 });
+
+test('TASK-174: Electron main.cjs required scripts are packaged in package.json build.files', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8'));
+  const mainCjs = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf-8');
+  const buildFiles = Array.isArray(pkg.build?.files) ? pkg.build.files : [];
+
+  const requiredScripts = [...mainCjs.matchAll(/require\(\s*path\.join\(\s*__dirname\s*,\s*['"]\.\.['"]\s*,\s*['"]scripts['"]\s*,\s*['"]([^'"]+)['"]\s*\)\s*\)/g)].map((m) => m[1]);
+  assert.ok(requiredScripts.includes('local-sync-hub.cjs'), 'expected local-sync-hub.cjs require in electron/main.cjs');
+  assert.ok(requiredScripts.includes('list-desktop-apps.cjs'), 'expected list-desktop-apps.cjs require in electron/main.cjs');
+
+  for (const scriptFile of requiredScripts) {
+    const relPath = `scripts/${scriptFile}`;
+    assert.ok(fs.existsSync(path.resolve(relPath)), `${relPath} must exist on disk`);
+    assert.ok(
+      buildFiles.includes(relPath) || buildFiles.includes('scripts/**/*'),
+      `${relPath} must be included in package.json build.files so packaged desktop apps do not crash on launch`
+    );
+  }
+});
