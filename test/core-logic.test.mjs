@@ -1073,40 +1073,22 @@ test('TASK-085 Part 4: Interactive Onboarding Tour Steps & Sovereignty Contract'
   assert.equal(settingsState.hasSeenTour, true, 'Tour completion sets hasSeenTour to true');
 });
 
-test('TASK-097: Website Navigation Exclusivity, Official Platform Icons, Keyword Pruning & Analytics X-Axis Scroll Contract', async () => {
+test('TASK-097: Website Clean Copy, Removed Bloat & Analytics X-Axis Scroll Contract', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
 
-  // 1. Website Navigation Exclusivity & Navbar Pill Pruning Contract
+  // 1. Optional local website-template checks (gitignored; skipped in CI when absent)
   const websitePath = path.resolve('website-template/index.html');
   if (fs.existsSync(websitePath)) {
     const htmlContent = fs.readFileSync(websitePath, 'utf-8');
     const cssContent = fs.readFileSync(path.resolve('website-template/style.css'), 'utf-8');
 
-    // Verify timer and streak pills removed from website navbar
     assert.equal(htmlContent.includes('timer-pill'), false, 'Timer pill must be removed from website navbar');
     assert.equal(htmlContent.includes('streak-pill'), false, 'Streak pill must be removed from website navbar');
-
-    // Verify exclusive navigation on desktop (hamburger hidden on >=840px)
-    assert.ok(/\.menu-trigger\s*\{\s*display:\s*none\s*!important;?\s*\}/.test(cssContent), 'Hamburger menu-trigger must be hidden on PC (min-width: 840px)');
-
-    // 2. Download Platform Icons Contract (Official SVGs, No Custom Cobbled Icons)
-    // Windows: Official 4-tile SVG path
-    assert.ok(htmlContent.includes('M0 0h11.377v11.372H0zm12.623 0H24v11.372H12.623zM0 12.623h11.377V24H0zm12.623 0H24V24H12.623z'), 'Must use official Windows 11 4-tile vector');
-    // macOS / Apple: Official Apple vector
-    assert.ok(htmlContent.includes('M18.71 19.5c-.83 1.24-1.71 2.45'), 'Must use official Apple vector');
-    // Linux: Official Tux vector
-    assert.ok(htmlContent.includes('M12.504 0q-.232 0-.48.021'), 'Must use official Linux Tux vector');
-    // Android: Official Android bugdroid vector
-    assert.ok(htmlContent.includes('M17.523 15.3414'), 'Must use official Android vector');
-
-    // 3. Keyword Pruning Contract ("Apple watch", "Apple Foundations", etc. completely removed)
     assert.equal(/Apple watch|Apple Watch|Apple foundations|Apple Foundations/i.test(htmlContent), false, 'Zero occurrences of Apple watch or Apple foundations in index.html');
-
-    // 4. Footer Logo & Bloat Elimination Contract
-    assert.ok(/footer-brand-col[\s\S]*?<a\s+href="#hero"\s+class="app-header-brand"/i.test(htmlContent), 'Footer must use actual navbar app-header-brand logo');
     assert.equal(htmlContent.includes('footer-status-pill'), false, 'Footer must not contain status pill bloat');
-    assert.equal(htmlContent.includes('100% Local Storage • Zero Servers'), false, 'Live dot + 100% Local Storage • Zero Servers bloat removed');
+    assert.equal(htmlContent.includes('100% Local Storage • Zero Servers'), false, 'Old status bloat must stay removed');
+    assert.ok(/@media\s*\(min-width:\s*820px\)[\s\S]*?\.menu-btn\s*\{\s*display:\s*none;/.test(cssContent), 'Mobile menu button must be hidden on desktop');
   }
 
   const readmeContent = fs.readFileSync(path.resolve('README.md'), 'utf-8');
@@ -1559,43 +1541,21 @@ test('TASK-116: Authoritative README Polish & Commitment Section Pruning Contrac
   }
 });
 
-test('TASK-117: Website Desktop Nav Alignment, Mobile Close Button, Gravity Stars, Pixel Flow Field & SmoothUI Pillar Cards Contract', () => {
+test('TASK-117: Redesigned Website Drawer, Custom Canvas Objects & Theme Explorer Contract', () => {
   if (fs.existsSync(path.resolve('website-template/index.html'))) {
     const websiteHtml = fs.readFileSync(path.resolve('website-template/index.html'), 'utf-8');
     const websiteCss = fs.readFileSync(path.resolve('website-template/style.css'), 'utf-8');
     const websiteJs = fs.readFileSync(path.resolve('website-template/script.js'), 'utf-8');
 
-    // 1. Desktop Nav Right Alignment Contract
-    assert.ok(websiteCss.includes('margin-left: auto; /* Push nav links to the right side on desktop */'), 'Navbar links must be pushed to right side on desktop');
-
-    // 2. Mobile Menu Close Button Contract
-    assert.ok(websiteHtml.includes('id="mobile-menu-close-btn"'), 'Mobile drawer must include explicit close button');
-    assert.ok(websiteHtml.includes('mobile-menu-header'), 'Mobile drawer must feature mobile-menu-header');
-    assert.ok(websiteCss.includes('.mobile-menu-close-btn'), 'style.css must style mobile close button');
-    assert.ok(websiteJs.includes('mobileMenuCloseBtn.addEventListener'), 'script.js must wire mobile close button to close drawer');
-
-    // 3. SmoothUI Pixel Flow Field Canvases Contract (Gravity stars retired in TASK-120 per user directive)
-    assert.ok(websiteHtml.includes('id="pixel-flow-canvas"'), 'index.html must mount pixel-flow-canvas');
-    assert.equal(websiteHtml.includes('id="gravity-stars-canvas"'), false, 'Gravity stars canvas must be removed');
-    assert.equal(websiteHtml.includes('id="liquid-metal-canvas"'), false, 'Liquid metal canvas must be removed');
-    assert.equal(websiteHtml.includes('liquid-metal-btn'), false, 'Liquid metal button class must be removed');
-
-    assert.ok(websiteJs.includes('initPixelFlowField'), 'script.js must initialize Pixel Flow Field');
-    assert.equal(websiteJs.includes('initGravityStars'), false, 'script.js must remove Gravity Stars particle physics');
-    assert.equal(websiteJs.includes('initLiquidMetalCanvas'), false, 'script.js must remove liquid metal shader');
-
-    // 4. SmoothUI 3D Tilt & Spotlight Hover for the 3 Pillar Cards Contract
-    assert.ok(websiteHtml.includes('pillar-card-spotlight'), 'Cards must include spotlight glow overlay');
-    assert.ok(websiteHtml.includes('pillar-desc-wrap'), 'Cards must wrap description for smooth grid expansion');
-    assert.ok(websiteCss.includes('grid-template-rows: 0fr'), 'style.css must use zero-jitter CSS grid expansion');
-    assert.ok(websiteCss.includes('grid-template-rows: 1fr'), 'style.css must animate grid-template-rows on hover and touch');
-    assert.ok(websiteJs.includes('initSmoothPillarCards'), 'script.js must initialize SmoothUI 3D tilt and spotlight tracking');
-    assert.ok(websiteJs.includes('--mouse-x') && websiteJs.includes('--mouse-y'), 'script.js must set dynamic cursor coordinates for spotlight');
-
-    // 5. Readability & Color Tokens Contract
-    assert.ok(websiteCss.includes('--text-white: #ffffff;'), 'Tokens must declare #ffffff white text');
-    assert.ok(websiteCss.includes('--text-muted: #d4d4d8;'), 'Tokens must declare high-contrast muted text');
-    assert.ok(websiteCss.includes('--text-dim: #a1a1aa;'), 'Tokens must declare high-contrast dim text');
+    assert.ok(websiteHtml.includes('id="drawer-close"'), 'Mobile drawer must include explicit close button');
+    assert.ok(websiteJs.includes('drawerClose?.addEventListener'), 'script.js must wire drawer close button');
+    assert.ok(websiteHtml.includes('src="canvas-objects.js"'), 'Website must load custom canvas-objects.js');
+    assert.equal(websiteHtml.includes('id="gravity-stars-canvas"'), false, 'Gravity stars canvas must remain removed');
+    assert.equal(websiteHtml.includes('id="preview"'), false, 'Interactive sandbox must remain removed');
+    assert.equal(websiteHtml.includes('REAL APP SCREENS'), false, 'Real app screens gallery must remain removed');
+    assert.equal(websiteHtml.includes('inline-pill'), false, 'Hero LOCAL inline pill must remain removed');
+    assert.ok(websiteHtml.includes('id="theme-more-btn"'), 'Themes section must include See more button');
+    assert.ok(websiteCss.includes('scroll-margin-top:'), 'Sections must clear fixed floating header');
   }
 });
 
@@ -1613,36 +1573,14 @@ test('TASK-119: Complete Pruning of README Banner Image & Website Image Showcase
   }
 });
 
-test('TASK-120: SmoothUI Progressive Blur Statement Section & Hero Gravity Stars Pruning Contract', () => {
+test('TASK-120: Website Retired Legacy Sections & Live GitHub Sync Contract', () => {
   if (fs.existsSync(path.resolve('website-template/index.html'))) {
     const websiteHtml = fs.readFileSync(path.resolve('website-template/index.html'), 'utf-8');
-    const websiteCss = fs.readFileSync(path.resolve('website-template/style.css'), 'utf-8');
     const websiteJs = fs.readFileSync(path.resolve('website-template/script.js'), 'utf-8');
-
-    // 1. Gravity stars must be completely pruned
     assert.equal(websiteHtml.includes('gravity-stars-canvas'), false, 'Hero must not contain gravity stars canvas');
-    assert.equal(websiteCss.includes('#gravity-stars-canvas'), false, 'CSS must not contain #gravity-stars-canvas styling');
-    assert.equal(websiteJs.includes('initGravityStars'), false, 'JavaScript must not contain initGravityStars');
-
-    // 2. Progressive blur section must be positioned between UNIFIED PRODUCTIVITY (#features) and DEEP FOCUS & NOTES (#notes-focus)
-    const featuresPos = websiteHtml.indexOf('id="features"');
-    const blurPos = websiteHtml.indexOf('class="progressive-blur-section"');
-    const notesPos = websiteHtml.indexOf('id="notes-focus"');
-
-    assert.ok(featuresPos !== -1, '#features section must exist');
-    assert.ok(blurPos !== -1, 'progressive-blur-section must exist');
-    assert.ok(notesPos !== -1, '#notes-focus section must exist');
-    assert.ok(featuresPos < blurPos && blurPos < notesPos, 'progressive-blur-section must be strictly placed between #features and #notes-focus');
-
-    // 3. Progressive Blur Multi-Tier Optical Stack & Display Typography Contract
-    assert.ok(websiteHtml.includes('blur-tier-1') && websiteHtml.includes('blur-tier-5'), 'Must contain 5-tier progressive blur backdrop elements');
-    assert.ok(websiteHtml.includes('progressive-big-text'), 'Must contain large progressive statement text');
-    assert.ok(websiteHtml.includes('progressive-edge-mask'), 'Must include edge mask for optical depth attenuation');
-
-    assert.ok(websiteCss.includes('.progressive-blur-section'), 'CSS must define .progressive-blur-section');
-    assert.ok(websiteCss.includes('.progressive-big-text'), 'CSS must style .progressive-big-text with display clamp');
-    assert.ok(websiteCss.includes('backdrop-filter: blur(48px)'), 'CSS must include progressive optical backdrop blurs');
-    assert.ok(websiteCss.includes('mask-image: linear-gradient'), 'CSS must apply linear gradient masks to progressive blur tiers');
+    assert.ok(websiteHtml.includes('data-version'), 'Version tags must support live syncing');
+    assert.ok(websiteJs.includes('api.github.com/repos/'), 'script.js must fetch latest release from GitHub API');
+    assert.ok(websiteJs.includes('raw.githubusercontent.com/'), 'script.js must fall back to package.json on GitHub');
   }
 });
 
@@ -1689,25 +1627,29 @@ test('TASK-121: Background In-App Updater & Self-Installing Package Contract', (
   assert.ok(bannerCode.includes('updaterStatus === \'downloading\''), 'UpdateNotificationBanner must render live download progress');
 });
 
-test('TASK-125: Permanent In-Place Android APK Signing & Dynamic VersionCode Contract', () => {
+test('TASK-125: Secure Env-Based Android APK Signing & Dynamic VersionCode Contract', () => {
   const buildGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf-8');
   const syncVersion = fs.readFileSync(path.resolve('scripts/sync-version.cjs'), 'utf-8');
   const releaseYml = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf-8');
+  const gitignore = fs.readFileSync(path.resolve('.gitignore'), 'utf-8');
 
-  // 1. Keystore File Exists
-  assert.ok(fs.existsSync(path.resolve('android/app/taskify-release.keystore')), 'taskify-release.keystore must exist in android/app');
+  // 1. Keystores must be ignored and zero plaintext passwords committed
+  assert.ok(gitignore.includes('*.keystore') && gitignore.includes('*.jks'), '.gitignore must exclude keystore binaries');
+  assert.equal(/storePassword\s+['"][^'"]+['"]/.test(buildGradle), false, 'build.gradle must not contain hardcoded storePassword');
+  assert.equal(/keyPassword\s+['"][^'"]+['"]/.test(buildGradle), false, 'build.gradle must not contain hardcoded keyPassword');
 
-  // 2. Consistent SigningConfig in Gradle
+  // 2. Env/properties-driven signing config in Gradle with safe fallback
+  assert.ok(buildGradle.includes('ANDROID_KEYSTORE_PATH'), 'build.gradle must read ANDROID_KEYSTORE_PATH from env');
+  assert.ok(buildGradle.includes('ANDROID_KEYSTORE_PASSWORD'), 'build.gradle must read ANDROID_KEYSTORE_PASSWORD from env');
+  assert.ok(buildGradle.includes('keystore.properties'), 'build.gradle must support gitignored local keystore.properties');
   assert.ok(buildGradle.includes('signingConfigs {'), 'build.gradle must declare signingConfigs');
-  assert.ok(buildGradle.includes("storeFile file('taskify-release.keystore')"), 'signingConfigs.release must target taskify-release.keystore');
-  assert.ok(buildGradle.includes("keyAlias 'taskify'"), 'signingConfigs.release must define keyAlias');
-  assert.ok(buildGradle.includes('signingConfig signingConfigs.release'), 'buildTypes must apply signingConfigs.release');
 
   // 3. Dynamic Monotonically Increasing VersionCode
   assert.ok(buildGradle.includes('resolvedVersionCode'), 'build.gradle must compute resolvedVersionCode dynamically');
   assert.ok(buildGradle.includes('GITHUB_RUN_NUMBER'), 'build.gradle must leverage GITHUB_RUN_NUMBER for CI builds');
 
-  // 4. Release Workflow & Version Sync Contract
+  // 4. Release Workflow decodes keystore from GitHub Secret
+  assert.ok(releaseYml.includes('secrets.ANDROID_KEYSTORE_BASE64'), 'release.yml must restore keystore from secret');
   assert.ok(syncVersion.includes('android/app/build.gradle'), 'sync-version.cjs must synchronize versionName to android/app/build.gradle');
   assert.ok(releaseYml.includes('assembleRelease') || releaseYml.includes('assembleDebug'), 'release.yml must invoke signed APK assembly');
 });
