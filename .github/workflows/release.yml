@@ -12,8 +12,42 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    name: Prepare Draft Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sync Release Version
+        id: version
+        run: node scripts/sync-version.cjs
+
+      - name: Ensure Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! gh release view "$REL_TAG" >/dev/null 2>&1; then
+            if [[ "$REL_TAG" == *-* ]]; then
+              gh release create "$REL_TAG" --target "${{ github.sha }}" --draft --prerelease --title "Taskify $REL_TAG" --generate-notes
+            else
+              gh release create "$REL_TAG" --target "${{ github.sha }}" --draft --title "Taskify $REL_TAG" --generate-notes
+            fi
+          fi
+
   build-android:
     name: Build Android APK
+    needs: prepare-release
     runs-on: ubuntu-latest
 
     steps:
@@ -77,14 +111,23 @@ jobs:
             cp "android/app/build/outputs/apk/debug/app-debug.apk" "artifacts/taskify-android-${REL_TAG}.apk"
           fi
 
-      - name: Upload Android Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: artifacts-android
-          path: artifacts/*
+      - name: Upload Android APK to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(artifacts/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No Android APK artifact found in artifacts/"
+            exit 1
+          fi
+          gh release upload "$REL_TAG" "${files[@]}" --clobber
 
   build-desktop:
     name: Build Desktop (${{ matrix.os }})
+    needs: prepare-release
     strategy:
       fail-fast: false
       matrix:
@@ -131,22 +174,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Upload Desktop Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: artifacts-desktop-${{ matrix.target }}
-          path: |
-            release-desktop/*.exe
-            release-desktop/*.dmg
-            release-desktop/*.AppImage
+      - name: Upload Desktop Binaries to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(release-desktop/*.exe release-desktop/*.dmg release-desktop/*.AppImage)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No desktop binaries found in release-desktop/"
+            exit 1
+          fi
+          gh release upload "$REL_TAG" "${files[@]}" --clobber
 
   publish-release:
     name: Publish Release
-    needs: [build-android, build-desktop]
+    needs: [prepare-release, build-android, build-desktop]
     runs-on: ubuntu-latest
     if: |
       always() &&
       !cancelled() &&
+      needs.prepare-release.result == 'success' &&
       needs.build-android.result == 'success' &&
       (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'cancelled')
 
@@ -159,28 +208,29 @@ jobs:
         with:
           node-version: 22
 
-      - name: Resolve Release Tag
+      - name: Sync Release Version
         id: meta
         run: node scripts/sync-version.cjs
 
-      - name: Download All Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-all
-          merge-multiple: true
+      - name: Download Release Binaries for Manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          mkdir -p release-all
+          gh release download "$REL_TAG" --dir release-all --pattern '*.apk' --pattern '*.exe' --pattern '*.dmg' --pattern '*.AppImage' --clobber
 
       - name: Generate Update Verification Manifest
-        run: node scripts/generate-update-manifest.cjs release-all "${{ steps.meta.outputs.version }}"
+        run: node scripts/generate-update-manifest.cjs release-all "${{ needs.prepare-release.outputs.version }}"
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: Taskify ${{ steps.meta.outputs.tag }}
-          files: release-all/*
-          draft: false
-          prerelease: ${{ contains(steps.meta.outputs.tag, '-') }}
-          make_latest: ${{ !contains(steps.meta.outputs.tag, '-') }}
-          generate_release_notes: true
+      - name: Upload Manifest & Publish GitHub Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          gh release upload "$REL_TAG" release-all/update-manifest.json --clobber
+          if [[ "$REL_TAG" == *-* ]]; then
+            gh release edit "$REL_TAG" --draft=false --prerelease
+          else
+            gh release edit "$REL_TAG" --draft=false --latest
+          fi

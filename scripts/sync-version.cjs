@@ -18,7 +18,9 @@ if (ref.startsWith('refs/tags/') && refName) {
   const parts = pkg.version.split('.');
   const major = parts[0] || '1';
   const minor = parts[1] || '0';
-  cleanVer = `${major}.${minor}.${runNumber}`;
+  const currentPatch = parseInt(parts[2] || '0', 10) || 0;
+  const runPatch = parseInt(runNumber, 10) || 0;
+  cleanVer = `${major}.${minor}.${Math.max(currentPatch, runPatch)}`;
 }
 
 const relTag = `v${cleanVer}`;
