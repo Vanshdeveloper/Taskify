@@ -12,7 +12,6 @@ import {
   PanelTop,
   TrendingUp,
   ArrowUpRight,
-  Vibrate,
   Volume2,
   DollarSign,
   Sparkles,
@@ -32,6 +31,12 @@ import {
   DEFAULT_MORNING_BRIEFING_TIME,
   getCommonTimeZones,
 } from '../../utils/daypartGreetings';
+import {
+  formatPeakSummary,
+  getPeakVisitNudgeTimes,
+  loadVisitProfile,
+  NOTIFICATION_STYLE_OPTIONS,
+} from '../../utils/smartNotifications';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from './ThemeStudio';
@@ -60,12 +65,10 @@ export const SettingsView: React.FC = () => {
   const [userNameInput, setUserNameInput] = useState(settings.userName);
   const [currencyInput, setCurrencyInput] = useState(settings.currency);
   const [budgetInput, setBudgetInput] = useState(settings.monthlyBudget.toString());
-  const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [savedNotice, setSavedNotice] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [isPairingSheetOpen, setIsPairingSheetOpen] = useState(false);
   const deviceSync = useDeviceSync();
-  const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Software updates state via unified in-app updater store
   const {
@@ -88,24 +91,7 @@ export const SettingsView: React.FC = () => {
     setUserNameInput(settings.userName);
     setCurrencyInput(settings.currency);
     setBudgetInput(settings.monthlyBudget.toString());
-    setLocalHapticIntensity(settings.hapticIntensity ?? 70);
-  }, [settings.userName, settings.currency, settings.monthlyBudget, settings.hapticIntensity]);
-
-  useEffect(() => {
-    return () => {
-      if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
-    };
-  }, []);
-
-  const commitHapticIntensity = (val: number) => {
-    if (hapticCommitTimerRef.current) {
-      clearTimeout(hapticCommitTimerRef.current);
-      hapticCommitTimerRef.current = null;
-    }
-    feedback.setHapticIntensity(val);
-    feedback.playClick();
-    updateSettings({ hapticIntensity: val });
-  };
+  }, [settings.userName, settings.currency, settings.monthlyBudget]);
 
   const handleCurrencyChange = async (val: string) => {
     setCurrencyInput(val);
@@ -466,55 +452,25 @@ export const SettingsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Sound & Haptics */}
+      {/* Sound */}
       <div
         className="solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col gap-4 border"
         style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
       >
-        <div className="flex items-center justify-between gap-4 pb-3 hairline-b">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
-              style={{
-                backgroundColor: 'color-mix(in srgb, #f59e0b 14%, transparent)',
-                borderColor: 'color-mix(in srgb, #f59e0b 26%, transparent)',
-                color: '#fbbf24',
-              }}
-            >
-              <Vibrate className="w-3.5 h-3.5" />
-            </div>
-            <h2 className="font-display text-sm font-bold text-white tracking-tight">
-              Sound & Haptics
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-label="Haptic vibration"
-            aria-checked={settings.hapticFeedback !== false}
-            onClick={async () => {
-              const nextVal = !(settings.hapticFeedback !== false);
-              feedback.setHapticsEnabled(nextVal);
-              if (nextVal) {
-                feedback.playClick();
-              }
-              await updateSettings({ hapticFeedback: nextVal });
-            }}
-            className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 flex items-center justify-start pressable ${
-              settings.hapticFeedback !== false ? '' : 'bg-white/12'
-            }`}
+        <div className="flex items-center gap-2.5 pb-3 hairline-b">
+          <div
+            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
             style={{
-              backgroundColor: settings.hapticFeedback !== false ? 'var(--accent-primary)' : undefined,
+              backgroundColor: 'color-mix(in srgb, #f59e0b 14%, transparent)',
+              borderColor: 'color-mix(in srgb, #f59e0b 26%, transparent)',
+              color: '#fbbf24',
             }}
           >
-            <motion.div
-              initial={false}
-              animate={{ x: settings.hapticFeedback !== false ? 20 : 0 }}
-              transition={SIGNATURE_TRANSITIONS.micro}
-              className="w-5 h-5 rounded-full bg-white shadow-sm"
-            />
-          </button>
+            <Volume2 className="w-3.5 h-3.5" />
+          </div>
+          <h2 className="font-display text-sm font-bold text-white tracking-tight">
+            Sound
+          </h2>
         </div>
 
         <div className="flex flex-col gap-2.5">
@@ -562,41 +518,6 @@ export const SettingsView: React.FC = () => {
               );
             })}
           </div>
-
-          {settings.hapticFeedback !== false && (
-            <div className="pt-3 hairline-t flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Vibration Strength</span>
-                <span className="font-mono text-xs font-bold tabular-nums text-white bg-white/8 px-2 py-0.5 rounded-md">
-                  {localHapticIntensity === 0 ? 'Off' : `${localHapticIntensity}%`}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <span className="text-[11px] text-zinc-400">Soft</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value={localHapticIntensity}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setLocalHapticIntensity(val);
-                    feedback.setHapticIntensity(val);
-                    if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
-                    hapticCommitTimerRef.current = setTimeout(() => {
-                      updateSettings({ hapticIntensity: val });
-                    }, 150);
-                  }}
-                  onPointerUp={() => commitHapticIntensity(localHapticIntensity)}
-                  onKeyUp={() => commitHapticIntensity(localHapticIntensity)}
-                  className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
-                />
-                <span className="text-[11px] text-zinc-400">Max</span>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -699,6 +620,67 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
           )}
+
+          <div className="pt-2.5 mt-1 hairline-t flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="block text-xs font-semibold text-white">Smart nudges</span>
+                <span className="block text-[10px] text-zinc-400 font-mono">
+                  Peak: {formatPeakSummary(getPeakVisitNudgeTimes(loadVisitProfile(), [settings.morningBriefingTime || DEFAULT_MORNING_BRIEFING_TIME, settings.eveningBriefingTime || DEFAULT_EVENING_BRIEFING_TIME]))}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Smart nudges"
+                aria-checked={settings.smartNudgesEnabled !== false}
+                onClick={async () => {
+                  const nextVal = !(settings.smartNudgesEnabled !== false);
+                  feedback.playClick();
+                  await updateSettings({ smartNudgesEnabled: nextVal });
+                }}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 cursor-pointer shrink-0 flex items-center justify-start pressable ${
+                  settings.smartNudgesEnabled !== false ? '' : 'bg-white/12'
+                }`}
+                style={{
+                  backgroundColor: settings.smartNudgesEnabled !== false ? 'var(--accent-primary)' : undefined,
+                }}
+              >
+                <motion.div
+                  initial={false}
+                  animate={{ x: settings.smartNudgesEnabled !== false ? 20 : 0 }}
+                  transition={SIGNATURE_TRANSITIONS.micro}
+                  className="w-5 h-5 rounded-full bg-white shadow-sm"
+                />
+              </button>
+            </div>
+
+            {settings.smartNudgesEnabled !== false && (
+              <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Notification style">
+                {NOTIFICATION_STYLE_OPTIONS.map((opt) => {
+                  const active = (settings.notificationStyle || 'executive') === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={async () => {
+                        feedback.playClick();
+                        await updateSettings({ notificationStyle: opt.value });
+                      }}
+                      className={`h-8 rounded-xl text-[11px] font-semibold transition-all cursor-pointer pressable border ${
+                        active
+                          ? 'text-white border-transparent'
+                          : 'bg-white/[0.04] text-zinc-400 border-white/8 hover:text-white'
+                      }`}
+                      style={active ? { backgroundColor: 'var(--accent-primary)' } : undefined}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

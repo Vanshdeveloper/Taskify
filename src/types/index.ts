@@ -1,4 +1,5 @@
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
+export type NotificationStyle = 'executive' | 'coach' | 'playful' | 'explorer';
 export type TaskStatus = 'todo' | 'in_progress' | 'completed';
 export type ReminderPreset = 'at_due' | '15m_before' | '1h_before' | '1d_before' | 'custom';
 export type TaskRecurrenceFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
@@ -79,6 +80,8 @@ export interface Habit {
   color: string;
   icon: string;
   reminderEnabled?: boolean;
+  reminderMode?: 'fixed' | 'random' | 'interval';
+  reminderIntervalHours?: number; // 1, 2, 3, or 4 hours when reminderMode === 'interval'
   reminderTimes?: string[]; // Array of "HH:MM", e.g. ["09:00", "13:00", "18:00"]
   createdAt: number;
   updatedAt?: number;
@@ -159,7 +162,13 @@ export type AppAesthetic =
   | 'text-brackets'
   | 'text-caps'
   | 'text-terminal'
-  | 'text-spark';
+  | 'text-spark'
+  | 'letter-t'
+  | 'letter-serif'
+  | 'retro-stamp'
+  | 'retro-pixel'
+  | 'retro-crt'
+  | 'retro-keycap';
 
 export type HapticSoundStyle = 'precision' | 'apple' | 'mechanical' | 'pop' | 'subtle' | 'mute';
 export type SurfaceMaterial = 'classic-solid';
@@ -201,9 +210,7 @@ export interface UserSettings {
   appAesthetic?: AppAesthetic;
   navbarHeight?: NavbarHeight;
   navbarGlass?: NavbarGlass;
-  hapticFeedback?: boolean;
   hapticSound?: HapticSoundStyle;
-  hapticIntensity?: number; // Vibration motor intensity (0 - 100%)
   focusEdgeProgress?: boolean;
   focusAutoDim?: boolean;
   focusEdgeRadius?: number | 'auto';
@@ -216,6 +223,8 @@ export interface UserSettings {
   focusSoundscape?: FocusSoundscapeMode;
   focusSoundscapeVolume?: number;
   dailyBriefingEnabled?: boolean;
+  smartNudgesEnabled?: boolean;
+  notificationStyle?: NotificationStyle;
   morningBriefingTime?: string; // HH:MM in userTimeZone (default "09:30")
   eveningBriefingTime?: string; // HH:MM in userTimeZone (default "20:00")
   userTimeZone?: string; // "auto" or IANA timezone (e.g. "Asia/Kolkata")

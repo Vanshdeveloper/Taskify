@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Plus, Check, Repeat, Bell, Sunrise, Sun, Moon, Clock } from 'lucide-react';
+import { X, Plus, Check, Repeat, Bell, Sunrise, Sun, Moon, Clock, Shuffle } from 'lucide-react';
 import { useAppData, useAppNavigation } from '../../context/AppContext';
 import type { HabitTimeOfDay } from '../../types';
 import { CustomSelect } from '../ui/CustomSelect';
 import { CustomTimePicker } from '../ui/CustomTimePicker';
 import { feedback } from '../../utils/feedback';
-import { generateDefaultReminderTimes, requestNotificationPermission } from '../../utils/reminder';
+import {
+  generateDefaultReminderTimes,
+  generateIntervalReminderTimes,
+  generateRandomHabitTime,
+  requestNotificationPermission,
+} from '../../utils/reminder';
 import { HABIT_ICON_OPTIONS } from '../habits/HabitIconRenderer';
 import { getEmptyFieldError } from '../../utils/genz';
 import { isDesktopPointerEnvironment } from '../../utils/platform';
@@ -65,8 +70,10 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [color, setColor] = useState(() => editingHabit?.color ?? '#f26a36');
   const [selectedIcon, setSelectedIcon] = useState(() => editingHabit?.icon || 'target');
 
-  // Daily Reminder states (Supporting all 3 configuration styles)
+  // Daily Reminder states (Fixed 1x-5x, Random daily, or Every 1h-4h recurring until checked off)
   const [reminderEnabled, setReminderEnabled] = useState(() => !!editingHabit?.reminderEnabled);
+  const [reminderMode, setReminderMode] = useState<'fixed' | 'random' | 'interval'>(() => editingHabit?.reminderMode || 'fixed');
+  const [reminderIntervalHours, setReminderIntervalHours] = useState<number>(() => editingHabit?.reminderIntervalHours || 2);
   const [reminderFrequency, setReminderFrequency] = useState(() => editingHabit?.reminderTimes?.length || 1);
   const [reminderTimes, setReminderTimes] = useState<string[]>(() => editingHabit?.reminderTimes || ['09:00']);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -82,6 +89,8 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     setColor(editingHabit.color);
     setSelectedIcon(editingHabit.icon || 'target');
     setReminderEnabled(!!editingHabit.reminderEnabled);
+    setReminderMode(editingHabit.reminderMode || 'fixed');
+    setReminderIntervalHours(editingHabit.reminderIntervalHours || 2);
     setReminderTimes(editingHabit.reminderTimes || ['09:00']);
     setReminderFrequency(editingHabit.reminderTimes?.length || 1);
     setValidationError(null);
@@ -119,9 +128,26 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
   const handleSelectFrequency = (count: number) => {
     feedback.playClick();
+    setReminderMode('fixed');
     setReminderFrequency(count);
     const defaults = generateDefaultReminderTimes(count);
     setReminderTimes(defaults);
+  };
+
+  const handleSelectRandom = () => {
+    feedback.playClick();
+    const picked = generateRandomHabitTime(timeOfDay);
+    setReminderMode('random');
+    setReminderTimes([picked]);
+    setReminderFrequency(1);
+  };
+
+  const handleSelectInterval = (hours: number) => {
+    feedback.playClick();
+    const start = reminderTimes[0] || (timeOfDay === 'afternoon' ? '12:00' : timeOfDay === 'evening' ? '18:00' : '09:00');
+    setReminderMode('interval');
+    setReminderIntervalHours(hours);
+    setReminderTimes([start]);
   };
 
   const handleUpdateTimeSlot = (index: number, newTime: string) => {
@@ -170,6 +196,8 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         color,
         icon: selectedIcon,
         reminderEnabled,
+        reminderMode: reminderEnabled ? reminderMode : undefined,
+        reminderIntervalHours: reminderEnabled && reminderMode === 'interval' ? reminderIntervalHours : undefined,
         reminderTimes: reminderEnabled
           ? validTimes.length
             ? validTimes
@@ -187,6 +215,8 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         color,
         icon: selectedIcon,
         reminderEnabled,
+        reminderMode: reminderEnabled ? reminderMode : undefined,
+        reminderIntervalHours: reminderEnabled && reminderMode === 'interval' ? reminderIntervalHours : undefined,
         reminderTimes: reminderEnabled
           ? validTimes.length
             ? validTimes
@@ -372,14 +402,52 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                       transition={SIGNATURE_TRANSITIONS.overlay}
                       className="flex flex-col gap-3 pt-2 hairline-t"
                     >
-                      {/* Frequency selector: 1x to 5x daily chips */}
+                      {/* Quick Mode Chips: Random + Every 1h/2h/3h/4h (recurring until checked off) */}
+                      <div>
+                        <span className="text-[10px] font-mono text-zinc-400 block mb-1">
+                          Repeat until done (random or every)
+                        </span>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleSelectRandom}
+                            className={`py-1.5 px-1 rounded-xl text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-0.5 transition-colors border cursor-pointer pressable ${
+                              reminderMode === 'random'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                : 'bg-white/[0.03] text-zinc-400 border-white/8 hover:text-white'
+                            }`}
+                          >
+                            <Shuffle className="w-2.5 h-2.5 shrink-0" />
+                            <span>Random</span>
+                          </button>
+                          {[1, 2, 3, 4].map((hrs) => {
+                            const isSel = reminderMode === 'interval' && reminderIntervalHours === hrs;
+                            return (
+                              <button
+                                key={hrs}
+                                type="button"
+                                onClick={() => handleSelectInterval(hrs)}
+                                className={`py-1.5 px-1 rounded-xl text-[10px] sm:text-[11px] font-semibold transition-colors border cursor-pointer pressable whitespace-nowrap ${
+                                  isSel
+                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                    : 'bg-white/[0.03] text-zinc-400 border-white/8 hover:text-white'
+                                }`}
+                              >
+                                {hrs} hr
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Fixed frequency selector: 1x to 5x daily chips */}
                       <div>
                         <span className="text-[10px] font-mono text-zinc-400 block mb-1">
                           Times per day
                         </span>
                         <div className="flex items-center gap-1.5">
                           {[1, 2, 3, 4, 5].map((count) => {
-                            const isSel = reminderFrequency === count && reminderTimes.length === count;
+                            const isSel = reminderMode === 'fixed' && reminderFrequency === count && reminderTimes.length === count;
                             return (
                               <button
                                 key={count}
@@ -398,52 +466,70 @@ const HabitModalContent: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                         </div>
                       </div>
 
-                      {/* Individual Editable Time Slots */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
+                      {reminderMode === 'random' ? (
+                        <p className="text-[11px] text-amber-300/90 font-mono">
+                          Random daily time in {timeOfDay} (+2h follow-up until done).
+                        </p>
+                      ) : reminderMode === 'interval' ? (
+                        <div className="flex flex-col gap-1.5">
                           <span className="text-[10px] font-mono text-zinc-400">
-                            Times ({reminderTimes.length}/5)
+                            Start time ({generateIntervalReminderTimes(reminderIntervalHours, reminderTimes[0] || '09:00').length} nudges until done)
                           </span>
-                          {reminderTimes.length < 5 && (
-                            <button
-                              type="button"
-                              onClick={handleAddTimeSlot}
-                              className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer pressable"
-                            >
-                              <Plus className="w-3 h-3 stroke-[2.5]" />
-                              <span>Add</span>
-                            </button>
-                          )}
+                          <CustomTimePicker
+                            value={reminderTimes[0] || '09:00'}
+                            onChange={(newTime) => handleUpdateTimeSlot(0, newTime)}
+                            placeholder="09:00 AM"
+                            align="right"
+                          />
                         </div>
+                      ) : (
+                        /* Individual Editable Time Slots */
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[10px] font-mono text-zinc-400">
+                              Times ({reminderTimes.length}/5)
+                            </span>
+                            {reminderTimes.length < 5 && (
+                              <button
+                                type="button"
+                                onClick={handleAddTimeSlot}
+                                className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer pressable"
+                              >
+                                <Plus className="w-3 h-3 stroke-[2.5]" />
+                                <span>Add</span>
+                              </button>
+                            )}
+                          </div>
 
-                        <div className="flex flex-col gap-2">
-                          {reminderTimes.map((time, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <span className="w-6 text-[11px] font-mono text-zinc-400 font-bold text-center">
-                                {idx + 1}
-                              </span>
-                              <div className="flex-1">
-                                <CustomTimePicker
-                                  value={time || '09:00'}
-                                  onChange={(newTime) => handleUpdateTimeSlot(idx, newTime)}
-                                  placeholder="09:00 AM"
-                                  align="right"
-                                />
+                          <div className="flex flex-col gap-2">
+                            {reminderTimes.map((time, idx) => (
+                              <div key={idx} className="flex items-center gap-2">
+                                <span className="w-6 text-[11px] font-mono text-zinc-400 font-bold text-center">
+                                  {idx + 1}
+                                </span>
+                                <div className="flex-1">
+                                  <CustomTimePicker
+                                    value={time || '09:00'}
+                                    onChange={(newTime) => handleUpdateTimeSlot(idx, newTime)}
+                                    placeholder="09:00 AM"
+                                    align="right"
+                                  />
+                                </div>
+                                {reminderTimes.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveTimeSlot(idx)}
+                                    aria-label="Remove reminder time"
+                                    className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer pressable"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
-                              {reminderTimes.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveTimeSlot(idx)}
-                                  aria-label="Remove reminder time"
-                                  className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer pressable"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          ))}
+                            ))}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>

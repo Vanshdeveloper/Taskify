@@ -1,24 +1,11 @@
-import { Capacitor } from '@capacitor/core';
-import { Haptics } from '@capacitor/haptics';
-import { TaskifyNativeWidget } from './widgetSync';
 import type { HapticSoundStyle } from '../types';
 
-// Synthetic Web Audio haptic click & chime
+// Synthetic Web Audio click & chime (haptic vibration removed)
 class AudioFeedbackEngine {
   private ctx: AudioContext | null = null;
-  private isHapticsEnabled: boolean = true;
   private hapticSound: HapticSoundStyle = 'precision';
-  private hapticIntensity: number = 70; // 0 to 100%
   private lastClickTime: number = 0;
   private lastSuccessTime: number = 0;
-
-  setHapticsEnabled(enabled: boolean) {
-    this.isHapticsEnabled = enabled;
-  }
-
-  getHapticsEnabled(): boolean {
-    return this.isHapticsEnabled;
-  }
 
   setHapticSound(sound: HapticSoundStyle) {
     this.hapticSound = sound;
@@ -26,60 +13,6 @@ class AudioFeedbackEngine {
 
   getHapticSound(): HapticSoundStyle {
     return this.hapticSound;
-  }
-
-  setHapticIntensity(intensity: number) {
-    this.hapticIntensity = Math.max(0, Math.min(100, intensity));
-  }
-
-  getHapticIntensity(): number {
-    return this.hapticIntensity;
-  }
-
-  private triggerVibration(type: 'click' | 'success') {
-    if (!this.isHapticsEnabled || this.hapticIntensity <= 0) return;
-
-    const pulseMs = type === 'click'
-      ? Math.round(25 + (this.hapticIntensity / 100) * 75)
-      : Math.round(50 + (this.hapticIntensity / 100) * 70);
-
-    // 1. On native Android/iOS, dispatch a SINGLE native haptic command with explicit
-    //    VibrationAttributes (USAGE_TOUCH on Android 13+) so OEM ROMs never silently drop UI taps
-    //    or self-cancel overlapping vibration calls.
-    if (Capacitor.isNativePlatform()) {
-      if (Capacitor.getPlatform() === 'android' && TaskifyNativeWidget.triggerHaptic) {
-        TaskifyNativeWidget.triggerHaptic({
-          type,
-          pulseMs,
-          intensity: this.hapticIntensity,
-        })
-          .then((result) => {
-            if (result && result.success === false && result.reason !== 'in_call' && result.reason !== 'muted') {
-              Haptics.vibrate({ duration: pulseMs }).catch(() => {});
-            }
-          })
-          .catch(() => {
-            Haptics.vibrate({ duration: pulseMs }).catch(() => {});
-          });
-        return;
-      }
-
-      try {
-        Haptics.vibrate({ duration: pulseMs }).catch(() => {});
-      } catch {}
-      return;
-    }
-
-    // 2. Web / PWA hardware vibration fallback
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      try {
-        if (type === 'click') {
-          navigator.vibrate(pulseMs);
-        } else {
-          navigator.vibrate([pulseMs, 40, pulseMs]);
-        }
-      } catch {}
-    }
   }
 
   private getContext(): AudioContext | null {
@@ -96,16 +29,14 @@ class AudioFeedbackEngine {
     return this.ctx;
   }
 
-  // Physical tactile feedback on button press + native vibration
+  // Subtle tactile click sound on button press
   playClick() {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    // Prevent duplicate simultaneous audio/vibration triggers within 75ms
+    // Prevent duplicate simultaneous audio triggers within 75ms
     if (nowMs - this.lastClickTime < 75) {
       return;
     }
     this.lastClickTime = nowMs;
-
-    this.triggerVibration('click');
 
     if (this.hapticSound === 'mute') return;
 
@@ -195,7 +126,7 @@ class AudioFeedbackEngine {
     }
   }
 
-  // Delicate joyful bell chime on task/habit completion + native success vibration
+  // Delicate joyful bell chime on task/habit completion
   playSuccessChime() {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     // Prevent duplicate simultaneous success chimes within 100ms
@@ -203,8 +134,6 @@ class AudioFeedbackEngine {
       return;
     }
     this.lastSuccessTime = nowMs;
-
-    this.triggerVibration('success');
 
     // 2. Synthetic Web Audio chime
     try {
@@ -236,8 +165,6 @@ class AudioFeedbackEngine {
 
   // Soothing multi-frequency Solfeggio bell chime chord for Pomodoro/Focus milestones
   playFocusChime(type: 'focusComplete' | 'breakComplete' | 'focus' | 'break' = 'focusComplete') {
-    this.triggerVibration('success');
-
     try {
       const ctx = this.getContext();
       if (!ctx) return;

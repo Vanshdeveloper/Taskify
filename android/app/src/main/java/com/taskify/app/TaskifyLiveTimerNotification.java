@@ -103,8 +103,7 @@ public final class TaskifyLiveTimerNotification {
                         NotificationManager.IMPORTANCE_HIGH
                 );
                 channel.setDescription("Audible heads-up alert when a Focus or Break session finishes.");
-                channel.enableVibration(true);
-                channel.setVibrationPattern(new long[]{0L, 220L, 120L, 280L});
+                channel.enableVibration(false);
                 channel.setSound(soundUri, attrs);
                 channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                 nm.createNotificationChannel(channel);
@@ -163,7 +162,6 @@ public final class TaskifyLiveTimerNotification {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setSound(soundUri)
-                .setVibrate(new long[]{0L, 220L, 120L, 280L})
                 .setContentIntent(contentPending);
 
         try {

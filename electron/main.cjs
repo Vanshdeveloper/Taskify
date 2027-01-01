@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu, Notification, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, shell, Tray, Menu, Notification, globalShortcut, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -7,58 +7,46 @@ const https = require('https');
 const http = require('http');
 const { createLocalSyncHub } = require(path.join(__dirname, '..', 'scripts', 'local-sync-hub.cjs'));
 const { scanInstalledDesktopApps } = require(path.join(__dirname, '..', 'scripts', 'list-desktop-apps.cjs'));
+const {
+  isProtectedDesktopApp,
+  matchesBlockedDesktopApp,
+  formatRemainingMmSs,
+  buildShieldOverlayHtml,
+  startWindowsForegroundWatcher,
+  queryMacForeground,
+  queryLinuxForeground,
+} = require(path.join(__dirname, 'desktop-shield.cjs'));
 
 let localSyncHub = null;
 
 let mainWindow = null;
+let shieldWindow = null;
 let tray = null;
 let desktopShieldInterval = null;
+let desktopShieldTicker = null;
+let windowsShieldWatcher = null;
 let desktopTimerAlertTimeout = null;
 let shieldCheckInFlight = false;
 let lastShieldAlertAt = 0;
-
-const DESKTOP_PROTECTED_APPS = new Set([
-  'taskify',
-  'electron',
-  'explorer',
-  'taskmgr',
-  'searchhost',
-  'shellexperiencehost',
-  'startmenuexperiencehost',
-  'lockapp',
-  'dwm',
-  'finder',
-  'system settings',
-  'system preferences',
-  'loginwindow',
-]);
-
-let focusShieldState = {
-  active: false,
-  enabled: false,
-  strictMode: false,
-  blockedApps: [],
-  remainingMs: 0,
-  endsAt: 0,
-  boundTaskTitle: null,
-  lastBlockedApp: null,
-};
-
-function normalizeDesktopAppToken(name) {
-  if (!name || typeof name !== 'string') return '';
-  return name.trim().toLowerCase().replace(/\.exe$/i, '');
-}
-
-function isProtectedDesktopApp(name) {
-  const token = normalizeDesktopAppToken(name);
-  return !token || DESKTOP_PROTECTED_APPS.has(token);
-}
+let lastShieldRaiseAt = 0;
+let activeShieldAppName = '';
+let activeShieldStrictMode = false;
 
 function showAndFocusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
-  mainWindow.focus();
+  try {
+    mainWindow.setAlwaysOnTop(true, 'floating');
+    mainWindow.focus();
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setAlwaysOnTop(false);
+      }
+    }, 350);
+  } catch {
+    mainWindow.focus();
+  }
 }
 
 function refreshTrayMenu() {
@@ -131,40 +119,176 @@ function createSystemTray() {
   }
 }
 
-function queryForegroundProcessName() {
-  return new Promise((resolve) => {
-    if (process.platform === 'win32') {
-      const psScript =
-        'Add-Type -TypeDefinition \'using System; using System.Runtime.InteropServices; public class WinFG { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId); }\' -ErrorAction SilentlyContinue; ' +
-        '$h = [WinFG]::GetForegroundWindow(); $pidOut = 0; [void][WinFG]::GetWindowThreadProcessId($h, [ref]$pidOut); ' +
-        'if ($pidOut -gt 0) { (Get-Process -Id $pidOut -ErrorAction SilentlyContinue).ProcessName }';
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
-        { windowsHide: true, timeout: 1200 },
-        (err, stdout) => {
-          if (err || !stdout) return resolve('');
-          resolve(String(stdout).trim());
-        }
-      );
+let focusShieldState = {
+  active: false,
+  enabled: false,
+  strictMode: false,
+  blockedApps: [],
+  remainingMs: 0,
+  endsAt: 0,
+  boundTaskTitle: null,
+  lastBlockedApp: null,
+};
+
+function getCurrentShieldRemainingMs() {
+  if (focusShieldState.endsAt > 0) {
+    return Math.max(0, focusShieldState.endsAt - Date.now());
+  }
+  return Math.max(0, focusShieldState.remainingMs || 0);
+}
+
+function hideDesktopShieldOverlay() {
+  if (desktopShieldTicker) {
+    clearInterval(desktopShieldTicker);
+    desktopShieldTicker = null;
+  }
+  if (shieldWindow && !shieldWindow.isDestroyed()) {
+    try {
+      shieldWindow.hide();
+    } catch {}
+  }
+}
+
+function destroyDesktopShieldOverlay() {
+  hideDesktopShieldOverlay();
+  if (shieldWindow && !shieldWindow.isDestroyed()) {
+    try {
+      shieldWindow.destroy();
+    } catch {}
+  }
+  shieldWindow = null;
+}
+
+function showDesktopShieldOverlay(appName) {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
+  const bounds = display.bounds;
+  activeShieldAppName = appName || activeShieldAppName || 'Blocked app';
+
+  if (!shieldWindow || shieldWindow.isDestroyed()) {
+    shieldWindow = new BrowserWindow({
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      frame: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: true,
+      fullscreen: false,
+      backgroundColor: '#0c0908',
+      webPreferences: {
+        preload: path.join(__dirname, 'shield-preload.cjs'),
+        nodeIntegration: false,
+        contextIsolation: true,
+      },
+    });
+    shieldWindow.on('closed', () => {
+      shieldWindow = null;
+      if (desktopShieldTicker) {
+        clearInterval(desktopShieldTicker);
+        desktopShieldTicker = null;
+      }
+    });
+    const html = buildShieldOverlayHtml({
+      appName: activeShieldAppName,
+      remainingMs: getCurrentShieldRemainingMs(),
+      strictMode: Boolean(focusShieldState.strictMode),
+      boundTaskTitle: focusShieldState.boundTaskTitle,
+    });
+    activeShieldStrictMode = Boolean(focusShieldState.strictMode);
+    shieldWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  } else {
+    shieldWindow.setBounds(bounds);
+    const nextStrict = Boolean(focusShieldState.strictMode);
+    if (nextStrict !== activeShieldStrictMode) {
+      activeShieldStrictMode = nextStrict;
+      const html = buildShieldOverlayHtml({
+        appName: activeShieldAppName,
+        remainingMs: getCurrentShieldRemainingMs(),
+        strictMode: nextStrict,
+        boundTaskTitle: focusShieldState.boundTaskTitle,
+      });
+      shieldWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    } else {
+      shieldWindow.webContents.send('desktop-shield-update', {
+        timer: formatRemainingMmSs(getCurrentShieldRemainingMs()),
+        appName: activeShieldAppName,
+        boundTaskTitle: focusShieldState.boundTaskTitle || '',
+      });
+    }
+  }
+
+  try {
+    shieldWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch {}
+  shieldWindow.setAlwaysOnTop(true, 'screen-saver');
+  shieldWindow.show();
+  shieldWindow.moveTop();
+  shieldWindow.focus();
+
+  if (desktopShieldTicker) clearInterval(desktopShieldTicker);
+  desktopShieldTicker = setInterval(() => {
+    const rem = getCurrentShieldRemainingMs();
+    if (rem <= 0 && focusShieldState.endsAt > 0) {
+      focusShieldState.active = false;
+      stopDesktopShieldWatcher();
+      refreshTrayMenu();
       return;
     }
-
-    if (process.platform === 'darwin') {
-      execFile(
-        'osascript',
-        ['-e', 'tell application "System Events" to get name of first application process whose frontmost is true'],
-        { timeout: 1000 },
-        (err, stdout) => {
-          if (err || !stdout) return resolve('');
-          resolve(String(stdout).trim());
-        }
-      );
-      return;
+    if (shieldWindow && !shieldWindow.isDestroyed() && shieldWindow.isVisible()) {
+      shieldWindow.webContents.send('desktop-shield-update', {
+        timer: formatRemainingMmSs(rem),
+        appName: activeShieldAppName,
+        boundTaskTitle: focusShieldState.boundTaskTitle || '',
+      });
     }
+  }, 1000);
+}
 
-    resolve('');
-  });
+function handleForegroundCheck(fgProcess, fgTitle) {
+  if (focusShieldState.endsAt && Date.now() >= focusShieldState.endsAt) {
+    focusShieldState.active = false;
+    stopDesktopShieldWatcher();
+    refreshTrayMenu();
+    return;
+  }
+  if (!focusShieldState.active || !focusShieldState.enabled) return;
+
+  const matched = matchesBlockedDesktopApp(focusShieldState.blockedApps, fgProcess, fgTitle);
+  if (!matched) return;
+
+  const displayName = fgProcess && fgProcess.toLowerCase() !== 'applicationframehost'
+    ? fgProcess
+    : (fgTitle || matched);
+  focusShieldState.lastBlockedApp = displayName;
+
+  if (Date.now() - lastShieldRaiseAt > 600) {
+    lastShieldRaiseAt = Date.now();
+    showDesktopShieldOverlay(displayName);
+  }
+
+  if (Date.now() - lastShieldAlertAt > 4000) {
+    lastShieldAlertAt = Date.now();
+    try {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: `${displayName} paused`,
+          body: 'Focus Shield is active until your timer ends.',
+          silent: false,
+        }).show();
+      }
+    } catch {}
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop-shield-blocked', {
+        appName: displayName,
+        timestamp: Date.now(),
+      });
+    }
+  }
 }
 
 function clearDesktopTimerAlert() {
@@ -204,7 +328,12 @@ function stopDesktopShieldWatcher() {
     clearInterval(desktopShieldInterval);
     desktopShieldInterval = null;
   }
+  if (windowsShieldWatcher) {
+    windowsShieldWatcher.stop();
+    windowsShieldWatcher = null;
+  }
   shieldCheckInFlight = false;
+  hideDesktopShieldOverlay();
 }
 
 function reconcileDesktopShieldWatcher() {
@@ -218,6 +347,16 @@ function reconcileDesktopShieldWatcher() {
   }
 
   refreshTrayMenu();
+
+  if (process.platform === 'win32') {
+    if (!windowsShieldWatcher) {
+      windowsShieldWatcher = startWindowsForegroundWatcher((proc, title) => {
+        handleForegroundCheck(proc, title);
+      });
+    }
+    return;
+  }
+
   if (desktopShieldInterval) return;
 
   desktopShieldInterval = setInterval(async () => {
@@ -230,40 +369,20 @@ function reconcileDesktopShieldWatcher() {
     if (shieldCheckInFlight) return;
     shieldCheckInFlight = true;
     try {
-      const fgRaw = await queryForegroundProcessName();
-      const fgToken = normalizeDesktopAppToken(fgRaw);
-      if (fgToken && !isProtectedDesktopApp(fgToken)) {
-        const matched = focusShieldState.blockedApps.find((target) => {
-          const targetToken = normalizeDesktopAppToken(target);
-          return targetToken && (fgToken === targetToken || fgToken.includes(targetToken) || targetToken.includes(fgToken));
-        });
-        if (matched && Date.now() - lastShieldAlertAt > 2500) {
-          lastShieldAlertAt = Date.now();
-          focusShieldState.lastBlockedApp = fgRaw;
-          try {
-            if (Notification.isSupported()) {
-              new Notification({
-                title: `${fgRaw || matched} paused`,
-                body: 'Focus Shield is active until your timer ends.',
-                silent: false,
-              }).show();
-            }
-          } catch {}
-          showAndFocusMainWindow();
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('desktop-shield-blocked', {
-              appName: fgRaw || matched,
-              timestamp: Date.now(),
-            });
-          }
-        }
+      const fg = process.platform === 'darwin'
+        ? await queryMacForeground()
+        : process.platform === 'linux'
+        ? await queryLinuxForeground()
+        : { proc: '', title: '' };
+      if (fg.proc || fg.title) {
+        handleForegroundCheck(fg.proc, fg.title);
       }
     } catch {
       // Non-fatal guard poll error
     } finally {
       shieldCheckInFlight = false;
     }
-  }, 1500);
+  }, 1200);
 }
 
 function getUpdatesDirectory() {
@@ -671,6 +790,24 @@ ipcMain.handle('get-installed-desktop-apps', async () => {
   return { apps };
 });
 
+ipcMain.on('desktop-shield-action', (_event, payload) => {
+  const action = payload && payload.action;
+  if (action === 'return') {
+    hideDesktopShieldOverlay();
+    showAndFocusMainWindow();
+    return;
+  }
+  if (action === 'end' && !focusShieldState.strictMode) {
+    focusShieldState.active = false;
+    stopDesktopShieldWatcher();
+    refreshTrayMenu();
+    showAndFocusMainWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('tray-focus-action', { action: 'end' });
+    }
+  }
+});
+
 ipcMain.handle('get-desktop-focus-status', async () => {
   return {
     active: Boolean(focusShieldState.active && focusShieldState.enabled),
@@ -711,6 +848,7 @@ app.on('will-quit', () => {
 app.on('before-quit', () => {
   clearDesktopTimerAlert();
   stopDesktopShieldWatcher();
+  destroyDesktopShieldOverlay();
   if (localSyncHub) {
     localSyncHub.stop();
     localSyncHub = null;

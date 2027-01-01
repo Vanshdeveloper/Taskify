@@ -318,11 +318,7 @@ const MainLayout: React.FC = () => {
         setActiveTab('scratchpad');
       } else if (e.key === '7') {
         closeStreaks();
-        if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-          openInspector();
-        } else {
-          setActiveTab('settings');
-        }
+        openInspector();
       } else if (e.key === '/') {
         e.preventDefault();
         openSearchModal();

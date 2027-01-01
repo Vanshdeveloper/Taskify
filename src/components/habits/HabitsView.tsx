@@ -19,6 +19,7 @@ import { SPRING_PILL } from '../../utils/motion';
 import { HabitIconRenderer } from './HabitIconRenderer';
 import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
+import { BulkSelectBar } from '../ui/BulkSelectBar';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { HabitAnalyticsSheet } from './HabitAnalyticsSheet';
 import { GlassButton } from '../glassyui/GlassButton';
@@ -33,6 +34,7 @@ export const HabitsView: React.FC = () => {
     decrementHabit,
     toggleHabit,
     deleteHabit,
+    bulkDeleteHabits,
     getHabitStreak,
   } = useAppData();
   const {
@@ -47,6 +49,18 @@ export const HabitsView: React.FC = () => {
   // View state: Bento Cards vs Compact List
   const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
   const [inspectedHabitId, setInspectedHabitId] = useState<string | null>(null);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const toggleSelectId = (id: string) => {
+    feedback.playClick();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const inspectedHabit = useMemo(
     () => (inspectedHabitId ? habits.find((h) => h.id === inspectedHabitId) ?? null : null),
@@ -93,6 +107,22 @@ export const HabitsView: React.FC = () => {
     });
   };
 
+  const handleBatchDeleteHabits = () => {
+    const count = selectedIds.size;
+    if (count === 0) return;
+    requestDelete({
+      title: `Delete ${count} Habit${count > 1 ? 's' : ''}?`,
+      message: `Permanently delete ${count} habit${count > 1 ? 's' : ''} and their logs? This cannot be undone.`,
+      confirmText: `Delete ${count}`,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        await bulkDeleteHabits(Array.from(selectedIds));
+        setSelectedIds(new Set());
+        setIsSelectMode(false);
+      },
+    });
+  };
+
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full pb-28 sm:pb-20 md:pb-12 select-none relative z-10">
       {/* 1. Standardized Section Header */}
@@ -100,15 +130,36 @@ export const HabitsView: React.FC = () => {
         title="Habits"
         subtitle="Daily habits and streaks."
         actions={
-          <GlassButton
-            size="sm"
-            variant="prominent"
-            onClick={openHabitModal}
-            className="h-9 px-4 rounded-full"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>New Habit</span>
-          </GlassButton>
+          <div className="flex items-center gap-2">
+            {filteredHabits.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  feedback.playClick();
+                  setIsSelectMode((prev) => {
+                    if (prev) setSelectedIds(new Set());
+                    return !prev;
+                  });
+                }}
+                className={`h-9 px-3.5 rounded-full text-xs font-semibold border transition-colors pressable cursor-pointer ${
+                  isSelectMode
+                    ? 'bg-white/15 text-white border-white/25'
+                    : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                }`}
+              >
+                {isSelectMode ? 'Done' : 'Select'}
+              </button>
+            )}
+            <GlassButton
+              size="sm"
+              variant="prominent"
+              onClick={openHabitModal}
+              className="h-9 px-4 rounded-full"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>New Habit</span>
+            </GlassButton>
+          </div>
         }
       />
 
@@ -254,6 +305,20 @@ export const HabitsView: React.FC = () => {
         </div>
       </div>
 
+      <BulkSelectBar
+        visible={isSelectMode}
+        selectedCount={selectedIds.size}
+        totalCount={filteredHabits.length}
+        onToggleSelectAll={() => {
+          if (selectedIds.size === filteredHabits.length) {
+            setSelectedIds(new Set());
+          } else {
+            setSelectedIds(new Set(filteredHabits.map((h) => h.id)));
+          }
+        }}
+        onDeleteSelected={handleBatchDeleteHabits}
+      />
+
       {/* 4. Habit Items */}
       {filteredHabits.length === 0 ? (
         <div className="solid-card py-16 px-4 text-center flex flex-col items-center justify-center">
@@ -275,6 +340,7 @@ export const HabitsView: React.FC = () => {
             const todayLog = todayLogByHabitMap.get(habit.id);
             const count = todayLog?.currentCount ?? 0;
             const isCompleted = todayLog?.completed ?? false;
+            const isChecked = selectedIds.has(habit.id);
             const streak = getHabitStreak(habit.id);
             const progressPct = Math.min(100, Math.round((count / Math.max(1, habit.targetCount)) * 100));
             const accentColor = habit.color || 'var(--accent-primary)';
@@ -283,11 +349,19 @@ export const HabitsView: React.FC = () => {
               <div
                 key={habit.id}
                 onClick={() => {
-                  feedback.playClick();
-                  setInspectedHabitId(habit.id);
+                  if (isSelectMode) {
+                    toggleSelectId(habit.id);
+                  } else {
+                    feedback.playClick();
+                    setInspectedHabitId(habit.id);
+                  }
                 }}
                 className={`solid-card p-4 sm:p-5 flex flex-col justify-between gap-3.5 rounded-2xl sm:rounded-3xl border transition-colors duration-200 relative overflow-hidden cursor-pointer ${
-                  isCompleted ? 'border-emerald-500/35 ring-1 ring-emerald-500/20' : 'hover:border-white/20'
+                  isSelectMode && isChecked
+                    ? 'border-rose-500/45 ring-1 ring-rose-500/30'
+                    : isCompleted
+                    ? 'border-emerald-500/35 ring-1 ring-emerald-500/20'
+                    : 'hover:border-white/20'
                 }`}
                 style={{
                   backgroundColor: 'var(--bg-card)',
@@ -296,6 +370,17 @@ export const HabitsView: React.FC = () => {
                   {/* Top Row: Habit Icon Badge, Title, Badges & Discreet Delete */}
                   <div className="flex items-start justify-between gap-3 min-w-0">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {isSelectMode && (
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            isChecked
+                              ? 'bg-rose-500 border-rose-400 text-white'
+                              : 'border-white/25 bg-black/30 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                      )}
                       {/* Colored Habit Icon Token */}
                       <div
                         className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 border"
@@ -324,10 +409,14 @@ export const HabitsView: React.FC = () => {
                           <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/6 capitalize">
                             {habit.timeOfDay}
                           </span>
-                          {habit.reminderEnabled && habit.reminderTimes && habit.reminderTimes.length > 0 && (
+                          {habit.reminderEnabled && (
                             <span className="flex items-center gap-0.5 text-amber-400 font-bold px-1.5 py-0.5 rounded-md bg-amber-400/10 border border-amber-400/20">
                               <Bell className="w-2.5 h-2.5" />
-                              {habit.reminderTimes.length}x
+                              {habit.reminderMode === 'random'
+                                ? 'Random'
+                                : habit.reminderMode === 'interval'
+                                ? `Every ${habit.reminderIntervalHours || 2}h`
+                                : `${habit.reminderTimes?.length || 1}x`}
                             </span>
                           )}
                         </div>
@@ -462,6 +551,7 @@ export const HabitsView: React.FC = () => {
             const todayLog = todayLogByHabitMap.get(habit.id);
             const count = todayLog?.currentCount ?? 0;
             const isCompleted = todayLog?.completed ?? false;
+            const isChecked = selectedIds.has(habit.id);
             const streak = getHabitStreak(habit.id);
             const habitPct = Math.min(100, Math.round((count / Math.max(1, habit.targetCount)) * 100));
 
@@ -469,20 +559,39 @@ export const HabitsView: React.FC = () => {
               <div
                 key={habit.id}
                 onClick={() => {
-                  feedback.playClick();
-                  setInspectedHabitId(habit.id);
+                  if (isSelectMode) {
+                    toggleSelectId(habit.id);
+                  } else {
+                    feedback.playClick();
+                    setInspectedHabitId(habit.id);
+                  }
                 }}
                 className={`solid-card p-4 sm:p-4.5 rounded-2xl border transition-colors flex flex-col gap-3 cursor-pointer hover:border-white/20 ${
-                  isCompleted ? 'border-emerald-500/30' : ''
+                  isSelectMode && isChecked
+                    ? 'border-rose-500/45 ring-1 ring-rose-500/30'
+                    : isCompleted
+                    ? 'border-emerald-500/30'
+                    : ''
                 }`}
                 style={{
                   backgroundColor: 'var(--bg-card)',
-                  borderColor: isCompleted ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-card)',
+                  borderColor: isSelectMode && isChecked ? undefined : isCompleted ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-card)',
                 }}
               >
                 {/* Top Row: Circular Progress Ring, Title & Badges, Streak & Delete */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    {isSelectMode && (
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          isChecked
+                            ? 'bg-rose-500 border-rose-400 text-white'
+                            : 'border-white/25 bg-black/30 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -547,10 +656,14 @@ export const HabitsView: React.FC = () => {
                         <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/6 capitalize">
                           {habit.timeOfDay}
                         </span>
-                        {habit.reminderEnabled && habit.reminderTimes && habit.reminderTimes.length > 0 && (
+                        {habit.reminderEnabled && (
                           <span className="flex items-center gap-1 text-amber-400 font-bold bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">
                             <Bell className="w-2.5 h-2.5" />
-                            {habit.reminderTimes.length}x/day
+                            {habit.reminderMode === 'random'
+                              ? 'Random'
+                              : habit.reminderMode === 'interval'
+                              ? `Every ${habit.reminderIntervalHours || 2}h`
+                              : `${habit.reminderTimes?.length || 1}x/day`}
                           </span>
                         )}
                       </div>

@@ -27,10 +27,12 @@ import { SPRING_PILL } from '../../utils/motion';
 import { getCategoryTheme } from '../../utils/category';
 import { getRandomDeletePrompt } from '../../utils/genz';
 import { SectionHeader } from '../ui/SectionHeader';
+import { BulkSelectBar } from '../ui/BulkSelectBar';
 import { NumberTicker } from '../ui/smooth/NumberTicker';
 import { FloatInput } from '../ui/smooth/FloatInput';
 import { GlassButton } from '../glassyui/GlassButton';
 import { detectGlassyHardwareTier } from '../glassyui/GlassSurface';
+import { feedback } from '../../utils/feedback';
 import {
   sortTasks,
   SORT_OPTIONS,
@@ -47,6 +49,7 @@ export const TasksView: React.FC = () => {
     addTask,
     toggleTask,
     deleteTask,
+    bulkDeleteTasks,
     duplicateTask,
   } = useAppData();
   const {
@@ -70,6 +73,18 @@ export const TasksView: React.FC = () => {
 
   // View state: Cards Grid, Compact List, or Schedule Timeline
   const [viewMode, setViewMode] = useState<'cards' | 'compact' | 'schedule'>('cards');
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const toggleSelectId = (id: string) => {
+    feedback.playClick();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   // Filters
   const [filterTab, setFilterTab] = useState<'all' | 'today' | 'upcoming' | 'priority' | 'completed'>('all');
@@ -177,6 +192,22 @@ export const TasksView: React.FC = () => {
     });
   };
 
+  const handleBatchDeleteTasks = () => {
+    const count = selectedIds.size;
+    if (count === 0) return;
+    requestDelete({
+      title: `Delete ${count} Task${count > 1 ? 's' : ''}?`,
+      message: `Permanently delete ${count} task${count > 1 ? 's' : ''}? This cannot be undone.`,
+      confirmText: `Delete ${count}`,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        await bulkDeleteTasks(Array.from(selectedIds));
+        setSelectedIds(new Set());
+        setIsSelectMode(false);
+      },
+    });
+  };
+
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto w-full pb-28 sm:pb-20 md:pb-12 select-none relative z-10">
       {/* 1. Standardized Section Header */}
@@ -184,15 +215,36 @@ export const TasksView: React.FC = () => {
         title="Tasks"
         subtitle="Tasks and due dates."
         actions={
-          <GlassButton
-            size="sm"
-            variant="prominent"
-            onClick={openTaskModal}
-            className="h-9 px-4 rounded-full"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>New Task</span>
-          </GlassButton>
+          <div className="flex items-center gap-2">
+            {viewMode !== 'schedule' && sortedTasks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  feedback.playClick();
+                  setIsSelectMode((prev) => {
+                    if (prev) setSelectedIds(new Set());
+                    return !prev;
+                  });
+                }}
+                className={`h-9 px-3.5 rounded-full text-xs font-semibold border transition-colors pressable cursor-pointer ${
+                  isSelectMode
+                    ? 'bg-white/15 text-white border-white/25'
+                    : 'bg-white/[0.04] text-zinc-300 border-white/10 hover:text-white'
+                }`}
+              >
+                {isSelectMode ? 'Done' : 'Select'}
+              </button>
+            )}
+            <GlassButton
+              size="sm"
+              variant="prominent"
+              onClick={openTaskModal}
+              className="h-9 px-4 rounded-full"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>New Task</span>
+            </GlassButton>
+          </div>
         }
       />
 
@@ -417,7 +469,11 @@ export const TasksView: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setViewMode('schedule')}
+                onClick={() => {
+                  setViewMode('schedule');
+                  setIsSelectMode(false);
+                  setSelectedIds(new Set());
+                }}
                 className={`relative w-7 h-7 rounded-lg flex items-center justify-center pressable transition-colors ${
                   viewMode === 'schedule' ? '' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
@@ -440,9 +496,25 @@ export const TasksView: React.FC = () => {
       </div>
 
       {/* Quick Add Floating Input */}
-      <FloatInput
-        placeholder="Add a task..."
-        onSubmit={handleQuickAdd}
+      {!isSelectMode && (
+        <FloatInput
+          placeholder="Add a task..."
+          onSubmit={handleQuickAdd}
+        />
+      )}
+
+      <BulkSelectBar
+        visible={isSelectMode && viewMode !== 'schedule'}
+        selectedCount={selectedIds.size}
+        totalCount={sortedTasks.length}
+        onToggleSelectAll={() => {
+          if (selectedIds.size === sortedTasks.length) {
+            setSelectedIds(new Set());
+          } else {
+            setSelectedIds(new Set(sortedTasks.map((t) => t.id)));
+          }
+        }}
+        onDeleteSelected={handleBatchDeleteTasks}
       />
 
       {/* 5. Tasks Rendering */}
@@ -481,6 +553,7 @@ export const TasksView: React.FC = () => {
           {sortedTasks.map((task) => {
             const isDone = task.status === 'completed';
             const isFocused = focusedTaskId === task.id;
+            const isChecked = selectedIds.has(task.id);
             const catTheme = getCategoryTheme(task.category);
 
             return (
@@ -488,11 +561,13 @@ export const TasksView: React.FC = () => {
                 key={task.id}
                 id={`task-item-${task.id}`}
                 tabIndex={0}
-                onClick={() => openEditTaskModal(task)}
+                onClick={() => (isSelectMode ? toggleSelectId(task.id) : openEditTaskModal(task))}
                 className={`solid-card p-4 sm:p-5 rounded-2xl sm:rounded-3xl flex flex-col justify-between shadow-xl border relative transition-colors group cursor-pointer ${
-                  isDone ? 'opacity-70' : ''
+                  isDone && !isSelectMode ? 'opacity-70' : ''
                 } ${
-                  isFocused
+                  isSelectMode && isChecked
+                    ? 'border-rose-500/45 ring-1 ring-rose-500/30'
+                    : isFocused
                     ? 'ring-2 ring-white/30 border-white/35 bg-white/[0.04] z-20'
                     : 'hover:border-white/20'
                 }`}
@@ -501,6 +576,17 @@ export const TasksView: React.FC = () => {
                   {/* Top Row: Category Tag, Priority Pip & Actions */}
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      {isSelectMode && (
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            isChecked
+                              ? 'bg-rose-500 border-rose-400 text-white'
+                              : 'border-white/25 bg-black/30 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                      )}
                       <span
                         className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0"
                         style={{
@@ -666,21 +752,35 @@ export const TasksView: React.FC = () => {
           {sortedTasks.map((task) => {
             const isDone = task.status === 'completed';
             const isFocused = focusedTaskId === task.id;
+            const isChecked = selectedIds.has(task.id);
 
             return (
               <div
                 key={task.id}
                 id={`task-item-${task.id}`}
                 tabIndex={0}
-                onClick={() => openEditTaskModal(task)}
+                onClick={() => (isSelectMode ? toggleSelectId(task.id) : openEditTaskModal(task))}
                 className={`p-3.5 sm:p-4 flex items-center justify-between gap-3.5 transition-colors cursor-pointer ${
-                  isFocused
+                  isSelectMode && isChecked
+                    ? 'bg-rose-500/10'
+                    : isFocused
                     ? 'bg-white/[0.06] ring-1 ring-white/25 rounded-xl relative z-10'
                     : 'hover:bg-white/[0.04]'
                 }`}
               >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    {/* Quick Check Trigger */}
+                    {isSelectMode ? (
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          isChecked
+                            ? 'bg-rose-500 border-rose-400 text-white'
+                            : 'border-white/25 bg-black/30 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    ) : (
+                    /* Quick Check Trigger */
                     <button
                       type="button"
                       onClick={(e) => {
@@ -701,6 +801,7 @@ export const TasksView: React.FC = () => {
                     >
                       <Check className="w-3 h-3 stroke-[3]" />
                     </button>
+                    )}
 
                     <div className="flex flex-col min-w-0 pr-2">
                       <span

@@ -1199,12 +1199,10 @@ test('TASK-100: Notes Black Color & Autosave, Haptic Slider & Streak Heatmap Pop
   assert.ok(financeCode.includes('Monthly Spend Budget'), 'Finance view must feature clean monthly spend budget');
   assert.equal(financeCode.includes('PiggyBank'), false, 'FinanceView must be zero-bloat');
 
-  // 3. Haptic Intensity Engine & Settings Slider
-  assert.ok(feedbackCode.includes('setHapticIntensity'), 'Feedback engine must support dynamic haptic intensity');
-  assert.ok(feedbackCode.includes('Math.round(25 + (this.hapticIntensity / 100) * 75)'), 'Vibration pulse must scale up to 100ms for perceptible tactile feedback');
-  assert.ok(settingsCode.includes('Vibration Strength'), 'SettingsView must render Vibration Strength control');
-  assert.ok(settingsCode.includes('type="range"') && settingsCode.includes('max="100"'), 'SettingsView must render range slider for haptic vibration');
-  assert.ok(inspectorCode.includes('Vibration Strength'), 'SlideOverInspector must render Vibration Strength control');
+  // 3. Vibration removed completely; click sound styles remain in feedback/Settings
+  assert.equal(feedbackCode.includes('setHapticIntensity'), false, 'Vibration intensity must be removed');
+  assert.equal(settingsCode.includes('Vibration Strength'), false, 'SettingsView must not render Vibration Strength control');
+  assert.equal(inspectorCode.includes('Vibration Strength'), false, 'SlideOverInspector must not render Vibration Strength control');
 
   // 4. Streak Heatmap Interactive Popover
   assert.ok(heatmapCode.includes('selectedDayMetrics'), 'StreakHeatmap must compute metrics for clicked tile');
@@ -1437,8 +1435,8 @@ test('TASK-112: Notes Undo/Redo Engine, Settings Logo & Surface Pruning, Monogra
   assert.equal(settingsCode.includes('Material Translucency'), false, 'SettingsView must not contain Material Translucency');
   assert.equal(inspectorCode.includes('Surface Material'), false, 'SlideOverInspector must not contain Surface Material');
 
-  // 6. Direct Hardware Vibration via Capacitor Haptics.vibrate
-  assert.ok(feedbackCode.includes('Haptics.vibrate({ duration: pulseMs })'), 'Feedback engine must invoke Haptics.vibrate with duration pulseMs');
+  // 6. Haptic vibration removed completely
+  assert.equal(feedbackCode.includes('Haptics.vibrate'), false, 'Feedback engine must not invoke hardware vibration');
 });
 
 test('TASK-113: Software Updates Star Pruning, Checklist Plus Sizing & Mobile Touch Tab Swipe Contract', () => {
@@ -1800,9 +1798,10 @@ test('TASK-127 Slice 4: Data Sanitization, Timer Cleanup, Electron Safety & Reac
   assert.ok(dashCode.includes('useFocusTimer()'), 'ExecutiveDashboardView must subscribe reactively to focus timer state');
   assert.equal(dashCode.includes('9:00 AM to 11:30 AM'), false, 'ExecutiveDashboardView must not hardcode fake peak focus window');
 
-  // 4. Non-blocking reset modal + throttled slider writes + Electron path safety
+  // 4. Non-blocking reset modal + Electron path safety (haptic sliders removed)
   assert.equal(settingsCode.includes('window.confirm('), false, 'SettingsView must use custom ConfirmDeleteModal instead of window.confirm');
-  assert.ok(settingsCode.includes('localHapticIntensity') && inspectorCode.includes('localHapticIntensity'), 'Haptic sliders must buffer drag updates');
+  assert.equal(settingsCode.includes('localHapticIntensity'), false);
+  assert.equal(inspectorCode.includes('localHapticIntensity'), false);
   assert.ok(electronMainCode.includes('path.basename(') && electronMainCode.includes('redirectsLeft'), 'Electron updater must sanitize filenames and bound redirects');
 });
 
@@ -2742,18 +2741,9 @@ test('TASK-139 Step 3: Native Android haptics route cleanly with VibrationAttrib
     'utf-8'
   );
 
-  assert.ok(
-    feedbackTs.includes('TaskifyNativeWidget.triggerHaptic') &&
-      !feedbackTs.includes('Haptics.impact(') &&
-      feedbackTs.includes('Haptics.vibrate({ duration: pulseMs })')
-  );
-  assert.ok(
-    pluginJava.includes('public void triggerHaptic(') &&
-      pluginJava.includes('VibrationAttributes.USAGE_UNKNOWN') &&
-      pluginJava.includes('VibrationEffect.DEFAULT_AMPLITUDE') &&
-      pluginJava.includes('VibratorManager') &&
-      pluginJava.includes('performHapticFeedback')
-  );
+  assert.equal(feedbackTs.includes('triggerHaptic'), false);
+  assert.equal(feedbackTs.includes('Haptics.vibrate'), false);
+  assert.equal(pluginJava.includes('public void triggerHaptic('), false);
 });
 
 test('TASK-139 Step 4: Customized ongoing Android notification renders live Chronometer countdown timer', () => {
@@ -3016,11 +3006,9 @@ test('TASK-155: Zero-reload tab switching, origin-aware GPU dock pill, low-end s
   assert.ok(appCode.includes("contain: 'layout paint style'"));
   assert.ok(pomodoroCode.includes("initial={{ y: '100%' }}") && pomodoroCode.includes("contain: 'layout paint style'"));
 
-  // 4. Native Android haptic routing (USAGE_UNKNOWN bypasses silent OEM touch-feedback kills, KEYBOARD_TAP fallback, in_call guard, strong motor floor)
-  assert.ok(pluginJava.includes('VibrationAttributes.USAGE_UNKNOWN'));
-  assert.ok(pluginJava.includes('HapticFeedbackConstants.KEYBOARD_TAP'));
-  assert.ok(pluginJava.includes('"in_call"') && pluginJava.includes('Math.max(140'));
-  assert.ok(feedbackTs.includes("result.reason !== 'in_call'") && feedbackTs.includes('Haptics.vibrate({ duration: pulseMs })'));
+  // 4. Haptic vibration completely removed across native & JS
+  assert.equal(pluginJava.includes('triggerHaptic'), false);
+  assert.equal(feedbackTs.includes('Haptics.vibrate'), false);
 });
 
 test('TASK-156: Background timer completion alerts, real Focus & paused-apps telemetry, and professional analytics', async () => {
@@ -3617,10 +3605,7 @@ test('TASK-164: Portaled time picker, PairingSheet CustomSelect, auto-dim bug fi
       !qsBlock.includes('Executors.newSingleThreadExecutor()'),
     'requestAddQuickSettingsTile must use Activity main executor and report exact OS error codes'
   );
-  assert.ok(
-    plugin.includes('VibrationAttributes.USAGE_UNKNOWN') && plugin.includes('FLAG_IGNORE_GLOBAL_SETTING'),
-    'triggerHaptic must bypass silent USAGE_TOUCH suppression for explicit in-app haptics'
-  );
+  assert.equal(plugin.includes('triggerHaptic'), false, 'Haptic vibration must be completely removed');
   assert.ok(
     plugin.includes('public void setAppIconTheme(') && plugin.includes('PackageManager.DONT_KILL_APP'),
     'TaskifyNativeWidgetPlugin must safely swap launcher icon aliases without killing the app'
@@ -3727,4 +3712,203 @@ test('TASK-174: Electron main.cjs required scripts are packaged in package.json 
       `${relPath} must be included in package.json build.files so packaged desktop apps do not crash on launch`
     );
   }
+});
+
+test('TASK-177: Desktop Focus Shield matching, aliases, UWP titles, XSS safety, and overlay wiring', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const shield = require(path.resolve('electron/desktop-shield.cjs'));
+
+  // Alias matching (Start Menu display names -> real process names)
+  assert.equal(shield.matchesBlockedDesktopApp(['Microsoft Edge'], 'msedge', 'New Tab'), 'Microsoft Edge');
+  assert.equal(shield.matchesBlockedDesktopApp(['Google Chrome'], 'chrome', 'YouTube'), 'Google Chrome');
+  assert.equal(shield.matchesBlockedDesktopApp(['Visual Studio Code'], 'Code', 'index.ts'), 'Visual Studio Code');
+  // Windows UWP/Store app hosted inside ApplicationFrameHost.exe matched via title
+  assert.equal(shield.matchesBlockedDesktopApp(['Instagram'], 'ApplicationFrameHost', 'Instagram'), 'Instagram');
+  // Never blocks Taskify or core OS shells
+  assert.equal(shield.matchesBlockedDesktopApp(['Instagram', 'Taskify'], 'Taskify', 'Instagram task'), null);
+  assert.equal(shield.matchesBlockedDesktopApp(['explorer'], 'explorer', 'Desktop'), null);
+  // Shield HTML escapes untrusted titles and respects strict mode
+  const htmlStrict = shield.buildShieldOverlayHtml({
+    appName: '<img src=x>',
+    remainingMs: 90_000,
+    strictMode: true,
+    boundTaskTitle: 'Ship <now>',
+  });
+  assert.ok(htmlStrict.includes('&lt;img src=x&gt;'));
+  assert.ok(htmlStrict.includes('01:30'));
+  assert.ok(htmlStrict.includes('Strict mode is on'));
+  assert.ok(!htmlStrict.includes('End session'));
+  const htmlNormal = shield.buildShieldOverlayHtml({
+    appName: 'Discord',
+    remainingMs: 120_000,
+    strictMode: false,
+    boundTaskTitle: '',
+  });
+  assert.ok(htmlNormal.includes('End session'));
+});
+
+test('TASK-178: Visit-adaptive personalized notifications & 4 tone archetypes', async () => {
+  const smart = await loadBundledTsModule('src/utils/smartNotifications.ts');
+
+  // Quiet hours guard (21:30 - 07:30)
+  assert.equal(smart.isQuietHour(22, 0), true);
+  assert.equal(smart.isQuietHour(6, 45), true);
+  assert.equal(smart.isQuietHour(21, 29), false);
+  assert.equal(smart.isQuietHour(7, 30), false);
+
+  // Adaptive daily cap scales with visit frequency
+  const light = { hourlyVisits: new Array(24).fill(0), recentVisitDates: { '2027-01-01': 1 }, lastVisitAt: 0, totalVisits: 1 };
+  const regular = { hourlyVisits: new Array(24).fill(0), recentVisitDates: { '2027-01-01': 3 }, lastVisitAt: 0, totalVisits: 3 };
+  const frequent = { hourlyVisits: new Array(24).fill(0), recentVisitDates: { '2027-01-01': 8 }, lastVisitAt: 0, totalVisits: 8 };
+  frequent.hourlyVisits[11] = 3;
+  frequent.hourlyVisits[14] = 4;
+  frequent.hourlyVisits[17] = 2;
+  frequent.hourlyVisits[23] = 99; // quiet hour must be ignored
+  assert.equal(smart.getAdaptiveDailyNudgeCap(light), 1);
+  assert.equal(smart.getAdaptiveDailyNudgeCap(regular), 2);
+  assert.equal(smart.getAdaptiveDailyNudgeCap(frequent), 3);
+
+  const peaks = smart.getPeakVisitNudgeTimes(frequent, ['09:30', '20:00']);
+  assert.equal(peaks.length, 3);
+  assert.ok(peaks.includes('14:15') && peaks.includes('17:15'));
+  assert.ok(!peaks.includes('23:15'), 'Quiet hour peak must never be scheduled');
+
+  const baseCtx = {
+    userName: 'Vansh',
+    tasks: [{ id: 't1', title: 'Ship v2', status: 'todo', priority: 'high', dueDate: '2027-01-01', category: 'Work' }],
+    habits: [{ id: 'h1', name: 'Read', targetCount: 1, unit: 'session', timeOfDay: 'evening' }],
+    habitLogs: [],
+    todayStr: '2027-01-01',
+    localHour: 19,
+    streakCount: 5,
+    nowMs: Date.now(),
+  };
+
+  for (const style of ['executive', 'coach', 'playful', 'explorer']) {
+    const streak = smart.generateSmartNotification({ ...baseCtx, style });
+    assert.equal(streak.kind, 'streak_saver');
+    assert.ok(streak.title.length > 0 && streak.body.length > 0);
+  }
+
+  const comeback = smart.generateSmartNotification({
+    ...baseCtx,
+    style: 'coach',
+    lastVisitAt: baseCtx.nowMs - 30 * 3_600_000,
+  });
+  assert.equal(comeback.kind, 'comeback_nudge');
+
+  const budget = smart.generateSmartNotification({
+    ...baseCtx,
+    style: 'playful',
+    safeToSpendRemaining: 0,
+    currencySymbol: '₹',
+  });
+  assert.equal(budget.kind, 'budget_guard');
+
+  const overdue = smart.generateSmartNotification({
+    ...baseCtx,
+    localHour: 11,
+    streakCount: 0,
+    tasks: [{ id: 't1', title: 'Pay rent', status: 'todo', priority: 'urgent', dueDate: '2026-12-30', category: 'Finance' }],
+  });
+  assert.equal(overdue.kind, 'overdue_rescue');
+});
+
+test('TASK-179: Mass deletion for Tasks and Habits matches Notes multi-select contract', () => {
+  const appCtx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const tasksView = fs.readFileSync(path.resolve('src/components/tasks/TasksView.tsx'), 'utf-8');
+  const habitsView = fs.readFileSync(path.resolve('src/components/habits/HabitsView.tsx'), 'utf-8');
+  const bar = fs.readFileSync(path.resolve('src/components/ui/BulkSelectBar.tsx'), 'utf-8');
+
+  assert.ok(appCtx.includes('bulkDeleteTasks') && appCtx.includes('bulkDeleteHabits'));
+  assert.ok(tasksView.includes('BulkSelectBar') && tasksView.includes('bulkDeleteTasks') && tasksView.includes('isSelectMode'));
+  assert.ok(habitsView.includes('BulkSelectBar') && habitsView.includes('bulkDeleteHabits') && habitsView.includes('isSelectMode'));
+  assert.ok(bar.includes('Select All') && bar.includes('Deselect All') && bar.includes('createPortal'));
+});
+
+test('TASK-183: Haptic vibration completely removed across web, native Java, manifest, and UI', () => {
+  const pluginJava = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyNativeWidgetPlugin.java'),
+    'utf-8'
+  );
+  const manifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf-8');
+  const liveNotif = fs.readFileSync(
+    path.resolve('android/app/src/main/java/com/taskify/app/TaskifyLiveTimerNotification.java'),
+    'utf-8'
+  );
+  const feedbackTs = fs.readFileSync(path.resolve('src/utils/feedback.ts'), 'utf-8');
+  const settings = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const inspector = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+
+  assert.equal(pluginJava.includes('triggerHaptic'), false);
+  assert.equal(pluginJava.includes('Vibrator'), false);
+  assert.equal(manifest.includes('android.permission.VIBRATE'), false);
+  assert.equal(liveNotif.includes('enableVibration(true)'), false);
+  assert.equal(liveNotif.includes('.setVibrate('), false);
+  assert.equal(feedbackTs.includes('navigator.vibrate'), false);
+  assert.equal(feedbackTs.includes('@capacitor/haptics'), false);
+  assert.equal(settings.includes('Haptic vibration'), false);
+  assert.equal(settings.includes('Vibration Strength'), false);
+  assert.equal(inspector.includes('Haptic Vibration'), false);
+  assert.equal(inspector.includes('Vibration Strength'), false);
+});
+
+test('TASK-185: Daily briefings & smart nudge settings hydrate cleanly from Dexie in AppContext', () => {
+  const appCtx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf-8');
+  const keys = [
+    'dailyBriefingEnabled',
+    'smartNudgesEnabled',
+    'notificationStyle',
+    'morningBriefingTime',
+    'eveningBriefingTime',
+    'userTimeZone',
+    'appAesthetic',
+  ];
+
+  for (const key of keys) {
+    assert.ok(appCtx.includes(`${key}: map.${key} ?? DEFAULT_SETTINGS.${key}`), `settings useMemo must hydrate ${key}`);
+    assert.ok(new RegExp(`^\\s*${key}:\\s+`, 'm').test(appCtx), `DEFAULT_SETTINGS must define ${key}`);
+  }
+});
+
+test('TASK-181: Habit random time, hourly intervals (q1h-q4h), and recurring-until-checked-off resolution', async () => {
+  const reminder = await loadBundledTsModule('src/utils/reminder.ts');
+
+  const mTime = reminder.generateRandomHabitTime('morning', () => 0.5);
+  assert.ok(/^09:/.test(mTime), `Expected morning random time around 09:xx, got ${mTime}`);
+  const eTime = reminder.generateRandomHabitTime('evening', () => 0.99);
+  assert.ok(eTime <= '21:15', `Evening random time must stay before quiet hours, got ${eTime}`);
+
+  const q2h = reminder.generateIntervalReminderTimes(2, '09:00');
+  assert.deepEqual(q2h, ['09:00', '11:00', '13:00', '15:00', '17:00', '19:00', '21:00']);
+
+  const q1h = reminder.generateIntervalReminderTimes(1, '18:00');
+  assert.deepEqual(q1h, ['18:00', '19:00', '20:00', '21:00']);
+
+  const randDay1 = reminder.resolveHabitReminderTimes(
+    { id: 'h-rand', name: 'Stretch', reminderEnabled: true, reminderMode: 'random', timeOfDay: 'anytime', targetCount: 1, unit: 'times', category: 'Health', frequency: 'daily', color: '#f26a36', icon: 'target', createdAt: 1 },
+    '2027-01-01'
+  );
+  const randDay2 = reminder.resolveHabitReminderTimes(
+    { id: 'h-rand', name: 'Stretch', reminderEnabled: true, reminderMode: 'random', timeOfDay: 'anytime', targetCount: 1, unit: 'times', category: 'Health', frequency: 'daily', color: '#f26a36', icon: 'target', createdAt: 1 },
+    '2027-01-02'
+  );
+  assert.ok(randDay1.length >= 1 && randDay2.length >= 1);
+  assert.notEqual(randDay1[0], randDay2[0], 'Random mode should pick a fresh time across days');
+});
+
+test('TASK-182: Single-letter and retro logo marks exist in BrandLogo/favicon with Settings App Logo section removed', () => {
+  const brandLogo = fs.readFileSync(path.resolve('src/components/ui/BrandLogo.tsx'), 'utf-8');
+  const favicon = fs.readFileSync(path.resolve('src/utils/favicon.ts'), 'utf-8');
+  const inspector = fs.readFileSync(path.resolve('src/components/layout/SlideOverInspector.tsx'), 'utf-8');
+  const settings = fs.readFileSync(path.resolve('src/components/settings/SettingsView.tsx'), 'utf-8');
+  const newLogos = ['letter-t', 'letter-serif', 'retro-stamp', 'retro-pixel', 'retro-crt', 'retro-keycap'];
+
+  for (const id of newLogos) {
+    assert.ok(brandLogo.includes(`'${id}'`), `BrandLogo.tsx missing ${id}`);
+    assert.ok(favicon.includes(`'${id}'`), `favicon.ts missing ${id}`);
+  }
+  assert.equal(inspector.includes('App Logo'), false, 'App Logo section must be removed from SlideOverInspector');
+  assert.equal(settings.includes('App Logo'), false, 'App Logo section must be removed from SettingsView');
 });

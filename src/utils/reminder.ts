@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
-import type { ReminderPreset, Task, Habit, HabitLog } from '../types';
+import type { ReminderPreset, Task, Habit, HabitLog, HabitTimeOfDay, NotificationStyle } from '../types';
 import {
   buildBriefingSchedule,
   generateDaypartGreeting,
@@ -10,6 +10,11 @@ import {
   shouldSendDaypartBriefing,
   zonedWallClockToDate,
 } from './daypartGreetings';
+import {
+  generateSmartNotification,
+  getPeakVisitNudgeTimes,
+  loadVisitProfile,
+} from './smartNotifications';
 import { focusTimerStore } from './focusTimer';
 import { syncNativeTimer } from './widgetSync';
 
@@ -31,6 +36,86 @@ export function generateDefaultReminderTimes(count: number): string[] {
     default:
       return ['08:00', '11:00', '14:00', '17:00', '20:00'];
   }
+}
+
+/**
+ * Pick a random HH:MM reminder inside the habit's active daytime window.
+ * Keeps reminders out of quiet hours (21:30 - 07:00).
+ */
+export function generateRandomHabitTime(
+  timeOfDay: HabitTimeOfDay = 'anytime',
+  rng: () => number = Math.random
+): string {
+  const windows: Record<HabitTimeOfDay, [number, number]> = {
+    morning: [7 * 60, 11 * 60 + 45],
+    afternoon: [12 * 60, 17 * 60 + 45],
+    evening: [18 * 60, 21 * 60 + 15],
+    anytime: [8 * 60, 21 * 60],
+  };
+  const [startMin, endMin] = windows[timeOfDay] || windows.anytime;
+  const span = Math.max(1, endMin - startMin);
+  const picked = startMin + Math.floor(rng() * span);
+  const h = Math.floor(picked / 60) % 24;
+  const m = picked % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Generate recurring HH:MM slots every N hours from startTime through 21:15 (respects quiet hours).
+ */
+export function generateIntervalReminderTimes(
+  intervalHours: number,
+  startTime: string = '09:00',
+  endMinutes: number = 21 * 60 + 15
+): string[] {
+  const stepHours = Math.max(1, Math.min(6, Math.round(intervalHours || 2)));
+  const [hStr, mStr] = (startTime || '09:00').split(':');
+  const startH = Math.max(6, Math.min(20, parseInt(hStr, 10) || 9));
+  const startM = Math.max(0, Math.min(59, parseInt(mStr, 10) || 0));
+  const stepMin = stepHours * 60;
+  const slots: string[] = [];
+
+  for (let mins = startH * 60 + startM; mins <= endMinutes; mins += stepMin) {
+    const h = Math.floor(mins / 60) % 24;
+    const m = mins % 60;
+    slots.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    if (slots.length >= 16) break;
+  }
+  return slots.length ? slots : [startTime || '09:00'];
+}
+
+/**
+ * Resolve today's effective reminder times for a habit across fixed, random, and hourly interval modes.
+ * In random mode, generates a deterministic new time every day from habit.id + todayStr.
+ */
+export function resolveHabitReminderTimes(habit: Habit, todayStr: string): string[] {
+  if (!habit.reminderEnabled) return [];
+
+  if (habit.reminderMode === 'interval') {
+    const interval = habit.reminderIntervalHours && habit.reminderIntervalHours > 0 ? habit.reminderIntervalHours : 2;
+    const start = habit.reminderTimes?.[0] || (habit.timeOfDay === 'afternoon' ? '12:00' : habit.timeOfDay === 'evening' ? '18:00' : '09:00');
+    return generateIntervalReminderTimes(interval, start);
+  }
+
+  if (habit.reminderMode === 'random') {
+    let t = (stringToIntegerId(`${habit.id}:${todayStr}`) + 0x6d2b79f5) | 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    const unitRand = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const seededRng = () => unitRand;
+    // Generate 1 fresh random time per day, plus 1 follow-up 2h later if still unchecked (capped to 21:15)
+    const first = generateRandomHabitTime(habit.timeOfDay, seededRng);
+    const [fh, fm] = first.split(':').map((v) => parseInt(v, 10));
+    const followUpMins = fh * 60 + fm + 120;
+    if (followUpMins <= 21 * 60 + 15) {
+      const sh = Math.floor(followUpMins / 60);
+      const sm = followUpMins % 60;
+      return [first, `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`];
+    }
+    return [first];
+  }
+
+  return habit.reminderTimes && habit.reminderTimes.length > 0 ? habit.reminderTimes : ['09:00'];
 }
 
 /**
@@ -115,7 +200,7 @@ export async function initializeNotificationChannel(): Promise<void> {
       description: 'System reminders for scheduled tasks and daily habits',
       importance: 5, // High importance for heads-up banners
       visibility: 1, // Public on lockscreen
-      vibration: true,
+      vibration: false,
     });
     await LocalNotifications.createChannel({
       id: 'taskify_timer_complete',
@@ -123,7 +208,7 @@ export async function initializeNotificationChannel(): Promise<void> {
       description: 'Audible heads-up alert when a Focus or Break session finishes',
       importance: 5,
       visibility: 1,
-      vibration: true,
+      vibration: false,
     });
   } catch (err) {
     console.warn('[Notification] Failed to create channel:', err);
@@ -165,9 +250,12 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 
 export interface NotificationSyncOptions {
   dailyBriefingEnabled?: boolean;
+  smartNudgesEnabled?: boolean;
+  notificationStyle?: NotificationStyle;
   morningBriefingTime?: string;
   eveningBriefingTime?: string;
   userTimeZone?: string;
+  streakCount?: number;
 }
 
 /**
@@ -270,15 +358,17 @@ export async function syncNativeScheduledReminders(
       });
     });
 
-    // 2. Schedule daily habit reminders (gated against habits already completed today)
+    // 2. Schedule recurring daily/random/interval habit reminders (stopped immediately once checked off today)
     habits.forEach((h) => {
-      if (!h.reminderEnabled || !h.reminderTimes || !h.reminderTimes.length) return;
+      if (!h.reminderEnabled) return;
+      const effectiveTimes = resolveHabitReminderTimes(h, todayStr);
+      if (!effectiveTimes.length) return;
 
       const isCompletedToday = habitLogs.some(
         (l) => l.habitId === h.id && l.date === todayStr && (l.completed || l.currentCount >= h.targetCount)
       );
 
-      h.reminderTimes.forEach((time) => {
+      effectiveTimes.forEach((time) => {
         const [hStr, mStr] = time.split(':');
         const hour = parseInt(hStr, 10);
         const minute = parseInt(mStr, 10);
@@ -374,6 +464,50 @@ export async function syncNativeScheduledReminders(
           },
           autoCancel: true,
           extra: { type: 'daypart', slot: slot.slotId },
+        });
+      });
+    }
+
+    // 4. Adaptive visit-frequency smart nudges (respects quiet hours & avoids briefing collisions)
+    if (options?.smartNudgesEnabled !== false) {
+      const profile = loadVisitProfile();
+      const avoid = [
+        options?.morningBriefingTime || '09:30',
+        options?.eveningBriefingTime || '20:00',
+      ];
+      const peakTimes = getPeakVisitNudgeTimes(profile, avoid);
+      peakTimes.forEach((timeStr, idx) => {
+        const hour = parseInt(timeStr.split(':')[0], 10);
+        const copy = generateSmartNotification({
+          userName,
+          style: options?.notificationStyle || 'executive',
+          tasks,
+          habits,
+          habitLogs,
+          todayStr,
+          localHour: hour,
+          streakCount: options?.streakCount ?? 0,
+          lastVisitAt: profile.lastVisitAt,
+          nowMs,
+          seed: idx + hour,
+        });
+        if (!copy) return;
+        const nextAt = getNextOccurrenceInTimeZone(timeStr, timeZone, new Date(nowMs));
+        notifications.push({
+          id: stringToIntegerId(`smart-nudge-${idx}-${timeStr}`),
+          title: copy.title,
+          body: copy.body,
+          largeBody: copy.body,
+          summaryText: 'Smart Check-in',
+          channelId: 'taskify_reminders',
+          smallIcon: 'ic_stat_taskify',
+          iconColor: '#f26a36',
+          schedule: {
+            at: nextAt,
+            allowWhileIdle: true,
+          },
+          autoCancel: true,
+          extra: { type: 'poke', kind: copy.kind },
         });
       });
     }

@@ -23,7 +23,7 @@ import type {
 } from '../types';
 import type { DeleteConfirmOptions } from '../components/modals/ConfirmDeleteModal';
 import { feedback, triggerCompletionConfetti } from '../utils/feedback';
-import { formatTime12Hour, sendNativeNotification, requestNotificationPermission, syncNativeScheduledReminders } from '../utils/reminder';
+import { formatTime12Hour, sendNativeNotification, requestNotificationPermission, syncNativeScheduledReminders, resolveHabitReminderTimes } from '../utils/reminder';
 import { autodetectCurrency } from '../utils/currency';
 import {
   buildBriefingSchedule,
@@ -33,6 +33,13 @@ import {
   getNowInTimeZone,
   shouldSendDaypartBriefing,
 } from '../utils/daypartGreetings';
+import {
+  generateSmartNotification,
+  getPeakVisitNudgeTimes,
+  isQuietHour,
+  loadVisitProfile,
+  recordAppVisit,
+} from '../utils/smartNotifications';
 import { BUILTIN_TASK_TEMPLATES, duplicateTaskData, createTaskFromTemplateData } from '../utils/taskTemplates';
 import { buildNextRecurringTask } from '../utils/taskRecurrence';
 import { setQuickCapturePrefill } from '../utils/quickCaptureBridge';
@@ -88,6 +95,7 @@ interface AppContextType {
   toggleTask: (id: string, event?: React.MouseEvent, options?: { silent?: boolean }) => Promise<void>;
   updateTask: (id: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
+  bulkDeleteTasks: (ids: string[]) => Promise<void>;
   duplicateTask: (id: string) => Promise<string>;
   createTaskFromTemplate: (templateIdOrData: string | TaskTemplate) => Promise<string>;
   updateTaskSubtasks: (taskId: string, subtasks: Subtask[]) => Promise<void>;
@@ -102,6 +110,7 @@ interface AppContextType {
   decrementHabit: (id: string) => Promise<void>;
   toggleHabit: (id: string, event?: React.MouseEvent) => Promise<void>;
   deleteHabit: (id: string) => Promise<void>;
+  bulkDeleteHabits: (ids: string[]) => Promise<void>;
   getHabitTodayLog: (id: string) => HabitLog | undefined;
   getHabitStreak: (id: string) => number;
   freezeShields: number;
@@ -261,6 +270,7 @@ export type AppDataContextType = Pick<
   | 'toggleTask'
   | 'updateTask'
   | 'deleteTask'
+  | 'bulkDeleteTasks'
   | 'duplicateTask'
   | 'createTaskFromTemplate'
   | 'updateTaskSubtasks'
@@ -272,6 +282,7 @@ export type AppDataContextType = Pick<
   | 'decrementHabit'
   | 'toggleHabit'
   | 'deleteHabit'
+  | 'bulkDeleteHabits'
   | 'getHabitTodayLog'
   | 'getHabitStreak'
   | 'freezeShields'
@@ -316,9 +327,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   appAesthetic: 'text-caps',
   navbarHeight: 'default',
   navbarGlass: 'solid',
-  hapticFeedback: true,
   hapticSound: 'precision',
-  hapticIntensity: 70,
   focusEdgeProgress: typeof window !== 'undefined' ? localStorage.getItem('taskify_pc_edge_progress') !== 'false' : true,
   focusAutoDim: typeof window !== 'undefined' ? localStorage.getItem('taskify_focus_auto_dim') !== 'false' : true,
   focusEdgeRadius: 'auto',
@@ -331,6 +340,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   focusSoundscape: 'off',
   focusSoundscapeVolume: 40,
   dailyBriefingEnabled: true,
+  smartNudgesEnabled: true,
+  notificationStyle: 'executive',
   morningBriefingTime: DEFAULT_MORNING_BRIEFING_TIME,
   eveningBriefingTime: DEFAULT_EVENING_BRIEFING_TIME,
   userTimeZone: 'auto',
@@ -524,9 +535,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       appAesthetic: map.appAesthetic ?? DEFAULT_SETTINGS.appAesthetic,
       navbarHeight: map.navbarHeight ?? DEFAULT_SETTINGS.navbarHeight,
       navbarGlass: map.navbarGlass ?? DEFAULT_SETTINGS.navbarGlass,
-      hapticFeedback: map.hapticFeedback ?? DEFAULT_SETTINGS.hapticFeedback,
       hapticSound: map.hapticSound ?? DEFAULT_SETTINGS.hapticSound,
-      hapticIntensity: map.hapticIntensity !== undefined ? Number(map.hapticIntensity) : (DEFAULT_SETTINGS.hapticIntensity ?? 70),
       focusEdgeProgress: map.focusEdgeProgress ?? DEFAULT_SETTINGS.focusEdgeProgress,
       focusAutoDim: map.focusAutoDim ?? DEFAULT_SETTINGS.focusAutoDim,
       focusEdgeRadius: map.focusEdgeRadius ?? DEFAULT_SETTINGS.focusEdgeRadius,
@@ -539,6 +548,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       focusSoundscape: map.focusSoundscape ?? DEFAULT_SETTINGS.focusSoundscape,
       focusSoundscapeVolume: map.focusSoundscapeVolume !== undefined ? Number(map.focusSoundscapeVolume) : (DEFAULT_SETTINGS.focusSoundscapeVolume ?? 40),
       dailyBriefingEnabled: map.dailyBriefingEnabled ?? DEFAULT_SETTINGS.dailyBriefingEnabled,
+      smartNudgesEnabled: map.smartNudgesEnabled ?? DEFAULT_SETTINGS.smartNudgesEnabled,
+      notificationStyle: map.notificationStyle ?? DEFAULT_SETTINGS.notificationStyle,
       morningBriefingTime: map.morningBriefingTime ?? DEFAULT_SETTINGS.morningBriefingTime,
       eveningBriefingTime: map.eveningBriefingTime ?? DEFAULT_SETTINGS.eveningBriefingTime,
       userTimeZone: map.userTimeZone ?? DEFAULT_SETTINGS.userTimeZone,
@@ -546,12 +557,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [settingsEntries]);
 
-  // Synchronize haptics user preference with the feedback engine
+  // Synchronize click sound preference with the feedback engine
   useEffect(() => {
-    feedback.setHapticsEnabled(settings.hapticFeedback ?? true);
     feedback.setHapticSound(settings.hapticSound ?? 'precision');
-    feedback.setHapticIntensity(settings.hapticIntensity ?? 70);
-  }, [settings.hapticFeedback, settings.hapticSound, settings.hapticIntensity]);
+  }, [settings.hapticSound]);
 
   // Tasks actions
   const addTask = useCallback(async (data: Omit<Task, 'id' | 'createdAt'>): Promise<string> => {
@@ -678,6 +687,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       });
     }
+  }, []);
+
+  const bulkDeleteTasks = useCallback(async (ids: string[]) => {
+    if (!ids.length) return;
+    if (deviceSyncEngine.isPaired()) {
+      const ts = Date.now();
+      const stamp = syncStamp();
+      await db.transaction('rw', db.tasks, async () => {
+        for (const id of ids) {
+          await db.tasks.update(id, { deletedAt: ts, ...stamp });
+        }
+      });
+      for (const id of ids) {
+        void deviceSyncEngine.recordLocalMutation('tasks', id, true);
+      }
+    } else {
+      await db.transaction('rw', db.tasks, async () => {
+        await db.tasks.bulkDelete(ids);
+      });
+    }
+    feedback.playClick();
   }, []);
 
   const duplicateTask = useCallback(async (id: string): Promise<string> => {
@@ -862,6 +892,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       await db.habits.delete(habitId);
       await db.habitLogs.where('habitId').equals(habitId).delete();
+    }
+    feedback.playClick();
+  }, []);
+
+  const bulkDeleteHabits = useCallback(async (habitIds: string[]) => {
+    if (!habitIds.length) return;
+    if (deviceSyncEngine.isPaired()) {
+      const ts = Date.now();
+      const stamp = syncStamp();
+      const deletedLogIds: string[] = [];
+      await db.transaction('rw', db.habits, db.habitLogs, async () => {
+        for (const habitId of habitIds) {
+          await db.habits.update(habitId, { deletedAt: ts, ...stamp });
+          const logs = await db.habitLogs.where('habitId').equals(habitId).toArray();
+          for (const l of logs) {
+            await db.habitLogs.update(l.id, { deletedAt: ts, ...stamp });
+            deletedLogIds.push(l.id);
+          }
+        }
+      });
+      for (const habitId of habitIds) {
+        void deviceSyncEngine.recordLocalMutation('habits', habitId, true);
+      }
+      for (const logId of deletedLogIds) {
+        void deviceSyncEngine.recordLocalMutation('habitLogs', logId, true);
+      }
+    } else {
+      await db.transaction('rw', db.habits, db.habitLogs, async () => {
+        await db.habits.bulkDelete(habitIds);
+        for (const habitId of habitIds) {
+          await db.habitLogs.where('habitId').equals(habitId).delete();
+        }
+      });
     }
     feedback.playClick();
   }, []);
@@ -1537,9 +1600,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       });
 
-      // Check daily habits with reminderTimes
+      // Check daily/random/interval habits — recurring until checked off today
       curHabits.forEach((h) => {
-        if (!h.reminderEnabled || !h.reminderTimes || !h.reminderTimes.length) return;
+        if (!h.reminderEnabled) return;
+        const effectiveTimes = resolveHabitReminderTimes(h, todayStr);
+        if (!effectiveTimes.length) return;
 
         const todayLog = curLogs.find((l) => l.habitId === h.id && l.date === todayStr);
         if (todayLog?.completed || (todayLog && todayLog.currentCount >= h.targetCount)) {
@@ -1547,7 +1612,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        h.reminderTimes.forEach((time) => {
+        effectiveTimes.forEach((time) => {
           const key = `habit-${h.id}-${todayStr}-${time}`;
           if (time === currentHHMM && !firedReminderKeysRef.current.has(key)) {
             firedReminderKeysRef.current.add(key);
@@ -1627,13 +1692,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       }
+
+      // Adaptive visit-frequency smart nudges (respects quiet hours 21:30-07:30)
+      if (curSettings.smartNudgesEnabled !== false && !isQuietHour(zonedNow.hour, zonedNow.minute)) {
+        const profile = loadVisitProfile();
+        const peakTimes = getPeakVisitNudgeTimes(profile, [
+          curSettings.morningBriefingTime || DEFAULT_MORNING_BRIEFING_TIME,
+          curSettings.eveningBriefingTime || DEFAULT_EVENING_BRIEFING_TIME,
+        ]);
+        if (peakTimes.includes(currentHHMM)) {
+          const smartKey = `smart-nudge-${todayStr}-${currentHHMM}`;
+          if (!firedReminderKeysRef.current.has(smartKey)) {
+            firedReminderKeysRef.current.add(smartKey);
+            const completedDates = new Set(curLogs.filter((l) => l.completed).map((l) => l.date));
+            const curStreak = computeCurrentStreak(completedDates, todayStr);
+            const smartCopy = generateSmartNotification({
+              userName: curSettings.userName || 'Alex',
+              style: curSettings.notificationStyle || 'executive',
+              tasks: curTasks,
+              habits: curHabits,
+              habitLogs: curLogs,
+              todayStr,
+              localHour: zonedNow.hour,
+              streakCount: curStreak,
+              lastVisitAt: profile.lastVisitAt,
+            });
+            if (smartCopy) {
+              if (typeof document !== 'undefined' && !document.hidden) {
+                setActiveReminderAlert({
+                  id: smartKey,
+                  type: 'poke',
+                  entityId: smartCopy.kind,
+                  title: smartCopy.title,
+                  subtitle: smartCopy.body,
+                  time: currentHHMM,
+                });
+                feedback.playSuccessChime();
+              } else {
+                sendNativeNotification(smartCopy.title, {
+                  body: smartCopy.body,
+                  tag: smartKey,
+                });
+              }
+            }
+          }
+        }
+      }
     };
 
+    recordAppVisit(latestBackgroundStateRef.current.settings.userTimeZone);
     checkReminders();
     const timer = setInterval(checkReminders, 20000);
 
     const handleVisibility = () => {
       if (!document.hidden) {
+        recordAppVisit(latestBackgroundStateRef.current.settings.userTimeZone);
         checkReminders();
       }
     };
@@ -1650,11 +1763,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isDbReady) return;
     const timer = setTimeout(() => {
+      const todayStr = getNowInTimeZone(settings.userTimeZone).dateKey;
+      const completedDates = new Set(habitLogs.filter((l) => l.completed).map((l) => l.date));
       syncNativeScheduledReminders(tasks, habits, settings.userName, habitLogs, {
         dailyBriefingEnabled: settings.dailyBriefingEnabled,
+        smartNudgesEnabled: settings.smartNudgesEnabled,
+        notificationStyle: settings.notificationStyle,
         morningBriefingTime: settings.morningBriefingTime,
         eveningBriefingTime: settings.eveningBriefingTime,
         userTimeZone: settings.userTimeZone,
+        streakCount: computeCurrentStreak(completedDates, todayStr),
       });
       const timerSnap = focusTimerStore.getSnapshot();
       syncWidgetData({
@@ -1684,6 +1802,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings.monthlyBudget,
     settings.userName,
     settings.dailyBriefingEnabled,
+    settings.smartNudgesEnabled,
+    settings.notificationStyle,
     settings.morningBriefingTime,
     settings.eveningBriefingTime,
     settings.userTimeZone,
@@ -2211,6 +2331,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleTask,
       updateTask,
       deleteTask,
+      bulkDeleteTasks,
       duplicateTask,
       createTaskFromTemplate,
       updateTaskSubtasks,
@@ -2222,6 +2343,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       decrementHabit,
       toggleHabit,
       deleteHabit,
+      bulkDeleteHabits,
       getHabitTodayLog,
       getHabitStreak,
       freezeShields,
@@ -2260,6 +2382,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleTask,
       updateTask,
       deleteTask,
+      bulkDeleteTasks,
       duplicateTask,
       createTaskFromTemplate,
       updateTaskSubtasks,
@@ -2271,6 +2394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       decrementHabit,
       toggleHabit,
       deleteHabit,
+      bulkDeleteHabits,
       getHabitTodayLog,
       getHabitStreak,
       freezeShields,

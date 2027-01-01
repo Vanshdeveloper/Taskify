@@ -129,6 +129,73 @@ export const AppLogoMark: React.FC<AppLogoMarkProps> = ({
     );
   }
 
+  if (aesthetic === 'letter-t') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect x="4" y="4" width="92" height="92" rx="22" fill="var(--bg-canvas)" stroke="var(--accent-primary)" strokeWidth="4" strokeOpacity="0.45" />
+        <path d="M26 28H74V40H56V74H44V40H26V28Z" fill="#ffffff" />
+        <rect x="28" y="80" width="44" height="6" rx="3" fill="var(--accent-primary)" />
+      </svg>
+    );
+  }
+
+  if (aesthetic === 'letter-serif') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect x="4" y="4" width="92" height="92" rx="14" fill="var(--bg-canvas)" stroke="var(--accent-primary)" strokeWidth="4" />
+        <rect x="12" y="12" width="76" height="76" rx="9" fill="none" stroke="var(--accent-primary)" strokeWidth="1.5" strokeOpacity="0.55" />
+        <text x="50" y="72" textAnchor="middle" fill="#ffffff" fontFamily="Georgia, 'Instrument Serif', serif" fontWeight="700" fontSize="64">T</text>
+      </svg>
+    );
+  }
+
+  if (aesthetic === 'retro-stamp') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect x="12" y="12" width="80" height="80" rx="18" fill="var(--accent-primary)" />
+        <rect x="6" y="6" width="80" height="80" rx="18" fill="var(--bg-canvas)" stroke="#ffffff" strokeWidth="4" />
+        <path d="M24 27H68V39H52V68H40V39H24V27Z" fill="var(--accent-primary)" />
+      </svg>
+    );
+  }
+
+  if (aesthetic === 'retro-pixel') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect x="4" y="4" width="92" height="92" rx="16" fill="var(--bg-canvas)" stroke="var(--accent-primary)" strokeWidth="4" strokeOpacity="0.5" />
+        <rect x="20" y="22" width="60" height="12" fill="var(--accent-primary)" />
+        <rect x="20" y="34" width="12" height="6" fill="#ffffff" />
+        <rect x="68" y="34" width="12" height="6" fill="#ffffff" />
+        <rect x="44" y="34" width="12" height="44" fill="#ffffff" />
+        <rect x="38" y="72" width="24" height="6" fill="var(--accent-primary)" />
+      </svg>
+    );
+  }
+
+  if (aesthetic === 'retro-crt') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect width="100" height="100" rx="22" fill="var(--bg-canvas)" />
+        <circle cx="50" cy="50" r="38" fill="var(--accent-primary)" />
+        <rect x="10" y="44" width="80" height="4" fill="var(--bg-canvas)" />
+        <rect x="10" y="54" width="80" height="5" fill="var(--bg-canvas)" />
+        <rect x="12" y="65" width="76" height="6" fill="var(--bg-canvas)" />
+        <path d="M29 29H71V40H56V70H44V40H29V29Z" fill="#ffffff" />
+      </svg>
+    );
+  }
+
+  if (aesthetic === 'retro-keycap') {
+    return (
+      <svg style={{ width: size, height: size }} className={`shrink-0 select-none ${className}`} viewBox="0 0 100 100" fill="none">
+        <rect x="6" y="6" width="88" height="88" rx="20" fill="var(--accent-primary)" fillOpacity="0.28" stroke="var(--accent-primary)" strokeWidth="3.5" />
+        <rect x="14" y="10" width="72" height="68" rx="14" fill="var(--bg-canvas)" stroke="#ffffff" strokeOpacity="0.25" strokeWidth="2.5" />
+        <text x="50" y="57" textAnchor="middle" fill="#ffffff" fontFamily="ui-monospace, 'JetBrains Mono', monospace" fontWeight="800" fontSize="46">T</text>
+        <rect x="34" y="64" width="32" height="4" rx="2" fill="var(--accent-primary)" />
+      </svg>
+    );
+  }
+
   // Default: Concentric circular logo standard
   const outerColor = getOuterCircleColor();
   const innerColor = getInnerCircleColor();

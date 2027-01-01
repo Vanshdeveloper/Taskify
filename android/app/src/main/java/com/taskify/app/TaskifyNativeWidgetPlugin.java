@@ -21,13 +21,8 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.VibrationAttributes;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 import android.provider.Settings;
 import android.util.Base64;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -1063,142 +1058,6 @@ public class TaskifyNativeWidgetPlugin extends Plugin {
         boolean ok = triggerApkInstall(apkFile);
         JSObject res = new JSObject();
         res.put("success", ok);
-        call.resolve(res);
-    }
-
-    public static int clampHapticPulseMs(int rawMs) {
-        return Math.max(28, Math.min(140, rawMs));
-    }
-
-    public static int computeHapticAmplitude(int intensityPct, boolean hasAmplitudeControl) {
-        if (!hasAmplitudeControl) {
-            return VibrationEffect.DEFAULT_AMPLITUDE;
-        }
-        int clamped = Math.max(0, Math.min(100, intensityPct));
-        if (clamped == 0) return 0;
-        if (clamped >= 65) {
-            return VibrationEffect.DEFAULT_AMPLITUDE;
-        }
-        // Start above 140/255 so budget ERM/linear actuators always spin up cleanly even at lower slider values
-        return Math.max(140, Math.min(255, Math.round(140.0f + (clamped / 65.0f) * 115.0f)));
-    }
-
-    @PluginMethod
-    public void triggerHaptic(PluginCall call) {
-        String type = call.getString("type", "click");
-        int pulseMs = clampHapticPulseMs(call.getInt("pulseMs", 45));
-        int intensity = Math.max(0, Math.min(100, call.getInt("intensity", 70)));
-
-        JSObject res = new JSObject();
-        if (intensity <= 0) {
-            res.put("success", false);
-            res.put("reason", "muted");
-            call.resolve(res);
-            return;
-        }
-
-        try {
-            Context context = getContext();
-            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-            if (am != null && am.getMode() == AudioManager.MODE_IN_CALL) {
-                res.put("success", false);
-                res.put("reason", "in_call");
-                call.resolve(res);
-                return;
-            }
-
-            Vibrator vibrator = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) {
-                    vibrator = vm.getDefaultVibrator();
-                }
-            }
-            if (vibrator == null) {
-                @SuppressWarnings("deprecation")
-                Vibrator deprecatedVibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-                vibrator = deprecatedVibrator;
-            }
-
-            boolean vibrated = false;
-            if (vibrator != null && vibrator.hasVibrator()) {
-                try {
-                    boolean isSuccess = "success".equalsIgnoreCase(type);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        boolean supportsAmplitude = false;
-                        try {
-                            supportsAmplitude = vibrator.hasAmplitudeControl();
-                        } catch (Throwable ignored) {}
-                        int amp = computeHapticAmplitude(intensity, supportsAmplitude);
-                        VibrationEffect effect;
-                        if (isSuccess) {
-                            int firstPulse = Math.max(28, pulseMs / 2);
-                            effect = VibrationEffect.createWaveform(
-                                    new long[]{0L, firstPulse, 45L, pulseMs},
-                                    -1
-                            );
-                        } else {
-                            effect = VibrationEffect.createOneShot(pulseMs, amp);
-                        }
-
-                        // Use USAGE_UNKNOWN on Android 13+ so explicit in-app Haptics toggle works
-                        // reliably even on OEM ROMs that silently drop USAGE_TOUCH / ASSISTANCE_SONIFICATION
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            VibrationAttributes attrs = new VibrationAttributes.Builder()
-                                    .setUsage(VibrationAttributes.USAGE_UNKNOWN)
-                                    .build();
-                            vibrator.vibrate(effect, attrs);
-                        } else {
-                            vibrator.vibrate(effect);
-                        }
-                    } else {
-                        @SuppressWarnings("deprecation")
-                        long[] legacyPattern = isSuccess
-                                ? new long[]{0L, Math.max(28L, pulseMs / 2L), 45L, pulseMs}
-                                : new long[]{0L, pulseMs};
-                        @SuppressWarnings("deprecation")
-                        int repeatIndex = -1;
-                        vibrator.vibrate(legacyPattern, repeatIndex);
-                    }
-                    vibrated = true;
-                } catch (Throwable firstErr) {
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            vibrator.vibrate(VibrationEffect.createOneShot(pulseMs, VibrationEffect.DEFAULT_AMPLITUDE));
-                            vibrated = true;
-                        }
-                    } catch (Throwable ignored) {
-                        vibrated = false;
-                    }
-                }
-            }
-
-            if (vibrated) {
-                res.put("success", true);
-                call.resolve(res);
-                return;
-            }
-
-            final View webView = getBridge() != null ? getBridge().getWebView() : null;
-            if (webView != null) {
-                webView.post(() -> {
-                    @SuppressWarnings("deprecation")
-                    int flag = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-                            | HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING;
-                    int constant = "success".equalsIgnoreCase(type)
-                            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                            ? HapticFeedbackConstants.CONFIRM
-                            : HapticFeedbackConstants.KEYBOARD_TAP;
-                    webView.performHapticFeedback(constant, flag);
-                });
-                res.put("success", true);
-                call.resolve(res);
-                return;
-            }
-        } catch (Throwable ignored) {}
-
-        res.put("success", false);
-        res.put("reason", "unavailable");
         call.resolve(res);
     }
 

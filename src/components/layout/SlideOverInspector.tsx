@@ -14,7 +14,6 @@ import {
   CheckCircle2,
   TrendingUp,
   ArrowUpRight,
-  Vibrate,
   Volume2,
   Sparkles,
   CreditCard,
@@ -36,6 +35,12 @@ import {
   DEFAULT_MORNING_BRIEFING_TIME,
   getCommonTimeZones,
 } from '../../utils/daypartGreetings';
+import {
+  formatPeakSummary,
+  getPeakVisitNudgeTimes,
+  loadVisitProfile,
+  NOTIFICATION_STYLE_OPTIONS,
+} from '../../utils/smartNotifications';
 import { POPULAR_CURRENCIES } from '../../utils/currency';
 import { feedback } from '../../utils/feedback';
 import { ThemeStudio } from '../settings/ThemeStudio';
@@ -74,37 +79,18 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
   const [userNameInput, setUserNameInput] = useState(settings.userName);
   const [currencyInput, setCurrencyInput] = useState(settings.currency);
   const [budgetInput, setBudgetInput] = useState(settings.monthlyBudget.toString());
-  const [localHapticIntensity, setLocalHapticIntensity] = useState(settings.hapticIntensity ?? 70);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [isPairingSheetOpen, setIsPairingSheetOpen] = useState(false);
   const deviceSync = useDeviceSync();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const hapticCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setCurrencyInput(settings.currency);
     setUserNameInput(settings.userName);
     setBudgetInput(settings.monthlyBudget.toString());
-    setLocalHapticIntensity(settings.hapticIntensity ?? 70);
-  }, [settings.currency, settings.userName, settings.monthlyBudget, settings.hapticIntensity]);
-
-  useEffect(() => {
-    return () => {
-      if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
-    };
-  }, []);
-
-  const commitHapticIntensity = (val: number) => {
-    if (hapticCommitTimerRef.current) {
-      clearTimeout(hapticCommitTimerRef.current);
-      hapticCommitTimerRef.current = null;
-    }
-    feedback.setHapticIntensity(val);
-    feedback.playClick();
-    updateSettings({ hapticIntensity: val });
-  };
+  }, [settings.currency, settings.userName, settings.monthlyBudget]);
 
   const handleCurrencyChange = async (val: string) => {
     setCurrencyInput(val);
@@ -510,49 +496,14 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
               </div>
 
               {/* ========================================================
-                  SECTION 3: SOUND & HAPTICS (Apple Inset Grouped)
+                  SECTION 3: SOUND (Apple Inset Grouped)
                   ======================================================== */}
               <div className="flex flex-col gap-1.5">
                 <span className="px-3 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
-                  Sound & Haptics
+                  Sound
                 </span>
 
                 <div className="rounded-2xl glassy-ios-surface border overflow-hidden divide-y divide-white/6 shadow-lg">
-                  {/* Haptic Vibration Row */}
-                  <div className="p-3.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-7 h-7 rounded-lg bg-pink-500/15 border border-pink-500/25 flex items-center justify-center text-pink-400 shrink-0">
-                        <Vibrate className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-xs font-semibold text-white">Haptic Vibration</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Haptic vibration"
-                      aria-checked={settings.hapticFeedback !== false}
-                      onClick={async () => {
-                        const nextVal = !(settings.hapticFeedback !== false);
-                        feedback.setHapticsEnabled(nextVal);
-                        if (nextVal) feedback.playClick();
-                        await updateSettings({ hapticFeedback: nextVal });
-                      }}
-                      className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
-                        settings.hapticFeedback !== false ? 'bg-[var(--accent-primary)]' : 'bg-zinc-700'
-                      }`}
-                    >
-                      <motion.div
-                        initial={false}
-                        animate={{ x: settings.hapticFeedback !== false ? 20 : 0 }}
-                        transition={SIGNATURE_TRANSITIONS.micro}
-                        className="w-5 h-5 rounded-full bg-white shadow-sm"
-                      />
-                    </button>
-                  </div>
-
                   {/* Tactile Click Sound Style */}
                   <div className="p-3.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between">
@@ -597,45 +548,6 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       })}
                     </div>
                   </div>
-
-                  {/* Haptic Vibration Intensity Slider */}
-                  {settings.hapticFeedback !== false && (
-                    <div className="p-3.5 hairline-t flex flex-col gap-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Vibrate className="w-3.5 h-3.5 text-zinc-400" />
-                          <span className="text-xs font-semibold text-white">Vibration Strength</span>
-                        </div>
-                        <span className="font-mono text-xs font-bold tabular-nums text-white bg-white/10 px-2 py-0.5 rounded-md border border-white/10">
-                          {localHapticIntensity === 0 ? 'Off' : `${localHapticIntensity}%`}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-3 pt-1">
-                        <span className="text-[11px] text-zinc-400">Soft</span>
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          step="5"
-                          value={localHapticIntensity}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setLocalHapticIntensity(val);
-                            feedback.setHapticIntensity(val);
-                            if (hapticCommitTimerRef.current) clearTimeout(hapticCommitTimerRef.current);
-                            hapticCommitTimerRef.current = setTimeout(() => {
-                              updateSettings({ hapticIntensity: val });
-                            }, 150);
-                          }}
-                          onPointerUp={() => commitHapticIntensity(localHapticIntensity)}
-                          onKeyUp={() => commitHapticIntensity(localHapticIntensity)}
-                          className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-[var(--accent-primary)]"
-                        />
-                        <span className="text-[11px] text-zinc-400">Max</span>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -733,6 +645,67 @@ export const SlideOverInspector: React.FC<SlideOverInspectorProps> = ({
                       </div>
                     </div>
                   )}
+
+                  <div className="p-3.5 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <span className="block text-xs font-semibold text-white">Smart Nudges</span>
+                        <span className="block text-[10px] text-zinc-400 font-mono">
+                          Peak: {formatPeakSummary(getPeakVisitNudgeTimes(loadVisitProfile(), [settings.morningBriefingTime || DEFAULT_MORNING_BRIEFING_TIME, settings.eveningBriefingTime || DEFAULT_EVENING_BRIEFING_TIME]))}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="Smart nudges"
+                        aria-checked={settings.smartNudgesEnabled !== false}
+                        onClick={async () => {
+                          const nextVal = !(settings.smartNudgesEnabled !== false);
+                          feedback.playClick();
+                          await updateSettings({ smartNudgesEnabled: nextVal });
+                        }}
+                        className={`w-11 h-6 rounded-full transition-colors relative pressable cursor-pointer p-0.5 flex items-center justify-start shrink-0 ${
+                          settings.smartNudgesEnabled !== false ? '' : 'bg-zinc-700'
+                        }`}
+                        style={{
+                          backgroundColor: settings.smartNudgesEnabled !== false ? 'var(--accent-primary)' : undefined,
+                        }}
+                      >
+                        <motion.div
+                          initial={false}
+                          animate={{ x: settings.smartNudgesEnabled !== false ? 20 : 0 }}
+                          transition={SIGNATURE_TRANSITIONS.micro}
+                          className="w-5 h-5 rounded-full bg-white shadow-sm"
+                        />
+                      </button>
+                    </div>
+
+                    {settings.smartNudgesEnabled !== false && (
+                      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Notification style">
+                        {NOTIFICATION_STYLE_OPTIONS.map((opt) => {
+                          const active = (settings.notificationStyle || 'executive') === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={async () => {
+                                feedback.playClick();
+                                await updateSettings({ notificationStyle: opt.value });
+                              }}
+                              className={`h-7 rounded-lg text-[10px] font-semibold transition-all cursor-pointer pressable border ${
+                                active
+                                  ? 'text-white border-transparent'
+                                  : 'bg-white/[0.04] text-zinc-400 border-white/8 hover:text-white'
+                              }`}
+                              style={active ? { backgroundColor: 'var(--accent-primary)' } : undefined}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

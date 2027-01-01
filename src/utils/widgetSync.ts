@@ -86,11 +86,6 @@ export interface NativeWidgetBridge {
   clearPendingWidgetActions(): Promise<{ success: boolean }>;
   getLaunchQuickAction(): Promise<{ action: string | null }>;
   setImmersiveMode(options: { enabled: boolean }): Promise<{ success: boolean }>;
-  triggerHaptic?(options: {
-    type: 'click' | 'success';
-    pulseMs: number;
-    intensity: number;
-  }): Promise<{ success: boolean; reason?: string }>;
   downloadAndInstallUpdate?(options: {
     url: string;
     version?: string;
